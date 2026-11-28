@@ -14890,8 +14890,23 @@ export default function LayoutEditor() {
         : []),
       { label: "Target density", ...targetDensityKgM3 },
       { label: "Default panel thickness", ...looseDensePackDefaultThicknessIn },
-      { ...interior, label: "Interior finish: " + interior.label },
-      { ...exterior, label: "Exterior finish: " + exterior.label },
+      /* ⚠ **Only when the side actually has something checked.** Each of
+         these is the side's most-vapour-restrictive RATED layer, or
+         `UNRATED_SENTINEL` when nothing rated is checked — and the sentinel's
+         note is *"No rated product checked on this side."*, which is worth
+         saying when somebody has ticked an unrated accessory and the perm
+         check therefore cannot run, and is pure noise on a building that has
+         no finishes at all.
+
+         Before the bare-panel default of 2026-11-28 a finish was always
+         ticked, so the sentinel never reached this list. After it, EVERY
+         project filed this entry — and because the dedupe below keys on the
+         NOTE, the interior and exterior copies carry identical notes and
+         collapsed into one, so the Review Log read "Interior finish: (none
+         checked)" and never mentioned the exterior at all. Both halves of
+         that are fixed by not filing it when the side is empty. */
+      ...(checkedInteriorIds.size > 0 ? [{ ...interior, label: "Interior finish: " + interior.label }] : []),
+      ...(checkedExteriorIds.size > 0 ? [{ ...exterior, label: "Exterior finish: " + exterior.label }] : []),
       { label: "Fastener spacing table", ...fastenerTableStatus },
       {
         label: "Estimated total bearing capacity",
@@ -14958,11 +14973,41 @@ export default function LayoutEditor() {
       // corner and between 25.5in and 49.5in long, openings eating all but a
       // sliver of a long wall's middle, and a clamped corner on a sub-25.5in
       // wall. See the spec's Open Items.
-      ...subMinimumPanels.map((panel) => ({
-        label: `Panel narrower than the ${fabricationMinPanelWidthIn.value}in fabrication minimum: wall ${panel.wallId}, slot ${panel.slotIndex}${panel.story === "second" ? " (second story)" : ""}`,
-        status: "pending-BI-confirmation" as const,
-        note: `${PANEL_TYPE_LABELS[panel.type]} panel ${formatLengthIn(panel.widthIn, unitSystem)} wide, under the ${formatLengthIn(fabricationMinPanelWidthIn.value, unitSystem)} minimum Building Integrity's shop can build (Tommy: "I can't make any panels that are left to right elevation view shorter than 2'"). It opens, draws, prices and prints as stored — nothing was rewritten — but it cannot be fabricated as drawn.`,
-      })),
+      /* ⚠ **THIS WAS ONE ENTRY PER PANEL AND IT LOST ALL BUT ONE OF THEM**
+         (found 2026-11-28 by walking the Tiny House's own Review Log). The
+         identifying facts — which wall, which slot — were in the LABEL, and
+         the dedupe below keys on the NOTE alone, exactly the cost that
+         dedupe's own comment warns about. Every sub-minimum panel of the same
+         type and width therefore produced a byte-identical note and collapsed
+         into the first one.
+
+         Measured on the Tiny House: **four 15½in corner panels** (walls AB
+         and CD, slots 0 and 8 of each) produced **one** entry, reading "wall
+         AB, slot 0". An engineer reading that log was told one panel could
+         not be fabricated when the building has four.
+
+         One aggregated entry now, every instance named INSIDE the note —
+         which is both the pattern that comment prescribes and the pattern the
+         gable-window entry above already uses. */
+      ...(subMinimumPanels.length === 0
+        ? []
+        : [
+            {
+              label: `⚠ ${subMinimumPanels.length} panel${subMinimumPanels.length === 1 ? " is" : "s are"} narrower than the ${formatLengthIn(fabricationMinPanelWidthIn.value, unitSystem)} fabrication minimum`,
+              status: "pending-BI-confirmation" as const,
+              note:
+                `Building Integrity's shop cannot build a panel under ${formatLengthIn(fabricationMinPanelWidthIn.value, unitSystem)} left to right in elevation (Tommy: "I can't make any panels that are left to right elevation view shorter than 2'"). ` +
+                `These open, draw, price and print as stored — nothing was rewritten — but they cannot be fabricated as drawn. At: ` +
+                subMinimumPanels
+                  .map(
+                    (panel) =>
+                      `${PANEL_TYPE_LABELS[panel.type]} on wall ${panel.wallId} slot ${panel.slotIndex}${panel.story === "second" ? " (second story)" : ""} at ${formatLengthIn(panel.widthIn, unitSystem)}`,
+                  )
+                  .join(" · ") +
+                `. ⚠ **A CORNER panel in this list may be its catalogue width rather than a mistake.** ` +
+                `\`cornerPanelWidthIn\` is ${formatLengthIn(cornerPanelWidthIn.value, unitSystem)} — Tommy set it there on 2026-11-01 so wall joints line up — so every corner on every building is under this minimum, and a corner panel is ALSO one unit with two faces whose developed width is about ${formatLengthIn(cornerPanelWidthIn.value * 2, unitSystem)}. Whether his 2ft shop minimum is meant to measure one face of a corner unit or the whole thing is NOT settled, and this entry does not assume: it reports the face width it stores. A STANDARD or BRACED panel in this list is unambiguous and wants looking at.`,
+            },
+          ]),
       // A wall too short for two corner panels PLUS a legal middle. The wall
       // is buildable — this is not a defect report — but its corner panels
       // are not the nominal ones, and that is a fabrication fact an engineer

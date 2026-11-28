@@ -1398,36 +1398,103 @@ export function computeHeaderBraceTrapezoidCornersIn(
   endA: HeaderBraceEndTarget,
   endB: HeaderBraceEndTarget,
 ): [PanelSpacePoint2D, PanelSpacePoint2D, PanelSpacePoint2D, PanelSpacePoint2D] {
-  const dx = xB - xA;
-  const dz = zB - zA;
-  const lengthIn = Math.hypot(dx, dz);
-  const ux = dx / lengthIn;
-  const uz = dz / lengthIn;
+  const halfWidthIn = boardWidthIn / 2;
+
+  /**
+   * ⚠ **THE CENTRELINE IS A FIXED POINT, AND READING IT OFF THE UNSHIFTED
+   * LINE DREW BOARDS THAT ARE NOT 2x4s** (found 2026-11-28).
+   *
+   * A level end carrying `boundaryXIn` shifts its own centreline reference
+   * inward by `halfWidth / |uz|`. That shift **moves the end**, so it changes
+   * the board's direction, which changes `uz`, which changes the shift. This
+   * used to compute the shift once from the direction of the line BEFORE any
+   * shifting — so the emitted level end edge was sized for a board running at
+   * an angle the board does not actually run at, and the two long edges came
+   * out further apart than the stock they are cut from.
+   *
+   * Measured on the real assemblies, perpendicular width against 3½in stock:
+   *
+   * | assembly | was | now |
+   * |---|---|---|
+   * | 24in window header web | 3.6285 | 3.5000 |
+   * | 48in window header web | 3.7563 | 3.5000 |
+   * | 36in door header web | 3.6990 | 3.5000 |
+   * | **Big Header Beam web** | **4.1890** | 3.5000 |
+   *
+   * The Big Header Beam was **0.689in over a 3.5in board — 20%**. The app's
+   * own shop-sheet jig CHECK had been reporting all of it correctly and was
+   * being read as a false positive, because wall braces (which shift only one
+   * end, and were the member this warning was first calibrated against) come
+   * out at exactly 3.5000 and always did.
+   *
+   * ⚠ **Both specs hold at once, and they never conflicted.** The outer
+   * corner still lands EXACTLY on `boundaryXIn` — that is Tommy's *"long
+   * point ending where the vertical stud and the plate 2x4 runner
+   * intersect"* — and the board now also keeps its true undistorted width,
+   * which is what `HeaderBraceLevelTarget`'s own doc comment already claimed
+   * it did. Only the direction the shift was measured against was stale.
+   *
+   * ⚠ **The map is a strong contraction**, so this converges rather than
+   * oscillating: ds/ds = boardWidth·dx / (dz·len), about 0.05 for a real
+   * header web. It is iterated to a tolerance, not a fixed count — see
+   * AGENTS.md on the roof zigzag, where iterating a fixed number of times
+   * left a residual that read as a collision.
+   */
+  const dirSignFor = (target: HeaderBraceLevelTarget, otherEndXIn: number): number =>
+    Math.sign(otherEndXIn - (target.boundaryXIn ?? 0)) || 1;
+  /* ⚠ `dirSign` is taken from the ORIGINAL other end deliberately and is NOT
+     iterated. It only answers "which way is inward", a question the shift
+     cannot change without the brace having inverted; letting it move with the
+     iteration would be a second degree of freedom that could flip-flop. */
+  const dirSignA = endA.kind === "level" ? dirSignFor(endA, xB) : 1;
+  const dirSignB = endB.kind === "level" ? dirSignFor(endB, xA) : 1;
+
+  let effXA = xA;
+  let effXB = xB;
+  let ux = 0;
+  let uz = 0;
+  for (let iter = 0; iter < 64; iter++) {
+    const lengthIn = Math.hypot(effXB - effXA, zB - zA);
+    if (!(lengthIn > 0)) break;
+    ux = (effXB - effXA) / lengthIn;
+    uz = (zB - zA) / lengthIn;
+    /* A level end with no boundary, and a miter end, keep their own centre
+       point — nothing shifts, so for those callers this loop settles on the
+       first pass and the geometry is bit-for-bit what it always was. */
+    const halfSpanIn = uz === 0 ? 0 : Math.abs(halfWidthIn / uz);
+    const nextXA =
+      endA.kind === "level" && endA.boundaryXIn !== undefined
+        ? endA.boundaryXIn + dirSignA * halfSpanIn
+        : xA;
+    const nextXB =
+      endB.kind === "level" && endB.boundaryXIn !== undefined
+        ? endB.boundaryXIn + dirSignB * halfSpanIn
+        : xB;
+    const moved = Math.abs(nextXA - effXA) + Math.abs(nextXB - effXB);
+    effXA = nextXA;
+    effXB = nextXB;
+    if (moved < 1e-12) break;
+  }
+  const lengthIn = Math.hypot(effXB - effXA, zB - zA);
+  if (lengthIn > 0) {
+    ux = (effXB - effXA) / lengthIn;
+    uz = (zB - zA) / lengthIn;
+  }
   const wx = uz;
   const wz = -ux;
-  const halfWidthIn = boardWidthIn / 2;
 
   function levelCorner(
     sign: 1 | -1,
+    end: "A" | "B",
     nearXIn: number,
     nearZIn: number,
     target: HeaderBraceLevelTarget,
-    otherEndXIn: number,
   ): PanelSpacePoint2D {
-    let effectiveNearXIn = nearXIn;
-    if (target.boundaryXIn !== undefined) {
-      // Half the board's own horizontal spread at this level cut (see the
-      // shortcut derivation in HeaderBraceLevelTarget's own doc comment:
-      // since nearZIn already sits exactly on target.levelZIn for every
-      // real caller, xIn = nearXIn +- halfWidthIn/uz). Shifting the
-      // centerline reference inward by exactly this amount, toward the
-      // other end (the peak), makes the OUTER edge — not the centerline —
-      // land exactly on boundaryXIn, so the board keeps its true width
-      // instead of one corner getting clamped away.
-      const halfSpanIn = Math.abs(halfWidthIn / uz);
-      const dirSign = Math.sign(otherEndXIn - target.boundaryXIn) || 1;
-      effectiveNearXIn = target.boundaryXIn + dirSign * halfSpanIn;
-    }
+    /* The converged centre for this end — see the fixed-point note above.
+       ⚠ Keyed on which END this is, never on `nearXIn === xA`: a plumb brace
+       has xA === xB and both ends would have resolved to end A's centre. */
+    const effectiveNearXIn =
+      target.boundaryXIn === undefined ? nearXIn : end === "A" ? effXA : effXB;
     const px = effectiveNearXIn + sign * halfWidthIn * wx;
     const pz = nearZIn + sign * halfWidthIn * wz;
     const tLevel = (target.levelZIn - pz) / uz;
@@ -1473,11 +1540,10 @@ export function computeHeaderBraceTrapezoidCornersIn(
     const target = end === "A" ? endA : endB;
     const nearXIn = end === "A" ? xA : xB;
     const nearZIn = end === "A" ? zA : zB;
-    const otherEndXIn = end === "A" ? xB : xA;
     const ownDirXIn = end === "A" ? ux : -ux;
     const ownDirZIn = end === "A" ? uz : -uz;
     return target.kind === "level"
-      ? levelCorner(sign, nearXIn, nearZIn, target, otherEndXIn)
+      ? levelCorner(sign, end, nearXIn, nearZIn, target)
       : miterCorner(sign, nearXIn, nearZIn, ownDirXIn, ownDirZIn, target);
   }
 

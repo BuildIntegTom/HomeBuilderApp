@@ -83,6 +83,27 @@
   **vitest and lint must not overlap** (vitest alone held this box at 1.7GB
   free).
 
+  ⚠ **THE FREE-MEMORY THRESHOLD MISPREDICTS IN BOTH DIRECTIONS — measured
+  2026-11-28. Check the COUNT, not the memory.** The entry above says to treat
+  anything under ~4GB free as a gate that will not be trusted. Two
+  **single-file** runs on `page.tsx` that day reported the **full** compiler
+  family (`preserve-manual-memoization` 83, `refs` 2, `purity` 1,
+  `immutability` 1, total 130) at **2.77GB** and **1.92GB** free — while the
+  2026-11-26 bailout recorded above had **2.1GB**, between the two. So free
+  memory alone predicts neither outcome.
+
+  What the two good runs had in common was being **single-file** (one or two
+  changed files, not the whole app) with the dev server and the browser pane
+  stopped. Both still took **14 minutes**, against the ~1 minute this file
+  records elsewhere, so a slow run is not by itself a bailout either.
+
+  **The only reliable tell remains the one already written above: does
+  `page.tsx` report ~83 `preserve-manual-memoization`?** 83 means the family
+  ran and a zero delta is real; a handful means it bailed and the correctness
+  rules measured nothing. Read the number before deciding whether the gate
+  counts — and do not call a run unverified on the memory figure alone, which
+  would have thrown away two good measurements here.
+
   ⚠ **Two practical notes on running the HEAD copy.** Lint the two or three
   CHANGED FILES only, not the whole app — all 83 of the rule live in
   `page.tsx`, so a targeted run reproduces the number, finishes in a few

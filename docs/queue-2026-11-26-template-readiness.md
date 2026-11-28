@@ -40,8 +40,10 @@ gaps. All three families are present and priced.
 
 - [x] **The proposal's picture had no roof and no floor.** Fixed 2026-11-26 —
       see the spec entry. It affected every tile at once.
-- [ ] Walk the shop drawings for CHECK rows and refusals.
-- [ ] Walk the Review Log.
+- [x] **Walk the shop drawings for CHECK rows and refusals.** Done
+      2026-11-28 — and the CHECK rows were REAL. See Addendum 6.
+- [x] **Walk the Review Log.** Done 2026-11-28 — two under-reports found and
+      fixed, one open question for Tommy. See Addendum 6.
 
 ## Tier 2 — The Tank: a gable end example
 
@@ -335,3 +337,129 @@ cited, not transcribed.** Nobody has watched it. The how-to section should be
 drafted from the video and checked against §5's code minimums, not assembled
 out of §5 alone, and the video predates the NHL decision so anything it shows
 about timing is Type S timing.
+
+---
+
+# Addendum 5 — the three-coat schedule, bookmarked (2026-11-28)
+
+> *"Techniques and ratios are valid... Although having a 3:1 base 2.5:1 coat
+> and 2.0:1 finish would be great."*
+>
+> *"Continue down the queue. We can save plastering guide for another time.
+> That's not super important right now. Let's bookmark all that."*
+
+**Bookmarked, not built**, on his instruction. Full detail in the
+`plaster-three-coat-schedule` memory. The short version, because the middle
+item is a live defect rather than a missing feature:
+
+| | his spec | the app today |
+|---|---|---|
+| Base | 3:1 sand:lime | ⚠ **Sand 3.5 : Clay 1 : Lime 0.25 : Straw 1** — a CLAY base, used on the lime exterior too |
+| Float | 2.5:1 | **does not exist** — the Plaster Master has only `base` and `finish` |
+| Finish | 2:1 | **3:1** (`finishCoatLime`, `confirmed`, from his own spreadsheet's "Key" sheet) |
+
+⚠ **Two things to settle before building it, not during.**
+
+1. **His spreadsheet and his video disagree about the finish coat** — 3:1 in
+   the spreadsheet, 2:1 in what he just said. The spreadsheet value is
+   `confirmed` and sourced. Which governs? Do not overwrite a confirmed value
+   from a sentence.
+2. **The three ratios are for the EXTERIOR LIME render.** There is no clay
+   float value from him. A third coat added to the clay interior or the
+   floor-bottom skin would be an invented number.
+
+The base-coat defect is the one worth doing regardless of the rest: a lime
+render's base is sand and lime, and the app currently proposes clay and
+chopped straw for it.
+
+---
+
+# Addendum 6 — Tier 1 walked (2026-11-28)
+
+Both Tier 1 boxes are ticked. Neither walk was a formality: between them they
+found one geometry defect across a whole panel family and two Review Log
+under-reports.
+
+## The shop drawings: 3 CHECK rows, and they were TRUE
+
+47 occurrences of "CHECK" on the Tiny House's sheets. 42 are the **WEIGHT
+CHECKER** heading and 2 are prose about the truss screw; **3 were real jig
+CHECK rows**, all on 2x4 header web braces.
+
+⚠ **They were correct, and the model was wrong.** Measured perpendicular width
+against 3½in stock:
+
+| assembly | was | now |
+|---|---|---|
+| 24in window header web | 3.6285 | 3.5000 |
+| 32⅛in window header web | 3.7097 | 3.5000 |
+| 48in window header web | 3.7563 | 3.5000 |
+| 36in door header web | 3.6990 | 3.5000 |
+| **Big Header Beam web** | **4.1890** | 3.5000 |
+| braced WALL panel diagonal | 3.5000 | 3.5000 |
+
+The cause is one unconverged fixed point in
+`computeHeaderBraceTrapezoidCornersIn`: a level end carrying `boundaryXIn`
+shifts its own centreline inward by `halfWidth / |uz|`, that shift moves the
+end and therefore changes the direction, and the shift was sized from the
+direction *before* it moved. Now iterated to 1e-12.
+
+⚠ **Two things worth keeping from how this hid.** First, the app had been
+reporting it correctly all along and it was being read as leftover noise from
+the 2026-11-25 jig work — because the one member that warning was calibrated
+against, a braced wall panel's diagonal, measures 3.5000 exactly and always
+did. Second, **the worst case is on a template this walk never drew**: the
+Tiny House has no Big Header Beam, so the 0.689in case — 20% of the board —
+was not among the three rows. A walk of one building is not a walk of the
+catalogue.
+
+The printed jig block was always right, so only the modelled solid and the
+cut length derived from it were wrong. Pinned by
+`packages/panel-catalog/src/headerBraceTrueWidth.test.ts`, which measures each
+brace's own 8-corner solid rather than asserting the warning went quiet.
+
+## The Review Log: 25 entries, two of them lying about their own count
+
+⚠ **The log dedupes on NOTE text alone** (deliberately — it collapses the 21
+panel structural-pending values that share one note). The documented cost is
+that any entry whose identifying facts live in the **label** vanishes as soon
+as a second instance produces the same note. Both bugs are that cost:
+
+1. **Sub-minimum panels under-reported 4 to 1.** The Tiny House has **four**
+   15½in corner panels — walls AB and CD, slots 0 and 8 of each, confirmed
+   against the app's own slot record and its "10' Corner 15½" (4)"
+   fabrication sheet. The log printed **one**, reading *"wall AB, slot 0"*.
+   Now one aggregated entry naming all four, the pattern the gable-window
+   entry already uses.
+2. **The interior/exterior finish pair collapsed to one.** Both carried the
+   unrated sentinel's identical *"No rated product checked on this side."*, so
+   the log said "Interior finish: (none checked)" and never mentioned the
+   exterior. Exposed by Addendum 4's bare-panel default: before it, a finish
+   was always ticked and the sentinel never reached the log. Now not filed at
+   all when a side has nothing checked — there is nothing pending about a
+   building with no finishes — and it returns intact when finishes are on.
+
+⚠ **`absorbedCornerWalls` still has the same defect**, flagged in the code and
+not fixed: its note is a function of the corner widths and the absorbed
+length, so two identically-short walls collapse. The Tiny House does not reach
+it.
+
+## ⚠ One open question for Tommy
+
+Fixing the under-report means **every building with corners now reports 4
+panels under the 24in fabrication minimum**, because `cornerPanelWidthIn` is
+15½in by his own 2026-11-01 decision (so wall joints line up).
+
+A corner panel is also ONE unit with two faces, developed width about 31in.
+**Does "I can't make any panels that are left to right elevation view shorter
+than 2'" measure one face of a corner unit, or the whole thing?**
+
+- If one face: the entry is right and every building genuinely has four
+  unfabricable panels, which is a bigger problem than a log entry.
+- If the whole unit: `corner` should come out of `REPORTED_TYPES` in
+  `findSubMinimumPanelWidths` and the count drops to zero.
+
+The entry currently reports the stored face width and says in as many words
+that this is unsettled, rather than exempting corners quietly in either
+direction. **Not deciding this unilaterally — it is a shop fact, not a code
+preference.**

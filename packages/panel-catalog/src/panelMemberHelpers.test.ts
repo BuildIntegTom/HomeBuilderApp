@@ -418,11 +418,38 @@ describe("computeHeaderBraceTrapezoidCornersIn", () => {
     // cap), not half of it (an earlier bug's fingerprint — see
     // HeaderBraceLevelTarget's own doc comment).
     const rise1 = members.find((m) => m.memberId === "web_1_rise")!;
-    const uz = Math.SQRT1_2; // 45deg brace: dx=dz=18 (peak at midpoint 18, rise 18) -> ux=uz=1/sqrt(2)
-    const expectedCapWidthIn = PLATE_2X4_WIDTH_IN / uz;
     const leftCorners = closestTwo(rise1.position.trapezoidCornersIn!, SKIN_THICKNESS_IN, 0);
     const actualCapWidthIn = Math.abs(leftCorners[0]!.xIn - leftCorners[1]!.xIn);
-    expect(actualCapWidthIn).toBeCloseTo(expectedCapWidthIn, 6);
+
+    /* ⚠ **`uz` IS MEASURED OFF THE BOARD, and it used to be hardcoded as
+       `Math.SQRT1_2` with a comment reading "45deg brace: dx=dz=18".** That was
+       the direction of the line BEFORE either end's boundary shift moved it,
+       and asserting against it was pinning the 2026-11-28 over-wide-brace bug
+       rather than this test's own stated intent. BOTH of this brace's ends
+       carry `boundaryXIn` (the foot at the end cap, the peak at the shared
+       joint), so both shift inward and the board runs at ~35.7deg off plumb,
+       not 45deg — see `computeHeaderBraceTrapezoidCornersIn`'s fixed-point note.
+
+       The intent in the sentence above is unchanged and is what is checked:
+       the cap is the FULL width projection, not half of it. It is just
+       projected along the direction the board really runs. */
+    const tc = rise1.position.trapezoidCornersIn!;
+    const atFoot = closestTwo(tc, SKIN_THICKNESS_IN, 0);
+    const atPeak = tc.filter((c) => !atFoot.includes(c));
+    const mid = (a: PanelSpacePoint2D, b: PanelSpacePoint2D) => ({
+      xIn: (a.xIn + b.xIn) / 2,
+      zIn: (a.zIn + b.zIn) / 2,
+    });
+    const footMid = mid(atFoot[0]!, atFoot[1]!);
+    const peakMid = mid(atPeak[0]!, atPeak[1]!);
+    const uz = Math.abs(peakMid.zIn - footMid.zIn) / Math.hypot(peakMid.xIn - footMid.xIn, peakMid.zIn - footMid.zIn);
+    expect(actualCapWidthIn).toBeCloseTo(PLATE_2X4_WIDTH_IN / uz, 6);
+    /* And the half-of-it fingerprint this test was written to catch stays
+       caught: half the projection would be ~2.15in, nowhere near. */
+    expect(actualCapWidthIn).toBeGreaterThan(PLATE_2X4_WIDTH_IN);
+    /* ⚠ The board being TRUE is the stronger claim, and it is the one the
+       old expectation got wrong: perpendicular width is the stock, exactly. */
+    expect(actualCapWidthIn * uz).toBeCloseTo(PLATE_2X4_WIDTH_IN, 9);
   });
 });
 
