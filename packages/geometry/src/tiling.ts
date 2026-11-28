@@ -85,14 +85,30 @@ export function safetyGapWidthForRunIn(runLengthIn: number): number {
  * The narrowest panel Building Integrity's shop can build, left to right in
  * elevation — the floor the ABSORB rule below is written against.
  *
- * Must match panel-catalog's `fabricationMinPanelWidthIn` (24in, confirmed,
- * Tommy 2026-09-24). Duplicated here rather than imported for exactly the
+ * Must match panel-catalog's `fabricationMinPanelWidthIn` (15.5in, confirmed,
+ * Tommy 2026-11-28). Duplicated here rather than imported for exactly the
  * reason the two safety-gap widths above are: packages/geometry deliberately has
  * no dependency on packages/panel-catalog. The duplication is not left to a
  * comment — `apps/web/app/tilerFabricationLimits.test.ts` is the one place
  * that imports both packages, and it asserts these two pairs agree.
+ *
+ * ⚠ **IT WAS 24IN UNTIL 2026-11-28, AND THE RULE BEHIND IT CHANGED TOO:** the
+ * floor is now the panel's own DEPTH (*"2ft no longer the min, panel depth
+ * is"*), 15.5in at the default thickness, so that a panel as wide as it is
+ * deep — a box column — is buildable. See the catalog value's own note for
+ * the quote, and for why this is still one flat number rather than a
+ * per-project one.
+ *
+ * ⚠ **This re-tiles walls, and that is the point rather than a side effect.**
+ * Three behaviours move with it: a leftover between 15.5in and 24in now
+ * stands as its own panel instead of being absorbed into its neighbour; the
+ * two-corner band's ceiling (`cornerBandMiddleIn`, this + the gap) drops from
+ * 24½in to 16in, so a short wall gets a real panel where it used to get a
+ * widened corner pair; and `tidyUnbuildableLeftovers` fires on strictly fewer
+ * walls, because fewer panels are unbuildable. All three are the tiler doing
+ * LESS, which is the direction to want it in.
  */
-export const TILER_MIN_PANEL_WIDTH_IN = 24;
+export const TILER_MIN_PANEL_WIDTH_IN = 15.5;
 
 /**
  * The widest panel the catalog allows. Must match `panelWidthInRange.maxIn`
@@ -100,8 +116,16 @@ export const TILER_MIN_PANEL_WIDTH_IN = 24;
  *
  * **These two numbers are coupled, and the coupling is load-bearing.** The
  * absorb rule reaches every plain-middle length — i.e. no wall is refused for
- * the width of its STANDARD panels — ONLY because this ceiling is exactly
+ * the width of its STANDARD panels — only because this ceiling is **at least**
  * twice that floor.
+ *
+ * ⚠ **It was EXACTLY twice until 2026-11-28 and is now a little over three
+ * times**, because the floor dropped to 15.5in. The guarantee therefore has
+ * 17in of slack where it used to have none: splitting a leftover becomes legal
+ * at 31in and absorbing stays legal to 48in, so the two conditions overlap
+ * instead of meeting at a point. The sentence above is unchanged in substance
+ * — the coupling is still what makes the guarantee true, and raising the floor
+ * back above 24in would close the band again.
  *
  * ⚠ **"Every wall length has a legal tiling" is NOT true in general, and this
  * comment used to say it was.** It holds for the plain middle at any standard
@@ -240,31 +264,39 @@ interface PlainSizing {
  * its exact total. Chosen over reporting it and changing nothing, over
  * widening the safety gap, and over refusing the wall length.
  *
- * **Why absorbing can never breach the 48in ceiling — and why that is a
- * coincidence of two numbers rather than a property of this algorithm.**
- * Writing `S` for the standard width, `r` for the remainder, `F` for the
- * 24in floor and `C` for the 48in ceiling:
+ * **Why absorbing can never breach the 48in ceiling.** Writing `S` for the
+ * standard width, `r` for the remainder, `F` for the floor and `C` for the
+ * 48in ceiling, the branch is keyed on `C` and the two outcomes PARTITION
+ * every leftover:
  *
- *   - the SPLIT is legal iff its smaller part clears the floor:
- *     `floor((S + r) / 2) >= F`  ⟺  `S + r >= 2F = 48in`
- *   - the ABSORB is legal iff the single panel clears the ceiling:
- *     `S + r <= C = 48in`
+ *   - `S + r <  C` → ABSORB, one panel of `S + r`, which is under the
+ *     ceiling by the condition itself;
+ *   - `S + r >= C` → SPLIT, whose smaller part is `floor((S + r) / 2)`, at
+ *     least `C / 2 = 24in`, which clears any floor at or under 24in.
  *
- * The two conditions are exactly complementary: every value of `S + r`
- * satisfies at least one, they overlap only at `S + r = 48in` precisely, and
- * therefore **every wall has a legal tiling**. At the 40in default, absorb
- * fires only when `r < 8in`, and the absorbed panel is `40in + r < 48in`;
- * when `r >= 8in` the split already clears 24in and nothing changes.
+ * So **every wall has a legal tiling**, with nothing left to check. At the
+ * 40in default, absorb fires only when `r < 8in`.
  *
- * **⚠ THE MARGIN IS ZERO. The policy is total only because `C` is exactly
- * `2F`.** Raise the floor to 25in, or lower the ceiling to 46in, and a band
- * of `S + r` becomes untileable with no legal answer at all — and the
- * failure is silent, because it produces a plausible-looking cut list rather
- * than an error. Tommy explicitly rejected "refuse the wall length", so
- * there is no fallback refusal to hide behind; that is survivable ONLY
- * because of the arithmetic above. `data.test.ts` asserts
- * `panelWidthInRange.maxIn >= 2 x fabricationMinPanelWidthIn` directly for
- * exactly this reason. Any future change to either number must re-check it.
+ * ⚠ **IT WAS KEYED ON `2F` UNTIL 2026-11-28, AND THAT IS THE PART TO
+ * UNDERSTAND BEFORE CHANGING ANYTHING HERE.** With a 24in floor, `2F` was
+ * exactly `C`, so the two readings were indistinguishable and this comment
+ * used to say the policy was total only by "a coincidence of two numbers"
+ * with "THE MARGIN IS ZERO". The coincidence was real, but it was hiding
+ * something: Tommy's rule is *"divide by 2 if it wants to build a 4ft+
+ * absorbion"* — **4ft measured on the absorbed panel**, i.e. the ceiling,
+ * not twice the floor. When the floor dropped to 15.5in (the panel's own
+ * depth), `2F` became 31in and keeping it would have silently turned his 4ft
+ * rule into a 31in one: a 47-1/8in absorbed panel would have become two of
+ * 23-5/8in and 23-1/2in, a fourth fabricated part on a wall he had already
+ * approved, and at a 40in standard width absorb would have stopped firing at
+ * all (the leftover is always 40in to 80in).
+ *
+ * Naming `C` directly fixes that and removes the fragility at the same time:
+ * the margin is no longer zero, because the two branches no longer meet at a
+ * point — they partition. `data.test.ts` still asserts
+ * `panelWidthInRange.maxIn >= 2 x fabricationMinPanelWidthIn`, which is now
+ * what keeps the SPLIT's own halves legal rather than what keeps the policy
+ * total. Any future change to either number must still re-check it.
  *
  * **The residual cases absorb does not reach**, each with nothing to
  * absorb into, all Review-Log-only by decision:
@@ -310,8 +342,10 @@ function computePlainSizing(
   // integer identity rather than a float hope.
   const budgetEighths = Math.max(0, toEighths(budgetLengthIn));
   const standardEighths = Math.max(1, toEighths(standardWidthIn));
-  // The shop's own floor, in eighths — see the absorb branch below.
-  const minEighths = toEighths(TILER_MIN_PANEL_WIDTH_IN);
+  // ⚠ The shop's floor is deliberately NOT read here. It was, as
+  // `2 x minEighths`, standing in for the 48in absorb/split threshold it
+  // happened to equal; the absorb branch below now names the ceiling itself and
+  // explains why. Nothing in this function depends on the floor.
   // The gap is always exactly the width `safetyGapWidthForRunIn` chose for
   // this run (3/4in over 144in, 1/2in at or under it) — except on a budget too
   // small to hold even that, where it clamps to whatever there is. That
@@ -351,18 +385,52 @@ function computePlainSizing(
   } else if (remainderEighths > 0) {
     // ABSORB OR SPLIT — see the doc comment's "the leftover" section.
     const leftoverEighths = standardEighths + remainderEighths;
-    if (leftoverEighths >= 2 * minEighths) {
-      // SPLIT. Legal precisely here: `distributeEighths(x, 2)` makes the
-      // smaller part `floor(x / 2)`, which clears the floor exactly when
-      // `x >= 2F`. remainderEighths < standardEighths by construction, so
+    /* ⚠ **THE THRESHOLD IS THE CEILING, AND IT WAS WRITTEN AS `2 x minEighths`
+       UNTIL 2026-11-28 — which was the SAME NUMBER by coincidence and is not
+       any more.**
+
+       Tommy's rule, 2026-10-01: *"2 but perhaps with thresholds. There might be
+       some adding panels and divide by 2 if it wants to build a 4ft+
+       absorbion"*. His threshold is 4ft measured ON THE ABSORBED PANEL — split
+       only when absorbing would build something 4ft or wider. At the old 24in
+       floor, `2 x min` was exactly 48in, so the two readings agreed everywhere
+       and the code could be written either way.
+
+       At the 15.5in floor they come apart: `2 x min` is 31in, so writing it that
+       way would split every leftover over 31in and HIS 4ft rule would silently
+       become a 31in rule. Measured on the 178.875in wall below, that turns one
+       47⅛in absorbed panel into two of 23⅝in and 23½in — a fourth fabricated
+       part on the run, on a wall whose tiling he has already approved, for no
+       reason he ever asked for. At a 40in standard width the leftover is always
+       between 40in and 80in, so absorb would have stopped firing altogether.
+
+       So the ceiling is named directly. Two things follow, and the second is
+       better than what was here before:
+       1. **The floor change does not touch this branch at all.** Every wall
+          tiles exactly as it did — pinned by the digest row in
+          `tiling.test.ts` titled "and at 39in, 40in and 48in standard widths
+          NOTHING moved", which was measured at BOTH floors.
+       2. **Both branches are now unconditionally legal, with no coupling to
+          protect.** Absorb runs only at `leftover < ceiling`, so it cannot
+          breach the ceiling. Split runs only at `leftover >= ceiling`, so each
+          half is at least half the ceiling — 24in, comfortably over any floor
+          at or under it. The old pair of conditions met at exactly one point
+          and the guarantee was a coincidence of two catalog numbers; this pair
+          partitions every leftover with nothing left to check. */
+    if (leftoverEighths >= toEighths(TILER_MAX_PANEL_WIDTH_IN)) {
+      // SPLIT. `distributeEighths(x, 2)` makes the smaller part `floor(x / 2)`,
+      // which is at least half the ceiling here and so clears the floor with
+      // room to spare. remainderEighths < standardEighths by construction, so
       // each half is at most standardEighths — the "never hand the shop an
       // oversized panel" rule survives the switch to an uneven split.
       //
-      // ⚠ THE TIE AT EXACTLY 2F (48in) GOES TO THE SPLIT, and `>=` is where
-      // that is decided. Both branches are legal at that single point (one
-      // 48in panel, or two 24in ones); splitting preserves today's behaviour
-      // there and keeps panels nearer the nominal width. Arbitrary but
-      // FIXED, the same discipline as `distributeEighths`' absorber rule.
+      // ⚠ THE TIE AT EXACTLY THE CEILING (48in) GOES TO THE SPLIT, and `>=` is
+      // where that is decided. Both branches are legal at that single point
+      // (one 48in panel, or two 24in ones); splitting preserves the behaviour
+      // that was there before absorb existed and keeps panels nearer the
+      // nominal width. Arbitrary but FIXED, the same discipline as
+      // `distributeEighths`' absorber rule — and unchanged on 2026-11-28,
+      // which is why no wall re-tiled.
       resizedEighths = distributeEighths(leftoverEighths, 2);
       standardCount += 1; // the split adds one extra panel to the run
     } else {
@@ -372,8 +440,7 @@ function computePlainSizing(
       // simply grows by the remainder.
       //
       // It cannot breach the ceiling: this branch runs only when
-      // `leftoverEighths < 2F`, and 2F IS the ceiling (48in = 2 x 24in). So
-      // the absorbed panel is strictly under 48in, always.
+      // `leftoverEighths` is strictly under it.
       resizedEighths = [leftoverEighths];
     }
   } else {

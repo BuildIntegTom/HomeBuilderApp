@@ -44,11 +44,15 @@ describe("planLockedWidthReforce", () => {
   });
 
   it("spreads the difference across as many free panels as it takes", () => {
-    // 48in pin on a 24in slot needs 24in, and the next panel can only give 6in
-    // before it hits the 24in floor — so the one past it pays the rest.
+    // 48in pin on a 24in slot needs 24in, and the next panel can only give
+    // 14.5in before it hits the floor — so the one past it pays the rest.
+    // ⚠ The split was [48, 24, 26] until 2026-11-28, when the floor dropped to
+    // 15.5in: the first free panel can now give 14.5in instead of 6in, so it
+    // carries more of the pin and the second carries less. Still two panels
+    // paying, which is what this test is about, and still 98in in total.
     const { slots, refusals } = planLockedWidthReforce([std(24, 48), std(30), std(44)]);
     expect(refusals).toEqual([]);
-    expect(slots.map((s) => s.widthIn)).toEqual([48, 24, 26]);
+    expect(slots.map((s) => s.widthIn)).toEqual([48, TILER_MIN_PANEL_WIDTH_IN, 34.5]);
     expect(e8(slots)).toBe(8 * 98);
   });
 
@@ -95,20 +99,31 @@ describe("planLockedWidthReforce", () => {
   });
 
   it("REFUSES a pin the free run can only pay for by going under the fabrication minimum", () => {
-    // The pin wants 12in; the one free panel can spare 6in before it hits 24in.
-    const { slots, refusals } = planLockedWidthReforce([std(36, 48), std(30)]);
-    expect(slots.map((s) => s.widthIn)).toEqual([36, 30]);
+    // The pin wants 12in; the one free panel can spare 4.5in before it hits the
+    // floor.
+    // ⚠ The free panel was 30in wide until 2026-11-28. At the 15.5in floor a
+    // 30in panel can spare 14.5in, which COVERS the 12in pin — so this test was
+    // no longer refusing anything and was asserting a refusal that had stopped
+    // happening. The fixture is narrowed to keep the case it is named after;
+    // the behaviour it covers did not change.
+    const { slots, refusals } = planLockedWidthReforce([std(36, 48), std(20)]);
+    expect(slots.map((s) => s.widthIn)).toEqual([36, 20]);
     expect(refusals).toHaveLength(1);
-    expect(refusals[0]).toMatchObject({ slotIndex: 0, canGiveUpIn: 6, canAbsorbIn: 18 });
-    // 42in is the widest it could be; 18in would be legal arithmetic but is
-    // below the shop's own floor, so the narrowest quotable figure is 24in.
-    expect(honourableLockedWidthRangeIn(refusals[0]!, LIMITS)).toEqual({ narrowestIn: 24, widestIn: 42 });
+    expect(refusals[0]).toMatchObject({ slotIndex: 0, canGiveUpIn: 4.5, canAbsorbIn: 28 });
+    // 40.5in is the widest it could be; 8in would be legal arithmetic but is
+    // below the shop's own floor, so the narrowest quotable figure is the floor.
+    expect(honourableLockedWidthRangeIn(refusals[0]!, LIMITS)).toEqual({
+      narrowestIn: TILER_MIN_PANEL_WIDTH_IN,
+      widestIn: 40.5,
+    });
   });
 
   it("REFUSES a pin whose surplus the free run cannot absorb without passing the maximum", () => {
     const { slots, refusals } = planLockedWidthReforce([std(40, 24), std(48)]);
     expect(slots.map((s) => s.widthIn)).toEqual([40, 48]);
-    expect(refusals[0]).toMatchObject({ lockedWidthIn: 24, tiledWidthIn: 40, canAbsorbIn: 0, canGiveUpIn: 24 });
+    // canGiveUpIn is the FREE run's room above the floor: a 48in panel can give
+    // 32.5in down to 15.5in, where it gave 24in down to the old 24in floor.
+    expect(refusals[0]).toMatchObject({ lockedWidthIn: 24, tiledWidthIn: 40, canAbsorbIn: 0, canGiveUpIn: 32.5 });
   });
 
   it("never sheds onto another pinned slot", () => {
@@ -245,7 +260,10 @@ describe("planLockedWidthReforce", () => {
       { type: "window", widthIn: 36 },
       std(36, 48),
       std(40, 40),
-      { type: "braced", widthIn: 30, bracedPattern: "chevron" },
+      // ⚠ 20in, not the 30in this was until 2026-11-28: at the 15.5in floor a
+      // 30in braced panel can spare 14.5in, enough to honour the 12in pin, so
+      // there was no refusal left for this test to read its counts off.
+      { type: "braced", widthIn: 20, bracedPattern: "chevron" },
     ];
     const { refusals } = planLockedWidthReforce(run);
     expect(refusals).toHaveLength(1);
@@ -281,15 +299,22 @@ describe("planLockedWidthReforce", () => {
 
 describe("honourableLockedWidthRangeIn", () => {
   it("returns null when no hand-set width at all is legal on this wall", () => {
-    // A 20in slot the tiler itself produced, with no free run to move it into
-    // range: the widest honourable value (20in) is under the shop's floor.
-    const refusal = { slotIndex: 0, lockedWidthIn: 30, tiledWidthIn: 20, freePanelCount: 0, canGiveUpIn: 0, canAbsorbIn: 0, ...bare };
+    // A 12in slot the tiler itself produced, with no free run to move it into
+    // range: the widest honourable value (12in) is under the shop's floor.
+    // ⚠ Was 20in until 2026-11-28, when the floor dropped to 15.5in and 20in
+    // became a perfectly legal panel — so the fixture no longer described a
+    // wall where nothing is legal, which is the whole case.
+    const refusal = { slotIndex: 0, lockedWidthIn: 30, tiledWidthIn: 12, freePanelCount: 0, canGiveUpIn: 0, canAbsorbIn: 0, ...bare };
+    expect(refusal.tiledWidthIn).toBeLessThan(TILER_MIN_PANEL_WIDTH_IN);
     expect(honourableLockedWidthRangeIn(refusal, LIMITS)).toBeNull();
   });
 
   it("clamps both ends into the catalog range", () => {
     const refusal = { slotIndex: 0, lockedWidthIn: 48, tiledWidthIn: 40, freePanelCount: 3, canGiveUpIn: 30, canAbsorbIn: 30, ...bare };
-    expect(honourableLockedWidthRangeIn(refusal, LIMITS)).toEqual({ narrowestIn: 24, widestIn: 48 });
+    expect(honourableLockedWidthRangeIn(refusal, LIMITS)).toEqual({
+      narrowestIn: TILER_MIN_PANEL_WIDTH_IN,
+      widestIn: TILER_MAX_PANEL_WIDTH_IN,
+    });
   });
 });
 
@@ -685,7 +710,22 @@ describe("the sweep: a pinned width never moves the wall's own total", () => {
     // grid has one more pinnable position on those walls and the free run it
     // pays out of is the tiler's own rather than the combine's settled one.
     // **62,947 cases (was 60,390), still 0 violations.**
-    expect(cases).toBe(62_947);
+    //
+    // ⚠ **RE-MEASURED 2026-11-28**, when the fabrication floor dropped from
+    // 24in to 15.5in (the panel's own depth — Tommy, *"2ft no longer the min,
+    // panel depth is"*). The grid is over the tiler's own output, and a tiler
+    // with a lower floor leaves narrow leftovers standing instead of absorbing
+    // them into a neighbour, so these walls carry MORE panels and therefore
+    // more pinnable positions. **71,237 cases (was 62,947), still 0
+    // violations** — a 13% bigger sweep for the same invariant.
+    //
+    // (Measured twice during that change: an intermediate state of the branch,
+    // which had the absorb/split threshold tracking the floor rather than the
+    // ceiling, gave 73,333. Naming that here because the difference — 2,096
+    // cases — is the size of the behaviour that intermediate state would have
+    // shipped, and it is the same mistake `computePlainSizing`'s own comment
+    // now warns about.)
+    expect(cases).toBe(71_237);
     // Non-vacuity, and the proof this row earns its runtime: how many of these
     // pairs have NO free panel to lean on, i.e. are payable ONLY because the two
     // residuals cancel. **Measured 7,296 — and run against the per-pin planner
@@ -755,6 +795,14 @@ describe("the sweep: a pinned width never moves the wall's own total", () => {
     // tiler's width and `findUnhonouredLockedWidths` says so in the Review
     // Log — and the invariant this sweep exists for, that the wall's own total
     // never moves, holds on all 3,228.
-    expect(refused).toBe(750);
+    //
+    // ⚠ **RE-MEASURED 2026-11-28**, when the fabrication floor dropped from
+    // 24in to 15.5in. **The same 3,228 cases — again, this grid is over wall
+    // LENGTHS — and 656 refused, 94 FEWER.** This one needs no apology: a free
+    // panel can now be shrunk 8.5in further before it hits the floor, so a run
+    // that could not pay for a pin taken from a longer wall often can now. 94
+    // of these walls honour a hand-set width they used to refuse, which is the
+    // user-visible point of the change and not a side effect.
+    expect(refused).toBe(656);
   });
 });

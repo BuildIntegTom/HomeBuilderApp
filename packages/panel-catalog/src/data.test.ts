@@ -87,38 +87,80 @@ describe("panel size-limit ranges", () => {
     expect(sillDefaultHeightIn.value).toBeLessThanOrEqual(sillHeaderHeightInRange.maxIn);
   });
 
-  it("sillMinWidthIn follows the 2ft rule, and still carries the mfr figure it supersedes", () => {
-    // Moved 23.625 -> 24 on 2026-09-24: Building Integrity's own shop
-    // minimum, superseding the manufacturer's 600mm. The older, sourced
-    // figure has to SURVIVE the change — a superseded provenance that gets
-    // deleted is indistinguishable from a number nobody ever sourced.
-    expect(sillMinWidthIn.value).toBe(24);
+  it("sillMinWidthIn follows the panel minimum, and carries BOTH figures it supersedes", () => {
+    // Moved 23.625 -> 24 on 2026-09-24 (Building Integrity's own shop
+    // minimum, superseding the manufacturer's 600mm), then 24 -> 15.5 on
+    // 2026-11-28 (the panel's own depth). Both older, sourced figures have to
+    // SURVIVE — a superseded provenance that gets deleted is
+    // indistinguishable from a number nobody ever sourced, and a value that
+    // has moved twice should read as having moved twice.
+    expect(sillMinWidthIn.value).toBe(15.5);
     expect(sillMinWidthIn.status).toBe("confirmed");
     expect(sillMinWidthIn.note).toContain("600mm");
     expect(sillMinWidthIn.note).toContain("23.622");
     expect(sillMinWidthIn.note).toContain("2026-09-24");
-    // His words and his axis, not a restatement of "24".
+    expect(sillMinWidthIn.note).toContain("2026-11-28");
+    // His words and his axis, not a restatement of a number.
     expect(sillMinWidthIn.note).toContain("left to right elevation view");
-    // A sill is a short Standard Panel, so the two minimums are one rule.
+    expect(sillMinWidthIn.note).toContain("panel depth is");
+    // ⚠ A sill took the panel rule because a sill IS a short Standard Panel.
+    // That reasoning is what carried the 2026-11-28 change across, so the two
+    // must stay equal — if one moves alone, this is the test that says so.
     expect(sillMinWidthIn.value).toBe(fabricationMinPanelWidthIn.value);
   });
 
-  it("fabricationMinPanelWidthIn is Tommy's 24in shop minimum, recorded beside the mfr floor rather than over it", () => {
-    expect(fabricationMinPanelWidthIn.value).toBe(24);
+  it("fabricationMinPanelWidthIn is the PANEL DEPTH as of 2026-11-28, and keeps the 2ft figure it supersedes", () => {
+    expect(fabricationMinPanelWidthIn.value).toBe(15.5);
     expect(fabricationMinPanelWidthIn.status).toBe("confirmed");
     // The note has to carry the AXIS, which is the part that was misread
-    // once, and it has to be his words rather than a restatement of 24.
+    // once, and it has to be his words rather than a restatement of a number.
     expect(fabricationMinPanelWidthIn.note).toContain("left to right elevation view");
+    // ⚠ BOTH dates: the rule that governs and the one it replaced. A note that
+    // kept only the live date would read as if 15.5 had always been the answer.
+    expect(fabricationMinPanelWidthIn.note).toContain("2026-11-28");
     expect(fabricationMinPanelWidthIn.note).toContain("2026-09-24");
+    // The RULE, not just the number it currently evaluates to.
+    expect(fabricationMinPanelWidthIn.note).toContain("panel depth is");
+    expect(fabricationMinPanelWidthIn.note).toContain("box column");
   });
 
-  it("leaves panelWidthInRange.minIn alone — two differently-sourced facts, both kept", () => {
-    // The manufacturer's 400mm floor and Building Integrity's working
-    // minimum are separate facts. If this ever reads 24, a sourced number
-    // has been overwritten to record an unrelated one.
+  it("⚠ the shop minimum, the corner panel and the default thickness are ONE number", () => {
+    /* All three are "the panel's own depth": the minimum is it by Tommy's
+       2026-11-28 rule, the corner panel is it so that a corner is square in
+       plan (its own note), and the thickness default is where the number comes
+       from. They were not all equal before 2026-11-28 — the minimum was 24 —
+       and the consequence was that the app's OWN default corner panel was
+       8.5in under its own fabrication floor, reported on every building with
+       corners in the Review Log.
+
+       ⚠ So this is not tidiness. If a future change moves one of the three, it
+       either re-opens that contradiction or silently un-couples the minimum
+       from the rule it is supposed to be. Moving all three together is the
+       only safe edit, and `cornerPanelWidthIn`'s note says why: the corner
+       width is what locks the wall and deck joint pitch together. */
+    expect(fabricationMinPanelWidthIn.value).toBe(looseDensePackDefaultThicknessIn.value);
+    expect(cornerPanelWidthIn.value).toBe(looseDensePackDefaultThicknessIn.value);
+    // The depth the minimum tracks must be a thickness the project can be set
+    // to, or the rule is anchored on a number no building ever has.
+    expect(looseDensePackThicknessOptionsIn).toContain(fabricationMinPanelWidthIn.value);
+  });
+
+  it("⚠ the shop minimum is now BELOW the mfr floor, and that inversion is deliberate", () => {
+    // The manufacturer's 400mm floor and Building Integrity's own shop
+    // minimum are separate facts, kept separately. If this range's min ever
+    // reads 15.5, a sourced number has been overwritten to record an
+    // unrelated one.
     expect(panelWidthInRange.minIn).toBeCloseTo(15.75, 3);
     expect(panelWidthInRange.note).toContain("Mfr spec sheet");
-    expect(fabricationMinPanelWidthIn.value).toBeGreaterThan(panelWidthInRange.minIn);
+    // ⚠ This asserted GREATER THAN until 2026-11-28, when the shop minimum
+    // dropped from 24in to 15.5in and crossed under the mfr's 15.75in. The
+    // ordering is asserted in the new direction rather than deleted, because
+    // "BI's own shop capability outranks the mfr sheet for what BI
+    // fabricates" is a standing rule (sillMinWidthIn's note states it), and
+    // this quarter inch is the first place in the catalog where that rule is
+    // visible in the numbers instead of only in prose. Nothing reads the mfr
+    // floor — only its maxIn — so no panel between the two is refused.
+    expect(fabricationMinPanelWidthIn.value).toBeLessThan(panelWidthInRange.minIn);
     expect(fabricationMinPanelWidthIn.value).toBeLessThan(panelWidthInRange.maxIn);
   });
 

@@ -97,6 +97,25 @@
   stopped. Both still took **14 minutes**, against the ~1 minute this file
   records elsewhere, so a slow run is not by itself a bailout either.
 
+  ⚠ **A FOURTH POINT, later the same day: a FOUR-file run at 1.65GB free
+  bailed out** — `page.tsx` reported 43 problems, with
+  `preserve-manual-memoization` 0 instead of 83, `refs` 0, `purity` 0,
+  `immutability` 0, and every other rule byte-identical to the baseline. So
+  the four measurements now read, in order of free memory:
+
+  | free | files in the run | result |
+  |---|---|---|
+  | 2.77GB | 1 | full family |
+  | 2.1GB | — | **bailed** |
+  | 1.92GB | 1 | full family |
+  | 1.65GB | 4 | **bailed** |
+
+  Still non-monotonic in memory, and the one variable that does line up is
+  **how many files are in the run**. Lint `page.tsx` BY ITSELF and lint any
+  other changed files in a second command; a four-file invocation cost a
+  14-minute run that measured nothing. That is a pattern across four points,
+  not a mechanism anybody has confirmed — check the count regardless.
+
   **The only reliable tell remains the one already written above: does
   `page.tsx` report ~83 `preserve-manual-memoization`?** 83 means the family
   ran and a zero delta is real; a handful means it bailed and the correctness

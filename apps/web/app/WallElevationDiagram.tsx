@@ -157,7 +157,9 @@ const VERTICAL_GAP_COLOR = "#f0c08a";
 //
 // The floor this drag stops at is NOT a local constant any more: the 2' it
 // used to hard-code is Building Integrity's real fabrication minimum, now
-// `fabricationMinPanelWidthIn` in the catalog (confirmed, Tommy, 2026-09-24),
+// `fabricationMinPanelWidthIn` in the catalog (confirmed, Tommy, 2026-11-28 —
+// the panel's own DEPTH, 15.5in, superseding the 2ft figure this comment
+// quoted and his 2026-09-24 date),
 // and the typed-width field refuses at the same number. One definition, two
 // consumers. The ±2in snap window below stays exactly where it is — that one
 // is ergonomics, not a building value, and nothing sources it.

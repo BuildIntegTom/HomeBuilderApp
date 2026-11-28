@@ -107,8 +107,9 @@ export interface PlacementPanel {
 }
 
 export interface FreeRunLimitsIn {
-  /** `fabricationMinPanelWidthIn` (24in, confirmed) — the narrowest panel
-   * the shop can build. No automatic panel may be left under it. */
+  /** `fabricationMinPanelWidthIn` (15.5in, confirmed — the panel's own depth
+   * since 2026-11-28, where this read 24in) — the narrowest panel the shop
+   * can build. No automatic panel may be left under it. */
   minIn: number;
   /** `panelWidthInRange.maxIn` (48in, confirmed). No automatic panel may be
    * left over it. */
@@ -328,7 +329,8 @@ function pickFreeSlotsToDrop(slots: PanelSlot[], editIndex: number, count: numbe
  *   `n' = min( max(n, ceil(B / maxIn)), floor(B / minIn) )`
  *
  * The lower bound stops a free panel exceeding the 48in ceiling; the upper
- * bound stops one falling under the 24in fabrication floor. `distributeEighths`
+ * bound stops one falling under the fabrication floor (15.5in since
+ * 2026-11-28; this said 24in). `distributeEighths`
  * then makes every part either `floor(B/n')` or `ceil(B/n')`, so both bounds
  * hold for every panel rather than on average.
  *

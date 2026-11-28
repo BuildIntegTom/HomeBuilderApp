@@ -251,6 +251,45 @@ describe("⚠ no member occupies the same space as another", () => {
     });
   }
 
+  it("⚠ sweeps every WIDTH the tiler can now emit, down to the new 15.5in floor", () => {
+    /* ⚠ **ADDED 2026-11-28, because the floor moved and this file's narrowest
+       fixture was the OLD floor.** `CASES` has "standard narrow" at 24in, which
+       was the narrowest panel the tiler could produce. Tommy changed the shop
+       minimum to the panel's own depth — *"2ft no longer the min, panel depth
+       is"* — so a standard panel can now be as narrow as 15.5in, and every
+       width between here and 24in had never been audited at all.
+
+       That matters more than a usual coverage gap: a narrow panel is where
+       members are most likely to collide. The girts, the plates, the corner
+       studs and the optional nailer all keep their real sizes while the space
+       between them shrinks, and `stud_corner_N x girt_N_web` — fixed in
+       2026-10 — was exactly that class of fault.
+
+       Swept at every eighth, which is the grid the tiler works on, so this is
+       the whole reachable set rather than a sample. His rule allows no
+       exceptions: *"We can't be having any overlapping in the 3d renderings or
+       anywhere."* */
+    const FLOOR_IN = 15.5;
+    const CEILING_IN = 48;
+    const bad: string[] = [];
+    for (let e = FLOOR_IN * 8; e <= CEILING_IN * 8; e++) {
+      const widthIn = e / 8;
+      const plain = overlappingPairsIn(buildStandardPanelMembers(widthIn, D, H, false));
+      if (plain.length > 0) bad.push(`standard ${widthIn}in: ${plain.join(", ")}`);
+      /* The nailer carries one KNOWN overlap on any panel wide enough for a
+         centre nailer stud (see BASELINE) — the same board asked for twice.
+         A narrow panel has no centre stud, so the count may legitimately be 0
+         or 1 here; anything above 1, or any pair that is not that one, is new. */
+      const withNailer = overlappingPairsIn(buildStandardPanelMembers(widthIn, D, H, true));
+      const unexpected = withNailer.filter((pair) => !/nailer/.test(pair));
+      if (unexpected.length > 0) bad.push(`standard + nailer ${widthIn}in: ${unexpected.join(", ")}`);
+      if (withNailer.length > 1) bad.push(`standard + nailer ${widthIn}in: ${withNailer.length} overlaps, expected at most 1`);
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+    // Non-vacuity: the sweep really did run the new band.
+    expect(FLOOR_IN).toBeLessThan(24);
+  });
+
   it("agrees with the height sweep at the height the sweep shares with it", () => {
     /* ⚠ The sweep below re-declares each builder's arguments, so the two
        lists could drift apart and each keep passing. Every height case names

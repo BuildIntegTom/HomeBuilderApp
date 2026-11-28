@@ -210,22 +210,33 @@ describe("⚠ the safety gap on an interior wall — his answer, 2026-11-17", ()
           because a further gap lands on a joint the run already has and taking
           15.5in of corner out of each end moves every joint:
 
-          - 48in to 55in: the OUTLINE run is too short to hold two corner
-            panels and a legal middle, so `resolveCorners` merges them into one
-            slot spanning the whole wall and there is no middle to put a gap
-            in. The interior run is all middle and gets one. The interior wall
-            is the one behaving normally here.
           - 385in to 400in: the second gap's eligible joints (20ft to 28ft from
             the first) differ by the 31in of corner. 401in, his own centre
             wall, is just past this band and both runs get two.
 
-          Pinned as an exact list so widening either band shows up as a
-          failure rather than as a quiet change in shop items. */
-    const expectedBands = [
-      ...Array.from({ length: 15 }, (_, i) => 48 + i * 0.5), // 48 .. 55
-      ...Array.from({ length: 31 }, (_, i) => 385 + i * 0.5), // 385 .. 400
-    ];
+          ⚠ **THERE WAS A SECOND BAND, 48in to 55in, AND IT CLOSED ON
+          2026-11-28** when the fabrication floor dropped from 24in to 15.5in
+          (the panel's own depth — Tommy, "2ft no longer the min, panel depth
+          is"). It was there because the OUTLINE run was too short to hold two
+          corner panels and a legal middle: a 48in run has 17in of middle,
+          which could not hold a 1/2in gap plus a 24in panel, so the corner pair
+          absorbed the lot and there was no middle left to put a gap in. At the
+          new floor that same 17in holds the gap and a 16½in panel, so the
+          outline run gets its gap like any other and the two runs agree.
+
+          **That is the divergence being FIXED rather than moved**: the comment
+          this replaces said "the interior wall is the one behaving normally
+          here", and now both do. Short outline walls gained a safety gap they
+          should always have had, which is a real change to shop items on small
+          buildings and is why it is written down rather than just deleted.
+
+          Pinned as an exact list so widening the band — or re-opening the one
+          that closed — shows up as a failure rather than as a quiet change in
+          shop items. */
+    const expectedBands = Array.from({ length: 31 }, (_, i) => 385 + i * 0.5); // 385 .. 400
     expect(divergences).toEqual(expectedBands);
+    /* The closed band, asserted directly: no run under 56in diverges any more. */
+    expect(divergences.filter((runIn) => runIn < 56)).toEqual([]);
   });
 });
 

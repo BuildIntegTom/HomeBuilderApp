@@ -29,7 +29,8 @@ import type { PanelSlot } from "./types";
  * this one.
  *
  * ⚠ **The bounds are the TILER's, deliberately, and they are not a parameter.**
- * `TILER_MIN_PANEL_WIDTH_IN`/`TILER_MAX_PANEL_WIDTH_IN` (24in/48in) are the
+ * `TILER_MIN_PANEL_WIDTH_IN`/`TILER_MAX_PANEL_WIDTH_IN` (15.5in/48in — the floor
+ * was 24in until 2026-11-28) are the
  * widths this package already tiles to, and a settle that used some other pair
  * would produce panels the tiler itself would not have produced. They happen to
  * be the same two numbers `fabricationMinPanelWidthIn` and

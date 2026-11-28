@@ -59,12 +59,22 @@ describe("absorb or split, per his 2026-10-01 answer", () => {
     expect(Math.abs(widths[0]! - widths[1]!)).toBe(0.125);
   });
 
-  it("⚠ every split result is itself buildable, which only works because max = 2 × min", () => {
-    /* Absorbing is legal iff combined ≤ 48; splitting iff combined ≥ 48. They
-       overlap at exactly 48, so every combined width has a legal answer — and
-       only because the maximum is exactly twice the minimum. Swept rather than
-       spot-checked, because the coupling is the thing being relied on. */
-    expect(TILER_MAX_PANEL_WIDTH_IN).toBe(2 * TILER_MIN_PANEL_WIDTH_IN);
+  it("⚠ every split result is itself buildable, which only works because max >= 2 × min", () => {
+    /* Absorbing is legal iff combined ≤ 48; splitting iff combined ≥ 2 × min.
+       Every combined width has a legal answer only while those two conditions
+       reach each other. Swept rather than spot-checked, because the coupling is
+       the thing being relied on.
+
+       ⚠ This asserted EQUALITY until 2026-11-28, when the minimum dropped from
+       24in to 15.5in (the panel's own depth — Tommy, "2ft no longer the min,
+       panel depth is"). At 24in the two conditions met at a single point: 48in
+       was simultaneously the largest absorb and the smallest split, so the
+       guarantee was one eighth of an inch from being false and the equality was
+       the honest way to say so. At 15.5in they overlap from 31in to 48in. The
+       inequality is what the sweep below actually needs, and `data.test.ts`
+       asserts the same relation on the catalog pair; keeping the equality would
+       now fail for a change that made the guarantee SAFER. */
+    expect(TILER_MAX_PANEL_WIDTH_IN).toBeGreaterThanOrEqual(2 * TILER_MIN_PANEL_WIDTH_IN);
     for (let leftoverE = 1; leftoverE < toE(TILER_MIN_PANEL_WIDTH_IN); leftoverE++) {
       for (let neighbourE = toE(TILER_MIN_PANEL_WIDTH_IN); neighbourE <= toE(TILER_MAX_PANEL_WIDTH_IN); neighbourE++) {
         const wall = [corner(), std(neighbourE / 8), std(leftoverE / 8), corner()];

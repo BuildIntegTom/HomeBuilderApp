@@ -32,14 +32,35 @@ describe("the catalog values this refusal is stated against", () => {
     // fail loudly rather than asserting a stale number.
     expect(BALE_IN).toBe(39);
     expect(squareBalePanel.status).toBe("confirmed");
-    expect(MIN_IN).toBe(24);
+    // ⚠ 15.5in since 2026-11-28, where this read 24in — and the band moved with
+    // it, from 78in-102.5in to 78in-94in, which is why most fixtures below had
+    // to be re-sized. That is this assertion doing its job: it is here so the
+    // band's dependence on the floor fails loudly rather than drifting.
+    expect(MIN_IN).toBe(15.5);
     expect(fabricationMinPanelWidthIn.status).toBe("confirmed");
+    // The band's own top edge, derived, so the fixtures below can be read
+    // against it instead of against memory: the nominal pair, plus a legal
+    // panel, plus the narrow safety gap the middle must also hold.
+    expect(2 * BALE_IN + MIN_IN + 0.5).toBe(94);
   });
 });
 
 describe("findSquareBaleBandWalls", () => {
-  it("finds an 8ft wall — MIN_DIMENSION_FT, the shortest side the app will draw", () => {
-    expect(findSquareBaleBandWalls([wall("AB", 96)], BALE_IN)).toEqual([{ wallId: "AB", wallLengthIn: 96, middleIn: 18 }]);
+  it("finds a 90in wall, 4in inside the band's top edge", () => {
+    expect(findSquareBaleBandWalls([wall("AB", 90)], BALE_IN)).toEqual([{ wallId: "AB", wallLengthIn: 90, middleIn: 12 }]);
+  });
+
+  it("⚠ is SILENT on an 8ft wall now — MIN_DIMENSION_FT left the band on 2026-11-28", () => {
+    /* **This was the band's headline case and it is now the fix's headline
+       case.** 96in is the shortest side the rectangle tool will draw, so an
+       entirely ordinary Square Bale building was refused outright: its 18in
+       middle could hold no panel at the old 24in floor, and widening the
+       corners to 48in each would have invented a bale width that does not
+       exist. At the 15.5in floor that middle holds a 1/2in gap and a 17½in
+       panel, so there is nothing left to refuse. Asserted rather than deleted,
+       because "the app no longer refuses an 8ft Square Bale wall" is the kind of
+       claim that should fail loudly if it stops being true. */
+    expect(findSquareBaleBandWalls([wall("AB", 96)], BALE_IN)).toEqual([]);
   });
 
   it("finds a 7ft wall, whose corners absorb would have widened to 42in each", () => {
@@ -49,17 +70,24 @@ describe("findSquareBaleBandWalls", () => {
   it("is silent at both edges of the moved band", () => {
     // 78in: two nominal bale corners with exactly nothing between them.
     expect(findSquareBaleBandWalls([wall("AB", 78)], BALE_IN)).toEqual([]);
-    // ⚠ 102.5in, not 102in, since 2026-10-01: the middle must hold the run's own
-    // safety gap AND a legal panel, so the first legal middle is 24½in.
-    expect(findSquareBaleBandWalls([wall("AB", 102.5)], BALE_IN)).toEqual([]);
-    expect(findSquareBaleBandWalls([wall("AB", 102)], BALE_IN)).toHaveLength(1);
-    expect(findSquareBaleBandWalls([wall("AB", 101.875)], BALE_IN)).toHaveLength(1);
+    /* ⚠ **The top edge has moved twice**: out to 102.5in on 2026-10-01, when the
+       middle started having to hold the run's own safety gap as well as a legal
+       panel, and in to 94in on 2026-11-28 when the floor dropped to 15.5in. Both
+       edges are derived from the two catalog values rather than written out,
+       because a literal has been wrong here twice. */
+    const topIn = 2 * BALE_IN + MIN_IN + 0.5;
+    expect(topIn).toBe(94);
+    expect(findSquareBaleBandWalls([wall("AB", topIn)], BALE_IN)).toEqual([]);
+    expect(findSquareBaleBandWalls([wall("AB", topIn - 0.125)], BALE_IN)).toHaveLength(1);
     expect(findSquareBaleBandWalls([wall("AB", 78.125)], BALE_IN)).toHaveLength(1);
+    // And the lengths that LEFT the band, named so the change is in the suite.
+    expect(findSquareBaleBandWalls([wall("AB", 101.875)], BALE_IN)).toEqual([]);
+    expect(findSquareBaleBandWalls([wall("AB", 102)], BALE_IN)).toEqual([]);
   });
 
   it("is silent on a wall owning only one corner, which is a different defect", () => {
-    expect(findSquareBaleBandWalls([wall("AB", 96, [true, false])], BALE_IN)).toEqual([]);
-    expect(findSquareBaleBandWalls([wall("AB", 96, [false, false])], BALE_IN)).toEqual([]);
+    expect(findSquareBaleBandWalls([wall("AB", 90, [true, false])], BALE_IN)).toEqual([]);
+    expect(findSquareBaleBandWalls([wall("AB", 90, [false, false])], BALE_IN)).toEqual([]);
   });
 
   it("is silent on a wall too short for the bale pair at all — that is the merge case", () => {
@@ -67,7 +95,7 @@ describe("findSquareBaleBandWalls", () => {
   });
 
   it("reports every offending wall, in wall order", () => {
-    const found = findSquareBaleBandWalls([wall("AB", 96), wall("BC", 240), wall("CD", 84), wall("DA", 240)], BALE_IN);
+    const found = findSquareBaleBandWalls([wall("AB", 90), wall("BC", 240), wall("CD", 84), wall("DA", 240)], BALE_IN);
     expect(found.map((w) => w.wallId)).toEqual(["AB", "CD"]);
   });
 
@@ -83,16 +111,16 @@ describe("squareBaleCornerRefusal", () => {
 
   it("quotes the real numbers, names the wall, and says what was not changed", () => {
     const message = squareBaleCornerRefusal(
-      findSquareBaleBandWalls([wall("AB", 96)], BALE_IN),
+      findSquareBaleBandWalls([wall("AB", 90)], BALE_IN),
       BALE_IN,
       MIN_IN,
       format,
     )!;
     expect(message).toContain("39in");
     expect(message).toContain("Wall AB");
-    expect(message).toContain("96in");
-    expect(message).toContain("18in");
-    expect(message).toContain("24in");
+    expect(message).toContain("90in");
+    expect(message).toContain("12in");
+    expect(message).toContain("15.5in");
     expect(message).toContain("no legal Square Bale tiling");
     expect(message).toContain("NOT changed");
   });
@@ -112,14 +140,14 @@ describe("squareBaleCornerRefusal", () => {
 
   it("counts the other affected walls, singular and plural", () => {
     const one = squareBaleCornerRefusal(
-      findSquareBaleBandWalls([wall("AB", 96), wall("CD", 84)], BALE_IN),
+      findSquareBaleBandWalls([wall("AB", 90), wall("CD", 84)], BALE_IN),
       BALE_IN,
       MIN_IN,
       format,
     )!;
     expect(one).toContain("1 other wall on this building is the same.");
     const many = squareBaleCornerRefusal(
-      findSquareBaleBandWalls([wall("AB", 96), wall("CD", 84), wall("EF", 90)], BALE_IN),
+      findSquareBaleBandWalls([wall("AB", 90), wall("CD", 84), wall("EF", 88)], BALE_IN),
       BALE_IN,
       MIN_IN,
       format,
@@ -128,7 +156,7 @@ describe("squareBaleCornerRefusal", () => {
   });
 
   it("says nothing about other walls when only one is affected", () => {
-    const only = squareBaleCornerRefusal(findSquareBaleBandWalls([wall("AB", 96)], BALE_IN), BALE_IN, MIN_IN, format)!;
+    const only = squareBaleCornerRefusal(findSquareBaleBandWalls([wall("AB", 90)], BALE_IN), BALE_IN, MIN_IN, format)!;
     expect(only).not.toContain("other wall");
   });
 });
@@ -243,16 +271,23 @@ describe("squareBaleRefusalWallFacts — the thickness Square Bale is about to b
   it("THE MIRROR CASE: out of band at 15.5in, in band at 14in — the refusal used to miss it", () => {
     // Not a shop-safety hole (cornerMayWiden: false still applies and the
     // sub-minimum middle still reports) but the refuse posture was incomplete.
-    expect(bandWallsAt(72.5, PROJECT_DEFAULT_THICKNESS_IN, 8)).toEqual([]);
-    expect(bandWallsAt(72.5, BALE_THICKNESS_IN, 8)).toEqual([
-      { wallId: "23", wallLengthIn: 100.5, middleIn: 22.5 },
+    //
+    // ⚠ **The span moved from 72.5in to 64in on 2026-11-28.** Wall 23's run is
+    // `span + 2 x thickness`, so the old fixture gave 103.5in at 15.5in and
+    // 100.5in at 14in — one each side of the old 102.5in top edge. At the 94in
+    // edge both of those are outside the band and the case went vacuous. A 64in
+    // span gives 95in and 92in, which straddle the new edge the same way. The
+    // mechanism under test is the thickness basis, not either number.
+    expect(bandWallsAt(64, PROJECT_DEFAULT_THICKNESS_IN, 8)).toEqual([]);
+    expect(bandWallsAt(64, BALE_THICKNESS_IN, 8)).toEqual([
+      { wallId: "23", wallLengthIn: 92, middleIn: 14 },
     ]);
   });
 
   it("the refusal SENTENCE follows the fixed basis, so it can never quote a length the building will not have", () => {
-    const refused = squareBaleCornerRefusal(bandWallsAt(72.5, BALE_THICKNESS_IN, 8), BALE_IN, MIN_IN, format)!;
-    expect(refused).toContain("100.5in");
-    expect(refused).not.toContain("103.5in");
+    const refused = squareBaleCornerRefusal(bandWallsAt(64, BALE_THICKNESS_IN, 8), BALE_IN, MIN_IN, format)!;
+    expect(refused).toContain("92in");
+    expect(refused).not.toContain("95in");
     expect(squareBaleCornerRefusal(bandWallsAt(47.125, BALE_THICKNESS_IN), BALE_IN, MIN_IN, format)).toBeNull();
   });
 
@@ -413,7 +448,7 @@ describe("squareBalePanelizationRefusalMessage — one entry point, both cases",
   });
 
   it("refuses a band-only building with the band sentence", () => {
-    const walls = [wall("AB", 96)];
+    const walls = [wall("AB", 90)];
     const message = squareBalePanelizationRefusalMessage(
       findSquareBaleBandWalls(walls, BALE_IN),
       findSquareBaleMergedCornerWalls(walls, BALE_IN, MAX_IN),
@@ -441,7 +476,7 @@ describe("squareBalePanelizationRefusalMessage — one entry point, both cases",
   });
 
   it("says BOTH when a building has one of each, merged first", () => {
-    const walls = [wall("AB", 96), wall("12", 72)];
+    const walls = [wall("AB", 90), wall("12", 72)];
     const message = squareBalePanelizationRefusalMessage(
       findSquareBaleBandWalls(walls, BALE_IN),
       findSquareBaleMergedCornerWalls(walls, BALE_IN, MAX_IN),

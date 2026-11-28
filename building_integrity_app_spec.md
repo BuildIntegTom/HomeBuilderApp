@@ -3304,7 +3304,36 @@ He later uploaded a third source: **shop drawings drawn by Cameron on his team**
 
 **The ADU is this plan's acceptance test.** Every sub-stage below closes with what of the 60-panel schedule it reaches.
 
-### The minimum panel width — SETTLED 2026-09-24, and it uncovers a pre-existing defect
+### The minimum panel width — SETTLED 2026-09-24, SUPERSEDED 2026-11-28
+
+> ⚠ **THE 24IN FIGURE BELOW IS NO LONGER THE RULE. Read this box before
+> anything in this section.** On 2026-11-28 Tommy replaced it, unprompted, and
+> he replaced the RULE rather than the number:
+>
+> *"Shortest width of a panel should actually be 15.5" or whatever the panel
+> depth is. We should be able to make box columns that are a rectangular
+> column. 2ft no longer the min, panel depth is"*
+>
+> The minimum is **the panel's own depth** — 15.5in at the default thickness —
+> because a panel as wide as it is deep is a box column and the shop can build
+> one. `fabricationMinPanelWidthIn` and `sillMinWidthIn` are both 15.5in, and
+> `TILER_MIN_PANEL_WIDTH_IN` with them.
+>
+> **Everything below is kept as the record of the decision it superseded**, and
+> most of it still holds: the naming rule, the "do not overwrite
+> `panelWidthInRange.minIn`" rule, the refuse-on-typed-entry behaviour and the
+> flags-check reasoning are all unchanged. Only the number and its rule moved.
+>
+> Three things in it are now actively wrong and are flagged where they appear:
+> the claim that every ADU panel width is >= 24in (still true of that job, but
+> no longer a constraint); the statement that the shop minimum sits ABOVE
+> `panelWidthInRange.minIn` (it is now a quarter inch BELOW it, deliberately);
+> and the "what the app does between 15 3/4in and 24in" heading, which now
+> describes a band the app largely permits. See
+> `docs/queue-2026-11-26-template-readiness.md` Addendum 7 for what moved,
+> measured — including that this change **removed** Square Bale's
+> no-legal-tiling band and fixed a safety gap that was being silently skipped
+> on long walls at a 24in standard width.
 
 Tommy, unhedged: *"I can't make any panels that are left to right elevation view shorter than 2'. This project is a 14" thick panel."*
 

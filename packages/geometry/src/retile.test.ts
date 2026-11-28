@@ -14,7 +14,15 @@ import {
   wallGeometryFor,
 } from "./retile";
 import { reconcileBracedPlacement } from "./bracedPlacement";
-import { getOpeningAnchors, retileWithOpenings, type OpeningAnchor } from "./tiling";
+import {
+  cornerBandMiddleIn,
+  getOpeningAnchors,
+  retileWithOpenings,
+  safetyGapWidthForRunIn,
+  TILER_MAX_PANEL_WIDTH_IN,
+  TILER_MIN_PANEL_WIDTH_IN,
+  type OpeningAnchor,
+} from "./tiling";
 import type { RunStopOpeningMemory } from "./runStopOpenings";
 import type { Footprint, PanelSlot, WallRunStop } from "./types";
 
@@ -452,8 +460,18 @@ describe("wallGeometryFor", () => {
 // ---------------------------------------------------------------------------
 describe("corner absorb on real footprints", () => {
   const REAL_CORNER_WIDTH_IN = 25.5; // the catalog value — NOT this file's 24in fixture
-  const FLOOR_IN = 24;
-  const CEILING_IN = 48;
+  /* ⚠ READ FROM THE TILER. These were literals 24 and 48, and the floor moved
+     to 15.5in on 2026-11-28 (the panel's own depth — Tommy, "2ft no longer the
+     min, panel depth is"). That turned 14 legal panels across these octagons
+     into reported "violations" — every one of them between 15.5in and 23.875in,
+     i.e. buildable now and not before. Nothing about the shapes changed; the
+     fixture's idea of the floor was stale. */
+  const FLOOR_IN = TILER_MIN_PANEL_WIDTH_IN;
+  const CEILING_IN = TILER_MAX_PANEL_WIDTH_IN;
+  /** In the corner-absorb band, asked of the one function that defines it,
+   *  rather than re-derived from literal band edges that have now moved twice. */
+  const isBandWall = (runIn: number): boolean =>
+    cornerBandMiddleIn(runIn, REAL_CORNER_WIDTH_IN, true, true, safetyGapWidthForRunIn(runIn)) !== null;
 
   /** Every fabricated panel of every wall, checked against the shop's limits
    * and against its own wall's total. Openings and the 0.75in gap board are
@@ -506,13 +524,24 @@ describe("corner absorb on real footprints", () => {
       const slots = retile(fp, "0", allPrimary(fp), STANDARD_WIDTH_IN, REAL_CORNER_WIDTH_IN, THICKNESS_IN);
       for (const wall of fp.walls) {
         const runIn = wallGeometryFor(fp, wall.id, allPrimary(fp), "0", THICKNESS_IN)!.lengthIn;
-        if (runIn > 51 && runIn < 75) bandWalls++;
+        if (isBandWall(runIn)) bandWalls++;
       }
       violations.push(...fabricationViolations(fp, slots).map((v) => `${acrossFt}ft octagon — ${v}`));
     }
-    // Every wall of every one of these octagons is in the band: 10 sizes x 8
-    // walls. If this number drops, the test has stopped exercising the fix.
-    expect(bandWalls).toBe(80);
+    /* ⚠ 48 of these 80 walls, MEASURED 2026-11-28. It was all 80 until the
+       floor dropped to 15.5in, which pulled the band's top edge in from a
+       75.375in run to a 66.875in one — so the five largest octagons here
+       (13ft and up, whose walls run 67in to 74.625in) now get an ordinary
+       gap-plus-panel middle instead of a widened corner pair.
+
+       ⚠ The sweep still has to cover BOTH sides of that edge, which is why
+       the range is unchanged rather than trimmed to the 48: the walls that
+       left the band are exactly the ones whose new tiling is worth checking,
+       and `violations` checks every wall either way. If this count reaches 0
+       or 80 the sweep has stopped straddling the edge. */
+    expect(bandWalls).toBe(48);
+    expect(bandWalls).toBeGreaterThan(0);
+    expect(bandWalls).toBeLessThan(80);
     expect(violations.slice(0, 10)).toEqual([]);
   });
 

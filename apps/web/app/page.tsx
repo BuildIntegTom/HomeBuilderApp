@@ -1090,13 +1090,19 @@ const CATALOG_SUPERSESSIONS = [
       "row and the heel seat.",
   },
   {
-    label: "Sill panel minimum width moved to 24in (Building Integrity, superseding the manufacturer)",
+    label: "Panel and sill minimum width is the PANEL DEPTH as of 2026-11-28, no longer 2ft",
     status: "confirmed" as const,
     note:
-      "sillMinWidthIn read 23.625in — the mfr spec sheet's 600mm (23.622in) at the app's nearest-1/8in convention — until 2026-09-24. " +
-      "Tommy: \"I can't make any panels that are left to right elevation view shorter than 2'\", and asked directly whether that rule also " +
-      "governs sills, he answered yes. A sill is a short Standard Panel, so it takes the same 24in shop minimum. NOT a rounding: the " +
-      "manufacturer's figure is still recorded in the catalog note it superseded, and this line is here so the change is seen rather than absorbed.",
+      "fabricationMinPanelWidthIn and sillMinWidthIn both read 24in until 2026-11-28, from Tommy's 2026-09-24 \"I can't make any " +
+      "panels that are left to right elevation view shorter than 2'\". He replaced the rule, not just the number: \"Shortest width of a " +
+      "panel should actually be 15.5\" or whatever the panel depth is. We should be able to make box columns that are a rectangular " +
+      "column. 2ft no longer the min, panel depth is\" — a panel as wide as it is deep is a box column and the shop can build one. " +
+      "15.5in is that rule at the default thickness, and it is deliberately the same number as cornerPanelWidthIn, which means a " +
+      "default corner panel is no longer reported as unbuildable on every building that has corners. ⚠ It does NOT yet follow the " +
+      "thickness dial: a 14in or 15.75in project still gets a 15.5in floor. ⚠ Sills moved as a DERIVED consequence — he named panels, " +
+      "and a sill takes the rule because a sill is a short Standard Panel, which is the same reason he gave for sills taking the old " +
+      "2ft rule when asked directly. The sill's older figures are both still recorded in the catalog note: the mfr spec sheet's 600mm " +
+      "(23.622in, which rounds to 23⅝\" at the app's nearest-1/8in convention) until 2026-09-24, then 24in until now.",
   },
 ];
 
@@ -14996,7 +15002,7 @@ export default function LayoutEditor() {
               label: `⚠ ${subMinimumPanels.length} panel${subMinimumPanels.length === 1 ? " is" : "s are"} narrower than the ${formatLengthIn(fabricationMinPanelWidthIn.value, unitSystem)} fabrication minimum`,
               status: "pending-BI-confirmation" as const,
               note:
-                `Building Integrity's shop cannot build a panel under ${formatLengthIn(fabricationMinPanelWidthIn.value, unitSystem)} left to right in elevation (Tommy: "I can't make any panels that are left to right elevation view shorter than 2'"). ` +
+                `Building Integrity's shop cannot build a panel under ${formatLengthIn(fabricationMinPanelWidthIn.value, unitSystem)} left to right in elevation — the panel's own depth (Tommy, 2026-11-28: "2ft no longer the min, panel depth is"). ` +
                 `These open, draw, price and print as stored — nothing was rewritten — but they cannot be fabricated as drawn. At: ` +
                 subMinimumPanels
                   .map(
@@ -15004,8 +15010,8 @@ export default function LayoutEditor() {
                       `${PANEL_TYPE_LABELS[panel.type]} on wall ${panel.wallId} slot ${panel.slotIndex}${panel.story === "second" ? " (second story)" : ""} at ${formatLengthIn(panel.widthIn, unitSystem)}`,
                   )
                   .join(" · ") +
-                `. ⚠ **A CORNER panel in this list may be its catalogue width rather than a mistake.** ` +
-                `\`cornerPanelWidthIn\` is ${formatLengthIn(cornerPanelWidthIn.value, unitSystem)} — Tommy set it there on 2026-11-01 so wall joints line up — so every corner on every building is under this minimum, and a corner panel is ALSO one unit with two faces whose developed width is about ${formatLengthIn(cornerPanelWidthIn.value * 2, unitSystem)}. Whether his 2ft shop minimum is meant to measure one face of a corner unit or the whole thing is NOT settled, and this entry does not assume: it reports the face width it stores. A STANDARD or BRACED panel in this list is unambiguous and wants looking at.`,
+                `. ⚠ **A CORNER panel can no longer appear in this list, and that question is SETTLED.** ` +
+                `This entry used to carry a paragraph saying that every corner on every building was under the minimum — \`cornerPanelWidthIn\` is ${formatLengthIn(cornerPanelWidthIn.value, unitSystem)}, where the minimum was 24in — and that whether the 2ft rule measured one face of a corner unit or the whole two-faced unit was not settled. Tommy settled it on 2026-11-28 by moving the rule: the minimum is the panel's own depth, which is the same number a corner panel is built to, so a corner comes out exactly at the floor instead of 8½in under it. Every panel left in this list is a STANDARD, BRACED or other plain panel, which is unambiguous and wants looking at.`,
             },
           ]),
       // A wall too short for two corner panels PLUS a legal middle. The wall

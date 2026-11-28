@@ -703,13 +703,20 @@ describe("limits are enforced on EDIT, never on LOAD (Smearforn Stage 1)", () =>
   /** A design stored before the 24in fabrication minimum existed: one 20in
    * panel, which the shop cannot build and the tiler can still produce by
    * itself (computePlainSizing's two-way split). */
+  /* ⚠ **12in, not the 20in this was until 2026-11-28.** The fabrication floor
+     dropped from 24in to 15.5in (the panel's own depth — Tommy, "2ft no longer
+     the min, panel depth is"), which made a 20in panel perfectly buildable and
+     left the "a stored sub-minimum panel opens unrepaired and is REPORTED"
+     tests asserting nothing. 12in is under any floor the catalog has carried.
+     The three load tests either side of this are about a limit tightening
+     without breaking old files, and they still are — only the fixture moved. */
   const withNarrowPanel: PanelSlot[] = [
-    { type: "standard", widthIn: 20 },
+    { type: "standard", widthIn: 12 },
     { type: "standard", widthIn: 40 },
     { type: "braced", widthIn: 40, bracedPattern: "hatch", bracedMirrored: true },
   ];
 
-  it("opens a stored design containing a 20in panel, with every width exactly as saved", () => {
+  it("opens a stored design containing a 12in panel, with every width exactly as saved", () => {
     // The rule: a file must never become unopenable, or be quietly corrected,
     // because a limit tightened. Nothing about this load may differ from what
     // it did before the minimum existed.
@@ -744,12 +751,14 @@ describe("limits are enforced on EDIT, never on LOAD (Smearforn Stage 1)", () =>
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(findSubMinimumPanelWidths(result.state.baseWallSlots, fabricationMinPanelWidthIn.value)).toEqual([
-      { wallId: "AB", slotIndex: 0, type: "standard", widthIn: 20 },
+      { wallId: "AB", slotIndex: 0, type: "standard", widthIn: 12 },
     ]);
   });
 
   it("keeps a hand-set width that is itself under the minimum — a pin is user work, not an error to clean up", () => {
-    const pinned: PanelSlot[] = [{ type: "standard", widthIn: 20, lockedWidthIn: 20 }, { type: "standard", widthIn: 40 }];
+    // 12in for the same reason as `withNarrowPanel` above: a 20in pin is no
+    // longer under the minimum.
+    const pinned: PanelSlot[] = [{ type: "standard", widthIn: 12, lockedWidthIn: 12 }, { type: "standard", widthIn: 40 }];
     const result = parseProjectFile(JSON.stringify(serializeProject(makeState({ baseWallSlots: { AB: pinned } }))));
     expect(result.ok).toBe(true);
     if (!result.ok) return;

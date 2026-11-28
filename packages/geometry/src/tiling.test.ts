@@ -7,6 +7,7 @@ import {
   markSafetyCorner,
   NARROW_SAFETY_GAP_WIDTH_IN,
   retileWithOpenings,
+  safetyGapWidthForRunIn,
   tileWall,
   TILER_MAX_PANEL_WIDTH_IN,
   TILER_MIN_PANEL_WIDTH_IN,
@@ -304,31 +305,33 @@ describe("tileWall", () => {
     // length; there's no separate merge state to reset.
     const short = tileWall(30, 40, 20, "end");
     expect(short.slots).toEqual([{ type: "corner", widthIn: 30 }]);
-    // **Grown from 50in to 64in by corner absorb (2026-09-25), and from 64in to
-    // 64½in by the two-tier gap (2026-10-01).** At 50in the
-    // unmerged wall had a 10in middle, which is under the fabrication
-    // minimum, so the corner pair now absorbs it and there is still no
-    // standard slot — the wall unmerges into two corners but not into a
-    // middle. 64in used to leave a legal 24in middle; now that middle also has
-    // to pay for a 1/2in safety gap, so 24in buys a 23½in panel the shop cannot
-    // build and the pair absorbs that length too. 64½in is the first length with
-    // a middle that holds a gap AND a legal panel. The intermediate stages are
-    // asserted so the staircase is visible rather than skipped over.
+    /* The staircase, asserted stage by stage so it is visible rather than
+       skipped over. It has moved three times and each move is recorded:
+         - 50in by corner absorb (2026-09-25);
+         - 64in -> 64.5in by the two-tier gap (2026-10-01);
+         - 64.5in -> 56in on 2026-11-28, when the fabrication floor dropped
+           from 24in to 15.5in (the panel's own depth).
+       At 50in the unmerged wall has a 10in middle, under the floor, so the
+       corner pair absorbs it and there is still no standard slot. 55-7/8in is
+       now the LAST length that behaves that way: its 15-7/8in middle is an
+       eighth short of a 1/2in gap plus a 15.5in panel. At 56in that middle
+       holds both exactly, and 15.5in is a panel as wide as the wall is deep —
+       a box column, which is the shape Tommy lowered the floor to allow. */
     const absorbed = tileWall(50, 40, 20, "end");
     expect(absorbed.slots.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 25],
       ["corner", 25],
     ]);
-    const stillAbsorbed = tileWall(64, 40, 20, "end");
+    const stillAbsorbed = tileWall(55.875, 40, 20, "end");
     expect(stillAbsorbed.slots.map((s) => [s.type, s.widthIn])).toEqual([
-      ["corner", 32],
-      ["corner", 32],
+      ["corner", 28],
+      ["corner", 27.875],
     ]);
-    const grown = tileWall(64.5, 40, 20, "end");
+    const grown = tileWall(56, 40, 20, "end");
     expect(grown.slots.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 20],
       ["safety-gap", 0.5],
-      ["standard", 24],
+      ["standard", TILER_MIN_PANEL_WIDTH_IN],
       ["corner", 20],
     ]);
   });
@@ -787,20 +790,27 @@ describe("the 1/8in grid invariant", () => {
     expect(standards).not.toContain(40.375);
   });
 
-  it("⚠ ABSORB CANNOT SAVE A SUB-24in STANDARD WIDTH, and this is why the Panelizer field is clamped", () => {
+  it("⚠ ABSORB CANNOT SAVE A SUB-FLOOR STANDARD WIDTH, and this is why the Panelizer field is clamped", () => {
     // The limit of the rule, stated rather than left to be discovered.
     // Absorb only ever resolves the LEFTOVER. If `standardWidthIn` is itself
     // under the fabrication floor, every full-width panel on the run is
-    // unbuildable and there is nothing absorb can do about it — a 16.625in
-    // standard width produces a wall of 16.625in panels.
+    // unbuildable and there is nothing absorb can do about it — a 12in
+    // standard width produces a wall of 12in panels.
     //
-    // That is the whole reason the Panelizer's Standard width field is now
-    // clamped to [24, 48]: no amount of absorbing fixes a cap set below the
+    // That is the whole reason the Panelizer's Standard width field is clamped
+    // to [the floor, 48in]: no amount of absorbing fixes a cap set below the
     // floor. tileWall is a library function and does not clamp its own
     // argument, so this documents what it does with one.
-    const { slots } = tileWall(400, 16.7, CORNER_WIDTH_IN, "end");
+    //
+    // ⚠ The fixture was a 16.7in standard width until 2026-11-28 — which was
+    // under the old 24in floor and is OVER the 15.5in one, so the test was
+    // asserting that a now-legal width is illegal. Narrowed to 12in rather
+    // than re-pointed at the constant, because the case needs a width that is
+    // genuinely unbuildable and 12in is unambiguously that at any floor the
+    // catalog has ever carried. The title's "SUB-24in" went with it.
+    const { slots } = tileWall(400, 12, CORNER_WIDTH_IN, "end");
     const standards = slots.filter((s) => s.type === "standard").map((s) => s.widthIn);
-    expect(standards).toContain(16.625);
+    expect(standards).toContain(12);
     expect(Math.min(...standards)).toBeLessThan(TILER_MIN_PANEL_WIDTH_IN);
     // What absorb DOES still guarantee, even here: the leftover became one
     // panel rather than two narrower ones, and nothing breached the ceiling
@@ -994,22 +1004,33 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
     expect(slots.map((s) => s.widthIn)).toEqual([30.875, 30.875]);
     expect(slots.some((s) => s.widthIn < TILER_MIN_PANEL_WIDTH_IN)).toBe(false);
     expect(slots.reduce((sum, s) => sum + Math.round(s.widthIn * 8), 0)).toBe(Math.round(61.75 * 8));
-    // ⚠ **The band's top edge moved from 75in to 75½in on 2026-10-01**, because
-    // the middle now has to pay for a safety gap before it can hold a legal
-    // panel. 75in leaves a 24in middle, which is a 1/2in gap plus a 23½in panel
-    // — unbuildable — so the pair absorbs it; 75½in is the first two-corner wall
-    // whose middle holds both. Both are asserted, because "the band ends here"
-    // is exactly the kind of edge that silently drifts.
-    const absorbedAt75 = tileWall(75, 40, CORNER_WIDTH_IN, "end", true, true).slots;
-    expect(absorbedAt75.map((s) => [s.type, s.widthIn])).toEqual([
-      ["corner", 37.5],
-      ["corner", 37.5],
+    /* ⚠ **The band's top edge has moved twice**, and both are asserted here
+       because "the band ends here" is exactly the kind of edge that silently
+       drifts:
+         - out from 75in to 75½in on 2026-10-01, when the middle started having
+           to pay for a safety gap before it could hold a legal panel;
+         - in from 75½in to 67in on 2026-11-28, when the floor dropped to
+           15.5in, so a middle needs only the gap plus 15.5in.
+       66-7/8in is now the last absorbed length and 67in the first legal one.
+       The old pair is kept below as the regression it now is: a 75in wall used
+       to be absorbed and now gets a real middle. */
+    const absorbedAtTop = tileWall(66.875, 40, CORNER_WIDTH_IN, "end", true, true).slots;
+    expect(absorbedAtTop.map((s) => [s.type, s.widthIn])).toEqual([
+      ["corner", 33.5],
+      ["corner", 33.375],
     ]);
-    const legal = tileWall(75.5, 40, CORNER_WIDTH_IN, "end", true, true).slots;
+    const legal = tileWall(67, 40, CORNER_WIDTH_IN, "end", true, true).slots;
     expect(legal.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 25.5],
       ["safety-gap", 0.5],
-      ["standard", 24],
+      ["standard", TILER_MIN_PANEL_WIDTH_IN],
+      ["corner", 25.5],
+    ]);
+    // The wall that LEFT the band, stated as the change it is.
+    expect(tileWall(75, 40, CORNER_WIDTH_IN, "end", true, true).slots.map((s) => [s.type, s.widthIn])).toEqual([
+      ["corner", 25.5],
+      ["safety-gap", 0.5],
+      ["standard", 23.5],
       ["corner", 25.5],
     ]);
     expect(legal.some((s) => s.type !== "safety-gap" && s.widthIn < TILER_MIN_PANEL_WIDTH_IN)).toBe(false);
@@ -1028,6 +1049,9 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
     // ⚠ **1/2in narrower than before 2026-10-01 (it was 14½in)**, because the
     // sliver now pays for a safety gap too. The CASE is the same case and the
     // decision not to fix it is the same decision; the panel is just smaller.
+    // ⚠ And it is still under the floor after 2026-11-28 — 14in vs 15.5in — so
+    // the residual survives the floor drop by 1½in. Worth the sentence: most of
+    // this file's sub-floor cases went away, and this one did not.
     expect(slots[2]!.widthIn).toBe(14);
     expect(slots[2]!.widthIn).toBeLessThan(TILER_MIN_PANEL_WIDTH_IN);
     expect(slots.reduce((sum, s) => sum + Math.round(s.widthIn * 8), 0)).toBe(Math.round(40 * 8));
@@ -1048,10 +1072,13 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
     // A degenerate wall. The corner clamps to the wall's own length rather
     // than protruding, and the result is under the fabrication minimum with
     // nothing else on the wall to take width from.
-    const { slots } = tileWall(20, 40, CORNER_WIDTH_IN, "end", true, false);
+    // ⚠ 12in, not the 20in this was until 2026-11-28: a 20in corner is over
+    // the 15.5in floor and so no longer degenerate at all. The case needs a
+    // wall shorter than the floor, which 12in is.
+    const { slots } = tileWall(12, 40, CORNER_WIDTH_IN, "end", true, false);
     expect(slots).toHaveLength(1);
     expect(slots[0]!.type).toBe("corner");
-    expect(slots[0]!.widthIn).toBe(20);
+    expect(slots[0]!.widthIn).toBe(12);
     expect(slots[0]!.widthIn).toBeLessThan(TILER_MIN_PANEL_WIDTH_IN);
   });
 
@@ -1155,11 +1182,23 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
       }
       bands[label] = { first, last, count, gaps };
     }
+    /* ⚠ **RE-MEASURED 2026-11-28**: each band is 68 eighths SHORTER, because
+       the floor dropped 8½in and the band is exactly "the runs whose only panel
+       is under the floor". Was:
+         neither: 0.625 .. 24.375, 191 steps
+         one:     26.125 .. 49.875, 191 steps
+       Every length that left is one the shop can now build — 68 wall lengths
+       per band, 136 in all, that used to reach the Review Log as unbuildable
+       and no longer do. The "both" row is still empty, before and after. */
     expect(bands).toEqual({
-      neither: { first: 0.625, last: 24.375, count: 191, gaps: 0 },
-      one: { first: 26.125, last: 49.875, count: 191, gaps: 0 },
+      neither: { first: 0.625, last: 15.875, count: 123, gaps: 0 },
+      one: { first: 26.125, last: 41.375, count: 123, gaps: 0 },
       both: { first: null, last: null, count: 0, gaps: 0 },
     });
+    // The floor is what sets the width of each band, so say it in one line
+    // rather than leaving three literals to be checked by hand.
+    expect(bands.neither!.last).toBe(TILER_MIN_PANEL_WIDTH_IN + 0.375);
+    expect(bands.one!.last).toBe(CORNER_WIDTH_IN + TILER_MIN_PANEL_WIDTH_IN + 0.375);
   });
 
   it("and the gap is what shifted them: the same sweep with no gap reserved lands 1/2in lower", () => {
@@ -1171,9 +1210,15 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
       const budget = keepGap ? runLengthIn - 0.5 : runLengthIn;
       return budget > 0 && budget < TILER_MIN_PANEL_WIDTH_IN;
     };
-    expect(subMinimum(24, true)).toBe(true); // newly unbuildable
-    expect(subMinimum(24, false)).toBe(false); // was legal, exactly at the floor
-    expect(subMinimum(24.5, true)).toBe(false); // the first legal run again
+    /* ⚠ Written against the FLOOR rather than against 24in since 2026-11-28.
+       The arithmetic this describes did not change — a run still loses the
+       gap's 1/2in before it can hold a panel — but every literal here was the
+       old floor, so all three of the first assertions inverted when it moved.
+       Derived, so the next floor change leaves them true. */
+    const FLOOR = TILER_MIN_PANEL_WIDTH_IN;
+    expect(subMinimum(FLOOR, true)).toBe(true); // newly unbuildable
+    expect(subMinimum(FLOOR, false)).toBe(false); // was legal, exactly at the floor
+    expect(subMinimum(FLOOR + 0.5, true)).toBe(false); // the first legal run again
     expect(subMinimum(0.375, true)).toBe(false); // the whole run IS the gap now
     expect(subMinimum(0.375, false)).toBe(true); // it used to be a 3/8in panel
   });
@@ -1196,22 +1241,32 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
 });
 
 // ---------------------------------------------------------------------------
-// CORNER ABSORB — the 51in-75½in two-corner dead band (2026-09-25; top edge
-// moved from 75in on 2026-10-01).
+// CORNER ABSORB — the 51in-67in two-corner dead band (2026-09-25; top edge
+// moved from 75in on 2026-10-01 and from 75½in on 2026-11-28).
 //
 // A wall owning corners at both ends spends 2 x 25.5in = 51in on them, so its
-// middle is `L - 51`, which is under the shop's confirmed 24in fabrication
-// minimum for every L below 75in. Too long for the merged-corner rule, too
-// short to hold a legal middle panel: no legal tiling existed in that band at
-// all, and absorb could not reach it because there was nothing on the run to
-// absorb into.
+// middle is `L - 51`, which is under the shop's fabrication minimum for every
+// L below the top edge. Too long for the merged-corner rule, too short to hold
+// a legal middle panel: no legal tiling existed in that band at all, and
+// absorb could not reach it because there was nothing on the run to absorb
+// into.
 //
-// ⚠ **The band is four eighths wider since the two-tier safety gap (2026-10-01).**
-// Every run now reserves a gap, so the middle must hold the gap AND a legal
-// panel: at 75in the 24in middle became a 1/2in gap plus a 23½in panel, which is
-// the very thing this band exists to prevent. `cornerBandMiddleIn`'s ceiling is
-// now `TILER_MIN_PANEL_WIDTH_IN + gapWidthIn`. **No catalog number moved** —
-// 24in, 48in and the 25.5in corner are all untouched.
+// ⚠ **The band was four eighths wider from the two-tier safety gap
+// (2026-10-01).** Every run reserves a gap, so the middle must hold the gap
+// AND a legal panel: at 75in the 24in middle became a 1/2in gap plus a 23½in
+// panel, which is the very thing this band exists to prevent.
+// `cornerBandMiddleIn`'s ceiling is `TILER_MIN_PANEL_WIDTH_IN + gapWidthIn`.
+//
+// ⚠ **AND IT IS 68 EIGHTHS NARROWER SINCE 2026-11-28**, because that floor
+// dropped from 24in to 15.5in — the panel's own depth (Tommy: *"2ft no longer
+// the min, panel depth is"*). The band is the SAME definition evaluated at a
+// lower floor, not a redefinition: 51.25in to 66.875in where it was 51.125in to
+// 75.375in. Sixty-eight wall lengths per corner-combination left it, and each
+// one left because its middle can now hold a real panel — at 67in exactly a
+// 15.5in one, a panel as wide as the wall is deep, which is the box column the
+// floor was lowered to permit. **This is the band doing less work because less
+// work is needed, and no value was moved to make the arithmetic fit**: 48in and
+// the 25.5in corner are untouched, and the floor moved on his own instruction.
 //
 // Tommy, 2026-09-24: "I want to prioritize good building principles here with
 // the panelizer. I like the corner geometry rule." He chose the
@@ -1224,9 +1279,17 @@ describe("the absorb rule: no tiler-generated panel the shop cannot build", () =
 // rectangle can never have a wall in this band at all — a band test written
 // against a rectangle is silently testing nothing.
 // ---------------------------------------------------------------------------
-describe("corner absorb: the 51in-75.5in two-corner band", () => {
+describe("corner absorb: the 51in-67in two-corner band", () => {
   const band = (lengthIn: number, standardWidthIn = 40) =>
     tileWall(lengthIn, standardWidthIn, CORNER_WIDTH_IN, "end", true, true).slots.map((s) => [s.type, s.widthIn]);
+
+  /** The band's exclusive top edge, from the one function that defines it:
+   *  the nominal pair, plus the run's own gap, plus one legal panel. Derived
+   *  because this edge has now moved twice — out by 1/2in on 2026-10-01 and in
+   *  by 8½in on 2026-11-28 — and literals were wrong both times. */
+  const BAND_TOP_IN = 2 * CORNER_WIDTH_IN + TILER_MIN_PANEL_WIDTH_IN + NARROW_SAFETY_GAP_WIDTH_IN;
+  /** The last length still inside it. */
+  const BAND_LAST_IN = BAND_TOP_IN - 0.125;
 
   it("51in — the boundary below the band — is UNCHANGED: two nominal corners, no middle", () => {
     // The pair fits at nominal width with exactly zero middle, so the absorb
@@ -1248,48 +1311,63 @@ describe("corner absorb: the 51in-75.5in two-corner band", () => {
     ]);
   });
 
-  it("72in (6ft, the bump-out Tommy was first offered) — two 36in corner panels", () => {
-    // This is the length that made the band worth fixing rather than
-    // documenting: 6ft leaves a 21in middle, three inches inside the broken
-    // band, so a "6ft minimum bump-out" rule would have produced exactly the
-    // panel his shop cannot build, under a rule bearing his name.
+  it("64in — two 32in corner panels", () => {
+    // ⚠ **This was the 72in case, and 72in is no longer in the band.** 6ft was
+    // the length that made the band worth fixing rather than documenting: it
+    // leaves a 21in middle, three inches inside the band as it stood, so a
+    // "6ft minimum bump-out" rule would have produced exactly the panel his
+    // shop could not build, under a rule bearing his name. At the 15.5in floor
+    // that same 21in middle holds a 1/2in gap and a 20½in panel, so the 6ft
+    // bump-out is simply legal now — asserted as such two tests below. 64in is
+    // the equivalent case inside the band as it now stands: a 13in middle,
+    // three inches clear of the top edge.
+    expect(band(64)).toEqual([
+      ["corner", 32],
+      ["corner", 32],
+    ]);
+  });
+
+  it("⚠ 72in (6ft, the bump-out Tommy was first offered) now has a REAL middle", () => {
+    // The headline consequence of the 2026-11-28 floor drop on this band,
+    // asserted rather than left implicit in a shrunken sweep bound. The
+    // bump-out length that this whole band exists because of no longer needs
+    // the band at all.
     expect(band(72)).toEqual([
-      ["corner", 36],
-      ["corner", 36],
-    ]);
-  });
-
-  it("75.375in — the top of the band, and the widest panel it can ever emit", () => {
-    // The odd eighth goes to the lowest index, which is `distributeEighths`'
-    // own deliberately arbitrary but FIXED rule. **The widest panel the band
-    // can ever emit is therefore 37.75in** — 10.25in clear of the 48in
-    // ceiling. (37.6875in is the MEAN of the pair, a sixteenth, and so is not
-    // a width this app can emit at all; it was quoted here as "the worst case"
-    // until 2026-10-01.)
-    //
-    // ⚠ Was 74.875in / 37.5in until 2026-10-01: the band's top edge moved out by
-    // the narrow gap's own 1/2in.
-    expect(band(75.375)).toEqual([
-      ["corner", 37.75],
-      ["corner", 37.625],
-    ]);
-  });
-
-  it("75in (6ft 3in) is now INSIDE the band — its 24in middle cannot hold a gap and a legal panel", () => {
-    // The case the two-tier gap moved, asserted from the inside rather than
-    // left to the sweep. 24in of middle is 1/2in of gap plus a 23½in panel; the
-    // pair takes the whole wall instead.
-    expect(band(75)).toEqual([
-      ["corner", 37.5],
-      ["corner", 37.5],
-    ]);
-  });
-
-  it("75.5in — the first two-corner wall whose middle holds a gap AND a legal panel", () => {
-    expect(band(75.5)).toEqual([
       ["corner", 25.5],
       ["safety-gap", 0.5],
-      ["standard", 24],
+      ["standard", 20.5],
+      ["corner", 25.5],
+    ]);
+  });
+
+  it("66.875in — the top of the band, and the widest panel it can ever emit", () => {
+    // The odd eighth goes to the lowest index, which is `distributeEighths`'
+    // own deliberately arbitrary but FIXED rule. **The widest panel the band
+    // can ever emit is therefore 33.5in** — MEASURED over every eighth of the
+    // band — which is 14.5in clear of the 48in ceiling.
+    //
+    // ⚠ The top edge and this width have both moved twice: 74.875in / 37.5in
+    // until 2026-10-01, 75.375in / 37.75in until 2026-11-28, and now
+    // 66.875in / 33.5in because the floor dropped to 15.5in. The band emits a
+    // NARROWER worst case each time it shrinks, which is the direction to want:
+    // a corner panel absorbing less is a corner panel nearer its nominal width.
+    expect(BAND_LAST_IN).toBe(66.875);
+    expect(band(BAND_LAST_IN)).toEqual([
+      ["corner", 33.5],
+      ["corner", 33.375],
+    ]);
+  });
+
+  it("67in — the first two-corner wall whose middle holds a gap AND a legal panel", () => {
+    // ⚠ Was 75.5in until 2026-11-28. The panel it emits is 15.5in — the floor
+    // itself, i.e. a panel exactly as wide as the wall is deep. That is the box
+    // column Tommy lowered the floor for, and this is the shortest two-corner
+    // wall that produces one.
+    expect(BAND_TOP_IN).toBe(67);
+    expect(band(BAND_TOP_IN)).toEqual([
+      ["corner", 25.5],
+      ["safety-gap", 0.5],
+      ["standard", TILER_MIN_PANEL_WIDTH_IN],
       ["corner", 25.5],
     ]);
   });
@@ -1340,8 +1418,9 @@ describe("corner absorb: the 51in-75.5in two-corner band", () => {
 
   it("sweeps the whole band at every eighth: two corner panels, in range, summing exactly", () => {
     const violations: string[] = [];
-    // Upper bound 75.5in, not 75in, since 2026-10-01 — see the band note above.
-    for (let eighths = 51 * 8 + 1; eighths < 75.5 * 8; eighths++) {
+    // Upper bound derived, not written out — it was 75in, then 75.5in, and is
+    // now 67in. See BAND_TOP_IN.
+    for (let eighths = 51 * 8 + 1; eighths < BAND_TOP_IN * 8; eighths++) {
       const wallLengthIn = eighths / 8;
       for (const standardWidthIn of ABSORB_STANDARD_WIDTHS_IN) {
         for (const gapEnd of GAP_ENDS) {
@@ -1365,18 +1444,24 @@ describe("corner absorb: the 51in-75.5in two-corner band", () => {
 
   it("a band wall KEEPS an opening that still fits its nominal middle", () => {
     // Reachable through `retilePreservingOpenings` when a longer wall is
-    // shortened into the band: the 20in window fits inside the 23in nominal
+    // shortened into the band: the 12in window fits inside the 15in nominal
     // middle, so the corners absorb only the 3in left over instead of the
     // merged branch's "drop everything".
-    const { slots } = retileWithOpenings(74, 40, CORNER_WIDTH_IN, "end", true, true, [
-      { beforeStandardCount: 0, type: "window", widthIn: 20 },
+    //
+    // ⚠ Was a 20in window on a 74in wall until 2026-11-28, which is the same
+    // 3in-of-slack case one band-width higher. 74in is outside the band now, and
+    // an in-band wall has at most a 15-7/8in nominal middle, so a 20in window
+    // cannot fit one at all — it is dropped, which is the test two below. The
+    // window shrank with the band; the behaviour under test did not change.
+    const { slots } = retileWithOpenings(66, 40, CORNER_WIDTH_IN, "end", true, true, [
+      { beforeStandardCount: 0, type: "window", widthIn: 12 },
     ]);
     expect(slots.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 27],
-      ["window", 20],
+      ["window", 12],
       ["corner", 27],
     ]);
-    expect(slots.reduce((sum, s) => sum + Math.round(s.widthIn * 8), 0)).toBe(Math.round(74 * 8));
+    expect(slots.reduce((sum, s) => sum + Math.round(s.widthIn * 8), 0)).toBe(Math.round(66 * 8));
   });
 
   it("...and drops one that does not, which is what merging has always done", () => {
@@ -1395,7 +1480,7 @@ describe("corner absorb: the 51in-75.5in two-corner band", () => {
 
   it("sweeps the band through retileWithOpenings too, with 1-3 openings", () => {
     const violations: string[] = [];
-    for (let eighths = 51 * 8 + 1; eighths < 75 * 8; eighths++) {
+    for (let eighths = 51 * 8 + 1; eighths < BAND_TOP_IN * 8; eighths++) {
       const wallLengthIn = eighths / 8;
       for (const standardWidthIn of ABSORB_STANDARD_WIDTHS_IN) {
         for (const openingWidthIn of [12, 20, 36]) {
@@ -1440,14 +1525,19 @@ describe("corner absorb: the 51in-75.5in two-corner band", () => {
     let wallsInBand = 0;
     for (let acrossFt = 10.5; acrossFt <= 15; acrossFt += 0.125) {
       const sideIn = Math.round(acrossFt * 12 * SIDE_RATIO * 8) / 8;
-      if (sideIn <= 51 || sideIn >= 75) continue;
+      if (sideIn <= 2 * CORNER_WIDTH_IN || sideIn >= BAND_TOP_IN) continue;
       wallsInBand++;
       for (const standardWidthIn of ABSORB_STANDARD_WIDTHS_IN) {
         const { slots } = tileWall(sideIn, standardWidthIn, CORNER_WIDTH_IN, "end", true, true);
         collectFabricationViolations(slots, sideIn, `octagon ${acrossFt}ft across, side ${sideIn}in`, violations);
       }
     }
-    expect(wallsInBand).toBeGreaterThan(30); // the band is genuinely covered
+    // ⚠ Was "> 30" against a 37-wall count; the band shrank on 2026-11-28 and
+    // these octagons now put 24 walls in it (measured). The bound is lowered to
+    // keep the claim it makes — "the band is genuinely covered" — true rather
+    // than deleting the check.
+    expect(wallsInBand).toBe(24);
+    expect(wallsInBand).toBeGreaterThan(20); // the band is genuinely covered
     expect(violations.slice(0, 10)).toEqual([]);
   });
 });
@@ -1513,9 +1603,12 @@ describe("walls outside the band: a digest pair that catches an UNINTENDED chang
      be erasing the evidence instead of reading it. */
 
   /** In the band, behaviour changed on purpose; everywhere else it must not.
-   * Top edge 75.5in since 2026-10-01 — see the band note above. */
+   * Asked of `cornerBandMiddleIn`, the one function that defines the band, so
+   * that this predicate cannot drift from it — which it did on 2026-11-28, when
+   * the floor moved the band and this read a literal 75.5in. */
   const inBand = (lengthIn: number, hasCornerStart: boolean, hasCornerEnd: boolean): boolean =>
-    hasCornerStart && hasCornerEnd && lengthIn > 51 && lengthIn < 75.5;
+    cornerBandMiddleIn(lengthIn, CORNER_WIDTH_IN, hasCornerStart, hasCornerEnd, safetyGapWidthForRunIn(lengthIn)) !==
+    null;
 
   /** FNV-1a over a rendering that carries both the slot TYPES and their exact
    * widths in integer eighths — so a one-eighth move anywhere in the sweep
@@ -1558,13 +1651,29 @@ describe("walls outside the band: a digest pair that catches an UNINTENDED chang
         }
       }
     }
-    expect(compared).toBe(169736);
-    // RE-BASELINED 2026-10-01 for the two-tier safety gap, which moved every
-    // configuration here on purpose. Was 4137668243 over 169,768 configurations
-    // (measured on a3843f1, before corner absorb); the count dropped by 32
-    // because the band swallowed four more eighth-steps x 4 standard widths x 2
-    // gap ends. See this describe block's own note.
-    expect(digest).toBe(1132207683);
+    /* ⚠ **RE-BASELINED 2026-11-28 for the floor drop, and the count moved with
+       it**: 544 configurations entered this sweep because the band shrank and
+       released them (68 eighth-steps x 4 standard widths x 2 gap ends). Was
+       169,736 / 1132207683; before that 169,768 / 4137668243 on a3843f1.
+
+       ⚠ **The re-baseline is justified by a MEASUREMENT, not by the sweeps
+       merely staying green.** Holding the old band predicate fixed and moving
+       only the floor, 22,176 of the 169,736 old out-of-band configurations
+       changed — and all 22,176 share one fingerprint: standard width 24in,
+       wall length 360-7/8in or more, and exactly one more safety gap than
+       before. Nothing at a 39in, 40in or 48in standard width moved at all,
+       which the row below pins by digest.
+
+       What those 22,176 are is the 24ft safety-gap rule finally reaching a run
+       it was being denied: placing a second gap costs an adjacent panel 3/4in,
+       and at a 24in standard width every panel sat exactly ON the old 24in
+       floor, so `applySafetyGapSpacing` refused to shave one and the gap was
+       silently skipped. At a 15.5in floor the panel can pay. So a 30ft+ wall
+       tiled at 24in panels now gets the gap Tommy's own rule says it should
+       have had. That is a latent defect fixed in passing, not a tiling choice
+       changed. */
+    expect(compared).toBe(170280);
+    expect(digest).toBe(1166304339);
   });
 
   it("retileWithOpenings: 254,652 out-of-band configurations, unchanged", () => {
@@ -1599,10 +1708,59 @@ describe("walls outside the band: a digest pair that catches an UNINTENDED chang
         }
       }
     }
-    expect(compared).toBe(254604);
-    // RE-BASELINED 2026-10-01, same reason as the row above. Was 512805668 over
-    // 254,652 configurations (measured on a3843f1).
-    expect(digest).toBe(733474795);
+    // RE-BASELINED 2026-11-28, same two reasons as the row above — the band
+    // released 816 configurations into the sweep (68 x 4 x 3 opening counts),
+    // and the second safety gap now lands at a 24in standard width. Was
+    // 254,604 / 733474795; before that 254,652 / 512805668 on a3843f1.
+    expect(compared).toBe(255420);
+    expect(digest).toBe(1045467141);
+  });
+
+  it("⚠ and at 39in, 40in and 48in standard widths NOTHING moved — byte-identical", () => {
+    /* The row that makes the two re-baselines above readable instead of
+       trust-me. It folds the same `tileWall` sweep over the OLD band predicate
+       (so membership is held fixed) and SKIPS the 24in standard width, leaving
+       the 127,302 configurations that the 2026-11-28 floor drop provably did
+       not touch.
+
+       ⚠ **2708250538 was measured at BOTH floors — 24in and 15.5in — with no
+       other change.** That is the actual evidence that lowering the floor
+       re-tiled nothing outside the band except the 24in-standard second gap. A
+       digest that only ever existed after a change cannot say that; this one
+       can, so it is worth its runtime.
+
+       The old band edge is written out deliberately here and must NOT be
+       replaced with `inBand`: the point is to hold the comparison set fixed
+       across the change, which a predicate that moved with the floor cannot do. */
+    const OLD_BAND_TOP_IN = 75.5;
+    let digest = FNV_OFFSET;
+    let compared = 0;
+    for (let eighths = SWEEP_START_IN * 8; eighths <= 720 * 8; eighths++) {
+      const wallLengthIn = eighths / 8;
+      for (const standardWidthIn of ABSORB_STANDARD_WIDTHS_IN) {
+        if (standardWidthIn === 24) continue;
+        for (const gapEnd of GAP_ENDS) {
+          for (const [hasCornerStart, hasCornerEnd] of CORNER_COMBOS) {
+            if (hasCornerStart && hasCornerEnd && wallLengthIn > 51 && wallLengthIn < OLD_BAND_TOP_IN) continue;
+            const { slots } = tileWall(
+              wallLengthIn,
+              standardWidthIn,
+              CORNER_WIDTH_IN,
+              gapEnd,
+              hasCornerStart,
+              hasCornerEnd,
+            );
+            compared++;
+            digest = fold(
+              digest,
+              `${wallLengthIn},${standardWidthIn},${gapEnd},${hasCornerStart},${hasCornerEnd}=${render(slots)};`,
+            );
+          }
+        }
+      }
+    }
+    expect(compared).toBe(127302);
+    expect(digest).toBe(2708250538);
   });
 });
 
@@ -1667,16 +1825,25 @@ describe("Square Bale's 39in corner: refuse, do not absorb", () => {
     // inlined, because the gap width is now part of the band's own definition.
     const GAP = NARROW_SAFETY_GAP_WIDTH_IN;
 
+    /** The band's exclusive ceiling ON THE MIDDLE: a legal panel plus the run's
+     *  own gap. Derived, because this is the number that moved on 2026-11-28. */
+    const MIDDLE_CEILING_IN = TILER_MIN_PANEL_WIDTH_IN + GAP;
+
     it("names the sub-minimum middle at the 25.5in corner panel", () => {
-      expect(cornerBandMiddleIn(72, 25.5, true, true, GAP)).toBe(21);
+      expect(cornerBandMiddleIn(64, 25.5, true, true, GAP)).toBe(13);
       expect(cornerBandMiddleIn(60, 25.5, true, true, GAP)).toBe(9);
       // 51in: the pair fits with a zero middle. Not the band.
       expect(cornerBandMiddleIn(51, 25.5, true, true, GAP)).toBeNull();
-      // ⚠ 75in WAS the first legal middle (exactly the 24in floor) and is now
-      // inside the band: a 24in middle is a 1/2in gap plus a 23½in panel. The
-      // first legal middle is 24½in, at a 75½in wall.
-      expect(cornerBandMiddleIn(75, 25.5, true, true, GAP)).toBe(24);
-      expect(cornerBandMiddleIn(75.375, 25.5, true, true, GAP)).toBe(24.375);
+      /* ⚠ **The first legal middle has moved twice, and both moves are here.**
+         It was 24in exactly (the old floor) until 2026-10-01, when the middle
+         started having to pay for the gap as well and 24½in became the first
+         legal one. On 2026-11-28 the floor dropped to 15.5in, so it is now 16in
+         — and 72in, the wall whose 21in middle this test used to open with, is
+         not in the band at all any more. */
+      expect(MIDDLE_CEILING_IN).toBe(16);
+      expect(cornerBandMiddleIn(66.875, 25.5, true, true, GAP)).toBe(15.875);
+      expect(cornerBandMiddleIn(67, 25.5, true, true, GAP)).toBeNull();
+      expect(cornerBandMiddleIn(72, 25.5, true, true, GAP)).toBeNull();
       expect(cornerBandMiddleIn(75.5, 25.5, true, true, GAP)).toBeNull();
       // Too short for the pair at all — that is the merge case, not this one.
       expect(cornerBandMiddleIn(40, 25.5, true, true, GAP)).toBeNull();
@@ -1685,22 +1852,35 @@ describe("Square Bale's 39in corner: refuse, do not absorb", () => {
     it("the band's ceiling tracks the gap width it is given, which is the whole coupling", () => {
       // Handed the WIDE tier, the ceiling moves out another quarter inch. No
       // real wall in this band ever gets the wide tier (a 144in run cannot own
-      // two 25.5in corners and a sub-25in middle), but the coupling is what the
+      // two 25.5in corners and a sub-16in middle), but the coupling is what the
       // parameter exists for and an untested parameter is a parameter that rots.
-      expect(cornerBandMiddleIn(75.5, 25.5, true, true, WIDE_SAFETY_GAP_WIDTH_IN)).toBe(24.5);
-      expect(cornerBandMiddleIn(75.75, 25.5, true, true, WIDE_SAFETY_GAP_WIDTH_IN)).toBeNull();
+      const wideCeilingIn = TILER_MIN_PANEL_WIDTH_IN + WIDE_SAFETY_GAP_WIDTH_IN;
+      expect(wideCeilingIn - MIDDLE_CEILING_IN).toBe(0.25);
+      expect(cornerBandMiddleIn(51 + wideCeilingIn - 0.125, 25.5, true, true, WIDE_SAFETY_GAP_WIDTH_IN)).toBe(
+        wideCeilingIn - 0.125,
+      );
+      expect(cornerBandMiddleIn(51 + wideCeilingIn, 25.5, true, true, WIDE_SAFETY_GAP_WIDTH_IN)).toBeNull();
+      // The same wall, narrow tier: out of the band a quarter inch sooner.
+      expect(cornerBandMiddleIn(51 + wideCeilingIn - 0.125, 25.5, true, true, GAP)).toBeNull();
     });
 
-    it("moves the band to 78in-102.5in at the 39in bale corner", () => {
+    it("moves the band to 78in-94in at the 39in bale corner", () => {
+      // ⚠ The top was 102in until 2026-10-01, 102.5in until 2026-11-28, and is
+      // 94in now — the floor drop shortened this band by the same 8½in it
+      // shortened the 25.5in one, since the band's width is the floor plus the
+      // gap and has nothing to do with the corner.
       expect(cornerBandMiddleIn(78, BALE_CORNER_IN, true, true, GAP)).toBeNull();
       expect(cornerBandMiddleIn(78.125, BALE_CORNER_IN, true, true, GAP)).toBe(0.125);
-      // An 8ft wall — MIN_DIMENSION_FT, the shortest side the rectangle tool
-      // will draw, i.e. entirely ordinary — is inside the moved band.
-      expect(cornerBandMiddleIn(96, BALE_CORNER_IN, true, true, GAP)).toBe(18);
-      expect(cornerBandMiddleIn(101.875, BALE_CORNER_IN, true, true, GAP)).toBe(23.875);
-      // ⚠ 102in was the top of this band before 2026-10-01; it is now 102.5in.
-      expect(cornerBandMiddleIn(102, BALE_CORNER_IN, true, true, GAP)).toBe(24);
-      expect(cornerBandMiddleIn(102.5, BALE_CORNER_IN, true, true, GAP)).toBeNull();
+      expect(cornerBandMiddleIn(93.875, BALE_CORNER_IN, true, true, GAP)).toBe(15.875);
+      expect(cornerBandMiddleIn(2 * BALE_CORNER_IN + MIDDLE_CEILING_IN, BALE_CORNER_IN, true, true, GAP)).toBeNull();
+      /* ⚠ **AN 8FT WALL IS NO LONGER IN THIS BAND, AND THAT IS THE HEADLINE.**
+         96in — MIN_DIMENSION_FT, the shortest side the rectangle tool will draw,
+         i.e. entirely ordinary — used to land inside it with an 18in middle that
+         no panel could fill. At the 15.5in floor that middle holds a 1/2in gap
+         and a 17½in panel, so the most ordinary Square Bale wall there is has a
+         legal tiling for the first time. See the refusal tests below. */
+      expect(cornerBandMiddleIn(96, BALE_CORNER_IN, true, true, GAP)).toBeNull();
+      expect(cornerBandMiddleIn(101.875, BALE_CORNER_IN, true, true, GAP)).toBeNull();
     });
 
     it("is null whenever the wall does not own BOTH corners", () => {
@@ -1787,23 +1967,36 @@ describe("Square Bale's 39in corner: refuse, do not absorb", () => {
     ]);
   });
 
-  it("96in (8ft, MIN_DIMENSION_FT): absorb WOULD have emitted two 48in bale corners", () => {
-    expect(bale(96, true)).toEqual([
-      ["corner", 48],
-      ["corner", 48],
-    ]);
-    expect(bale(96, false)).toEqual([
+  it("⚠ 96in (8ft, MIN_DIMENSION_FT) LEFT THE BAND on 2026-11-28 and now tiles legally", () => {
+    /* **This test used to assert that absorb WOULD have emitted two 48in bale
+       corners here, and that the gate turned that into nominal corners plus a
+       17½in panel the shop could not build.** Both halves are obsolete: 96in is
+       outside the band at the 15.5in floor, so there is nothing to absorb and
+       nothing to gate, and the 17½in panel it emits is now buildable. Gate on
+       or off, the answer is the same and it is legal. The most ordinary Square
+       Bale wall there is — the shortest side the rectangle tool will draw —
+       stopped being a refusal case. */
+    const expected = [
       ["corner", 39],
       ["safety-gap", 0.5],
       ["standard", 17.5],
       ["corner", 39],
-    ]);
+    ];
+    expect(bale(96, true)).toEqual(expected);
+    expect(bale(96, false)).toEqual(expected);
+    expect(17.5).toBeGreaterThanOrEqual(TILER_MIN_PANEL_WIDTH_IN);
   });
 
-  it("95.875in: the widest pair absorb could emit, one eighth under the ceiling", () => {
-    expect(bale(95.875, true)).toEqual([
-      ["corner", 48],
-      ["corner", 47.875],
+  it("93.875in: the widest pair absorb can emit, and it no longer reaches the ceiling", () => {
+    /* ⚠ Was 95.875in / two ~48in corners, i.e. absorb pressed right up against
+       the 48in ceiling and the legality guard was one eighth from firing. At the
+       15.5in floor the band's top is 94in, so the widest pair it can emit is
+       MEASURED at 47in — an inch clear of the ceiling, over every eighth of the
+       band. The guard below is therefore unreachable at the bale corner now,
+       which the sweep two tests down states directly. */
+    expect(bale(93.875, true)).toEqual([
+      ["corner", 47],
+      ["corner", 46.875],
     ]);
   });
 
@@ -1816,30 +2009,56 @@ describe("Square Bale's 39in corner: refuse, do not absorb", () => {
     expect(bale(78, false)).toEqual(expected);
   });
 
-  it("96.125in-101.875in: the legality guard ALREADY fired here, and there is still no legal tiling", () => {
-    // 47 of the band's 191 eighth-steps. The pair would exceed the confirmed
-    // 48in ceiling, so absorb never applied even before the gate — which is
-    // why "every wall length has a legal tiling" was never true for Square
-    // Bale. The gate changes nothing here; the refusal is what makes it
-    // honest rather than hidden.
+  it("⚠ 96.125in-101.875in: the 47 lengths with NO legal tiling now have one", () => {
+    /* **The strongest single consequence of the 2026-11-28 floor drop, and the
+       reason this test is inverted rather than deleted.**
+
+       These 47 eighth-steps were the counterexample to "every wall length has a
+       legal tiling". They sat above the point where the absorbed bale pair would
+       exceed the confirmed 48in ceiling, so the legality guard refused to widen
+       the corners — and the nominal pair left a middle under the old 24in floor.
+       Neither branch had an answer, which is why Square Bale passes
+       `cornerMayWiden: false` and the app refuses those walls by name.
+
+       At the 15.5in floor the middle is 18in to 23-7/8in, every eighth of which
+       is a buildable panel. Gate on or gate off, the tiling is the same and it
+       is legal. MEASURED over 78in to 110in: **zero** lengths with a sub-floor
+       panel on the default (widening) path, where there were 51.
+
+       ⚠ The REFUSAL itself is not deleted by this. It is still the honest answer
+       for any wall length that has no legal tiling; what changed is that these
+       47 lengths are no longer among them. `squareBaleCornerRefusal.test.ts`
+       covers which walls the app still refuses. */
     let steps = 0;
     for (let eighths = 96.125 * 8; eighths <= 101.875 * 8; eighths++) {
       const lengthIn = eighths / 8;
       steps++;
       const withGate = bale(lengthIn, false);
       expect(bale(lengthIn, true)).toEqual(withGate);
-      // Nominal corners, and a middle under the shop floor either way.
+      // Nominal corners, so no invented bale width — unchanged, and the
+      // property Square Bale's gate exists for.
       expect(withGate[0]).toEqual(["corner", BALE_CORNER_IN]);
       expect(withGate[withGate.length - 1]).toEqual(["corner", BALE_CORNER_IN]);
-      // Two middle slots since 2026-10-01: the narrow safety gap, then the
-      // sub-minimum panel. The gap is a plywood spacer, not a panel, so only
-      // the panel is held to the shop floor.
+      // The narrow safety gap, then the panel — which now CLEARS the floor.
       const middle = withGate.slice(1, -1) as [string, number][];
       expect(middle.map((m) => m[0])).toEqual(["safety-gap", "standard"]);
       expect(middle[0]![1]).toBe(NARROW_SAFETY_GAP_WIDTH_IN);
-      expect(middle[1]![1]).toBeLessThan(TILER_MIN_PANEL_WIDTH_IN);
+      expect(middle[1]![1]).toBeGreaterThanOrEqual(TILER_MIN_PANEL_WIDTH_IN);
     }
     expect(steps).toBe(47);
+  });
+
+  it("⚠ and on the default widening path NO bale wall from 78in to 110in is unbuildable", () => {
+    // The claim the test above makes locally, swept. 51 lengths failed this
+    // before 2026-11-28 (96.125in to 102.375in, measured); none do now.
+    const unbuildable: number[] = [];
+    for (let eighths = 78 * 8; eighths <= 110 * 8; eighths++) {
+      const lengthIn = eighths / 8;
+      for (const [type, widthIn] of bale(lengthIn, true) as [string, number][]) {
+        if (type !== "safety-gap" && widthIn < TILER_MIN_PANEL_WIDTH_IN - 1e-9) unbuildable.push(lengthIn);
+      }
+    }
+    expect(unbuildable).toEqual([]);
   });
 
   it("across the WHOLE moved band, the gate never emits a corner off the confirmed 39in", () => {
@@ -1870,15 +2089,17 @@ describe("Square Bale's 39in corner: refuse, do not absorb", () => {
   it("the gate is OFF by default, so the 25.5in corner panel still absorbs", () => {
     // Backward compatibility of the branch's own rule: `cornerMayWiden`
     // defaults to true, so every existing caller keeps corner absorb.
-    expect(tileWall(72, 40, CORNER_WIDTH_IN, "end", true, true).slots.map((s) => [s.type, s.widthIn])).toEqual([
-      ["corner", 36],
-      ["corner", 36],
+    // ⚠ 64in, not 72in: a 72in wall is outside the 25.5in corner band since
+    // 2026-11-28, so it absorbs nothing and could not show the default off.
+    expect(tileWall(64, 40, CORNER_WIDTH_IN, "end", true, true).slots.map((s) => [s.type, s.widthIn])).toEqual([
+      ["corner", 32],
+      ["corner", 32],
     ]);
     expect(
-      tileWall(72, 40, CORNER_WIDTH_IN, "end", true, true, true, true).slots.map((s) => [s.type, s.widthIn]),
+      tileWall(64, 40, CORNER_WIDTH_IN, "end", true, true, true, true).slots.map((s) => [s.type, s.widthIn]),
     ).toEqual([
-      ["corner", 36],
-      ["corner", 36],
+      ["corner", 32],
+      ["corner", 32],
     ]);
   });
 

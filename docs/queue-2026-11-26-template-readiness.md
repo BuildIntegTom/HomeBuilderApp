@@ -463,3 +463,88 @@ The entry currently reports the stored face width and says in as many words
 that this is unsettled, rather than exempting corners quietly in either
 direction. **Not deciding this unilaterally — it is a shop fact, not a code
 preference.**
+
+---
+
+## Addendum 7 — the open question above is ANSWERED, and it moved the rule (2026-11-28)
+
+Tommy, asked nothing — he volunteered it:
+
+> *"Shortest width of a panel should actually be 15.5" or whatever the panel
+> depth is. We should be able to make box columns that are a rectangular
+> column. 2ft no longer the min, panel depth is"*
+
+So the question "does 2ft measure one face of a corner unit or the whole
+thing?" is answered by **neither**: the 2ft figure is gone. The minimum is the
+panel's own DEPTH, because a panel as wide as it is deep is a box column and
+the shop can build one. A corner panel is built to the wall thickness, so it
+now comes out exactly AT the floor instead of 8.5in under it, and the
+sub-minimum entry no longer fires on any building that merely has corners.
+
+`fabricationMinPanelWidthIn` 24 -> 15.5, `sillMinWidthIn` with it (derived: a
+sill is a short Standard Panel, his own reason for sills taking the old rule),
+`TILER_MIN_PANEL_WIDTH_IN` 24 -> 15.5.
+
+### The trap in the change, which is the part worth keeping
+
+`computePlainSizing`'s absorb/split threshold read `leftover >= 2 * min`. His
+ACTUAL rule, from 2026-10-01, is *"divide by 2 if it wants to build a 4ft+
+absorbion"* - 4ft measured on the absorbed panel. At a 24in floor `2 * min`
+was exactly 48in, so the two readings agreed and the code could be written
+either way. At 15.5in they come apart: `2 * min` is 31in, so lowering the
+floor would silently have turned his 4ft rule into a 31in rule - splitting a
+47-1/8in panel into two and adding a fourth fabricated part to walls he has
+already approved, and at a 40in standard width killing absorb entirely.
+
+Now written as `leftover >= TILER_MAX_PANEL_WIDTH_IN`. **No wall re-tiles from
+that branch**, and both branches become unconditionally legal rather than
+meeting at a single coincidental point.
+
+**A constant that EQUALS another constant is not the same as one that MEANS
+it.** Worth a sweep of the codebase for the same shape.
+
+### What moved, all measured
+
+| | before | after |
+|---|---|---|
+| corner-absorb band (25.5in corner) | 51.125-75.375in | 51.25-66.875in |
+| Square Bale lengths with NO legal tiling (78-110in) | 51 | **0** |
+| sub-minimum run bands | 191 eighth-steps each | 123 each |
+| locked-width pins refused (3,228-case sweep) | 750 | 656 |
+| `runStopOpenings` sum-invariant breaks | 789 | **857** |
+| out-of-band tiling, standard widths 39/40/48 | \- | **byte-identical** |
+
+Three of those deserve a sentence each.
+
+**Square Bale.** 96.125in-101.875in had no legal tiling at all: the absorbed
+bale pair would exceed the 48in ceiling, and the nominal pair left a middle
+under the floor. An 8ft Square Bale wall - MIN_DIMENSION_FT, the most ordinary
+wall the tool will draw - was refused outright. Every one of those lengths
+tiles legally now. The refusal code is kept: it is still the honest answer for
+a wall that has no legal tiling, and what changed is that these are no longer
+among them.
+
+**A latent defect fixed in passing.** A wall 30ft or longer tiled at a 24in
+standard width was SKIPPING its second safety gap. Placing one costs a
+neighbouring panel 3/4in, and at a 24in standard width every panel sat exactly
+on the old 24in floor, so `applySafetyGapSpacing` refused to shave one and the
+gap vanished with no report. 22,176 configurations - and they are the ONLY
+out-of-band tiling change, which is pinned by a digest measured identical at
+both floors across standard widths 39, 40 and 48.
+
+**One thing got worse.** `runStopOpenings`' known sum-invariant break now
+reaches 68 more wall lengths, because those lengths left the corner-absorb
+band, where the sum happened to close. The 174in boundary Tommy hit is
+unchanged. Not caused by this change and not fixed by it; recorded rather than
+smoothed over.
+
+### Still open
+
+- [ ] **The floor does not follow the thickness dial.** A 14in or 15.75in
+      project still gets a 15.5in floor - 1.5in stricter than his rule at
+      14in (conservative) and 0.25in looser at 15.75in. Making it per-project
+      means threading a minimum through the tiler, which takes it as a module
+      constant in six places, AND moving `cornerPanelWidthIn`, which is what
+      locks the wall and deck joint pitch together. The two move together or
+      not at all.
+- [ ] `absorbedCornerWalls`' note-dedupe defect, unchanged from Addendum 6.

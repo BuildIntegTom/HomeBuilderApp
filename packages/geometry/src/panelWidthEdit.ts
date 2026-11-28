@@ -20,7 +20,8 @@ import type { PanelSlot } from "./types";
  *
  * **The minimum itself is not defined here.** It is a real building value
  * with Building Integrity as its source, so it lives in
- * `packages/panel-catalog` as `fabricationMinPanelWidthIn` (24in, confirmed)
+ * `packages/panel-catalog` as `fabricationMinPanelWidthIn` (15.5in, confirmed
+ * — the panel's own depth since 2026-11-28, where this read 24in)
  * and is passed in. This package has zero package dependencies, and that is
  * worth more than the convenience of reaching for the constant directly.
  *
@@ -80,7 +81,7 @@ export type PanelWidthEditResult =
  * limits are applied to the number that would actually be stored, so a value
  * that snaps to exactly the minimum is accepted rather than refused by a
  * rounding artefact. Refusing before clamping means a user who types 6in is
- * told about the 24in floor, not silently handed a 24in panel.
+ * told about the floor, not silently handed a panel at it.
  *
  * The wall's total length is never a thing a width edit may change: the
  * extra width comes out of the UNPINNED standard/braced slots and nowhere

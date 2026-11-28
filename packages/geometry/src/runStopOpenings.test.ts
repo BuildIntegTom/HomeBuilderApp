@@ -117,11 +117,27 @@ describe("the 174in boundary Tommy hit", () => {
     expect(broken.filter((b) => b >= 174)).toEqual([]);
     // ⚠ **NOT every eighth below the boundary breaks**, and the module doc
     // comment used to say it did. Counted here so the figure cannot drift: of
-    // the 984 eighths from 51in to 173.875in, 789 break. The sharp thing is
-    // the boundary, not the density below it. (**793 before 2026-10-01**: the
-    // four-eighth widening of the corner-absorb band takes four of those lengths
-    // onto the absorbed-pair path, where the sum closes.)
-    expect(broken.length).toBe(789);
+    // the 984 eighths from 51in to 173.875in, 857 break. The sharp thing is
+    // the boundary, not the density below it.
+    //
+    // The count has moved twice, and BOTH moves are the corner-absorb band
+    // changing size, because a length inside that band takes the absorbed-pair
+    // path where the sum closes:
+    //   - 793 before 2026-10-01, then 789: the band widened by four eighths
+    //     when its ceiling took the safety gap into account, so four lengths
+    //     stopped breaking.
+    //   - 789 before 2026-11-28, now 857: the fabrication floor dropped from
+    //     24in to 15.5in, which pulled the band's ceiling in by exactly those
+    //     8.5in = 68 eighths, so 68 lengths moved back onto the breaking path.
+    //     789 + 68 = 857 accounts for every one of them.
+    //
+    // ⚠ So the floor change made this KNOWN defect reach 68 more wall
+    // lengths. The boundary itself — the thing Tommy hit, and the thing a fix
+    // would move — is unchanged at 174in, and the two assertions above say so
+    // directly. Recorded rather than smoothed over: the honest statement is
+    // that lowering the floor widened the blast radius of a bug it did not
+    // cause and does not fix.
+    expect(broken.length).toBe(857);
     expect(toEighths(173.875) - toEighths(51) + 1).toBe(984);
   });
 

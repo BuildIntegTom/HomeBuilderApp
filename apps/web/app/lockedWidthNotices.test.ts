@@ -7,10 +7,22 @@ import {
   unhonouredLockedWidthSentence,
 } from "./lockedWidthNotices";
 
-/** The real catalog pair — `fabricationMinPanelWidthIn` (24in, confirmed) and
- * `panelWidthInRange.maxIn` (48in, manufacturer). Written out rather than
- * imported so a change to either shows up here as a diff rather than silently
- * rewording every sentence below. */
+/** A FIXTURE pair, written out rather than imported so a change to either
+ * catalog value shows up here as a diff rather than silently rewording every
+ * sentence below. `maxIn` is still `panelWidthInRange.maxIn` (48in,
+ * manufacturer).
+ *
+ * ⚠ **`minIn` is NO LONGER the catalog value.** `fabricationMinPanelWidthIn`
+ * moved from 24in to 15.5in on 2026-11-28 (the panel's own depth — Tommy: *"2ft
+ * no longer the min, panel depth is"*), and the 24in here is kept deliberately:
+ * these tests cover how the sentence BUILDERS quote whatever limits they are
+ * handed, so a fixture that is plainly not the live value is the stronger test
+ * of that. **What this file's own design intent did not deliver is worth
+ * recording: the comment above promised the change would "show up here as a
+ * diff", and it did not** — nothing links the two, so the catalog moved and
+ * every test here stayed green. This paragraph is that diff, written by hand.
+ * `tilerFabricationLimits.test.ts` is where catalog agreement is actually
+ * pinned. */
 const LIMITS = { minIn: 24, maxIn: 48 };
 const imperial = (valueIn: number) => formatLengthIn(valueIn, "imperial");
 const metric = (valueIn: number) => formatLengthIn(valueIn, "metric");

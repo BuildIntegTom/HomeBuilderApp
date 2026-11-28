@@ -197,12 +197,49 @@ export const panelHeightInRange: CatalogRange = {
  * measured **left to right in elevation view** — a width, not a thickness
  * and not a height. A manufacturing limit, not a design preference.
  *
+ * ⚠ **IT WAS 24IN UNTIL 2026-11-28, AND THE RULE CHANGED, NOT ONLY THE
+ * NUMBER.** Tommy: *"Shortest width of a panel should actually be 15.5" or
+ * whatever the panel depth is. We should be able to make box columns that are
+ * a rectangular column. 2ft no longer the min, panel depth is"*. The floor is
+ * no longer a flat 2ft — it is **the panel's own depth**, because a panel
+ * built exactly as wide as it is deep is a box column, rectangular in
+ * section, and there is nothing about one the shop cannot make. The old
+ * figure and its provenance are kept in the note below rather than deleted.
+ *
+ * ⚠ **15.5in is that rule EVALUATED AT THE DEFAULT DEPTH, not a second flat
+ * number.** `looseDensePackDefaultThicknessIn` is 15.5in and this must equal
+ * it — `data.test.ts` pins the two together, and `cornerPanelWidthIn` with
+ * them, because a corner panel is already "the wall's own thickness, so a
+ * corner panel is square in plan" and so must come out exactly buildable
+ * rather than 8½in under its own floor, which is what it was.
+ *
+ * ⚠ **KNOWN LIMITATION, flagged rather than quietly left: this does NOT
+ * follow the thickness dial.** A project set to either of the other two
+ * `looseDensePackThicknessOptionsIn` still gets a 15.5in floor — 1.5in
+ * stricter than his rule at 14in (conservative: it refuses a panel the shop
+ * could build) and 0.25in looser at 15.75in. Making it per-project means
+ * threading a minimum through the tiler, which takes it as a module constant
+ * in six places, and it cannot be done alone: `cornerPanelWidthIn` is a flat
+ * 15.5 for exactly the same reason, and moving the corner width is what
+ * breaks the wall/deck stacking pitch (see its own note). The two move
+ * together or not at all.
+ *
  * **This is NOT a twin of `panelWidthInRange.minIn` above, and must not be
- * read as one.** That range's 15.75in floor is the manufacturer's spec
- * sheet translated 1:1 — a true, sourced fact about a different thing.
+ * read as one** — though they now nearly touch, where they used to be 8¼in
+ * apart. That range's 15.75in floor is the manufacturer's spec sheet
+ * translated 1:1 — a true, sourced fact about a different thing.
  * Both are kept: overwriting the mfr's number with this one would destroy a
  * traceable source to record an unrelated one. The names are deliberately
  * unalike so the wrong minimum cannot be reached for by accident.
+ *
+ * ⚠ **As of 2026-11-28 this floor sits a quarter inch BELOW the
+ * manufacturer's, where it used to sit 8¼in above it.** The inversion is
+ * intended, and it is the same ordering `sillMinWidthIn` already states in as
+ * many words: Building Integrity's own shop capability outranks the mfr sheet
+ * for what Building Integrity fabricates. Nothing enforces the mfr floor
+ * (only its `maxIn` is read anywhere), so no panel between the two is
+ * refused — but `data.test.ts` asserts the ordering either way round so the
+ * inversion is a recorded fact rather than a surprise.
  *
  * **Enforced at the point of EDIT, never at LOAD.** Typed entry refuses
  * below it (`resolvePanelWidthEdit` in packages/geometry) and the panel-
@@ -212,30 +249,45 @@ export const panelHeightInRange: CatalogRange = {
  * limit tightened.
  *
  * **The absorb policy's totality depends on `panelWidthInRange.maxIn` being
- * exactly twice this number, and that is a coincidence of two numbers rather
- * than a property of any algorithm.** The tiler may either split a leftover
+ * at least twice this number.** The tiler may either split a leftover
  * two ways (legal only when the parts total >= 2 x this floor) or absorb it
  * into one wider panel (legal only when the result is <= the 48in ceiling).
- * The two conditions meet exactly at 48in, so every wall length has a legal
- * tiling and no wall length is ever refused. Raise this to 25in, or lower
- * `panelWidthInRange.maxIn` to 46in, and a band of wall lengths becomes
- * genuinely untileable with no legal answer at all. `data.test.ts` asserts
- * `maxIn >= 2 x value` directly so that coupling fails loudly.
+ *
+ * ⚠ **Those two conditions used to meet at exactly one point and now OVERLAP
+ * across a 17in band.** At the old 24in floor, splitting became legal at
+ * precisely 48in, where absorbing stopped being legal — so "every wall length
+ * has a legal tiling" was true by a coincidence of two numbers, one eighth of
+ * an inch from being false. At 15.5in, splitting is legal from 31in and
+ * absorbing to 48in, so the guarantee now has 17in of slack instead of none.
+ * It is still a coupling, not a property of the algorithm: raise this above
+ * 24in and the band closes again. `data.test.ts` asserts `maxIn >= 2 x value`
+ * directly so that fails loudly.
  *
  * Two neighbours, noted so nobody "fixes" them in passing: `sillMinWidthIn`
- * is **no longer** one of them — Tommy decided 2026-09-24 that sills follow
- * the same 2ft rule, and it now reads 24in on Building Integrity's own
- * authority (see its own doc comment, which keeps the manufacturer's figure).
- * `columnMinWidthIn` (16.75in) IS below this floor and is harmless: a
- * Column's real built width is 25.5in. The Safety/Gap panel's 0.75in (or
+ * follows this value and moved with it on 2026-11-28 — a sill IS a short
+ * Standard Panel, which is the reason it took the 2ft rule in the first place
+ * (Tommy, 2026-09-24, asked directly), so it takes the depth rule on the same
+ * authority. `columnMinWidthIn` (16.75in) is now **above** this floor, where
+ * it used to be below it; harmless either way, since a Column's real built
+ * width is 25.5in. The Safety/Gap panel's 0.75in (or
  * 0.5in on a short run — see `safetyGapTwoTierRule`) is not
  * a panel for this purpose at all — it is a plywood spacer board with no
  * studs, plates or girts.
  */
 export const fabricationMinPanelWidthIn: CatalogValue<number> = {
-  value: 24,
+  value: 15.5,
   status: "confirmed",
-  note: "Tommy, 2026-09-24, unhedged: \"I can't make any panels that are left to right elevation view shorter than 2'. This project is a 14\" thick panel.\" First-hand statement of what Building Integrity's own shop can fabricate, with his own axis (left to right, elevation view) kept because that axis has been misread once already. Nothing here is inferred: he gave a number, a unit and an axis.",
+  note:
+    "THE PANEL'S OWN DEPTH, which is 15.5in at the default thickness. Tommy, 2026-11-28, unhedged: " +
+    "\"Shortest width of a panel should actually be 15.5\" or whatever the panel depth is. We should be able " +
+    "to make box columns that are a rectangular column. 2ft no longer the min, panel depth is\" — a panel as " +
+    "wide as it is deep is a box column, rectangular in section, and the shop can build one. " +
+    "⚠ SUPERSEDES his own earlier number, kept here rather than deleted because the honest record of a value " +
+    "moving is \"it was X on this authority, it is now Y on that one\": it read 24in from 2026-09-24, when he " +
+    "said, equally unhedged, \"I can't make any panels that are left to right elevation view shorter than 2'. " +
+    "This project is a 14\" thick panel.\" Both are first-hand statements of what Building Integrity's own shop " +
+    "can fabricate; the later one governs. His axis (left to right, elevation view) is kept verbatim in both " +
+    "because that axis has been misread once already. Nothing here is inferred: he gave a number, a unit and a rule.",
 };
 
 /**
@@ -413,8 +465,17 @@ export const sillHeaderHeightInRange: CatalogRange = {
 
 /**
  * The narrowest sill panel Building Integrity's shop will build — the same
- * 2ft rule as `fabricationMinPanelWidthIn`, because a sill IS a short
+ * rule as `fabricationMinPanelWidthIn`, because a sill IS a short
  * Standard Panel (same construction, just a shorter height).
+ *
+ * ⚠ **IT WAS 24IN UNTIL 2026-11-28 AND IT MOVED BECAUSE THAT RULE MOVED, NOT
+ * ON A SEPARATE DECISION.** Tommy replaced the flat 2ft floor with the panel's
+ * own depth (*"2ft no longer the min, panel depth is"*), and the reason a sill
+ * took the 2ft figure in the first place — he was asked directly whether the
+ * rule governed sills and said yes, on the grounds that a sill is a short
+ * Standard Panel — is a reason that carries the new rule across unchanged.
+ * ⚠ **This is a derived change, so it is the one of the two that should be
+ * questioned if either is wrong**: he named panels, not sills, on 2026-11-28.
  *
  * **A Building Integrity value SUPERSEDING the manufacturer's, not a
  * rounding.** It read 23.625in — 600mm on the mfr spec sheet — until
@@ -430,9 +491,20 @@ export const sillHeaderHeightInRange: CatalogRange = {
  * is its own change, not a side effect of recording a different value.
  */
 export const sillMinWidthIn: CatalogValue<number> = {
-  value: 24,
+  value: 15.5,
   status: "confirmed",
-  note: "Tommy, 2026-09-24: \"I can't make any panels that are left to right elevation view shorter than 2'\" — asked directly whether that rule also governs sills, he answered yes (spec, \"Project Smearforn\" Open Items and \"Three neighbours in data.ts\"). A sill is a short Standard Panel, so the shop minimum is the same 24in, measured left to right in elevation. SUPERSEDES the manufacturer's figure, which is preserved here rather than deleted: the mfr spec sheet gives 600mm (23.622in, which rounds to 23⅝\" at the app's nearest-1/8in convention), and that was this value until 2026-09-24. Building Integrity's own shop capability outranks the mfr sheet for what Building Integrity fabricates.",
+  note:
+    "Follows `fabricationMinPanelWidthIn` — the panel's own depth, 15.5in at the default thickness. " +
+    "Tommy, 2026-11-28: \"2ft no longer the min, panel depth is\". He named PANELS; a sill takes it because " +
+    "a sill is a short Standard Panel, which is the same reason he gave for sills taking the old 2ft rule " +
+    "when asked directly on 2026-09-24 (\"I can't make any panels that are left to right elevation view " +
+    "shorter than 2'\" — \"does that also govern sills?\" — yes; spec, \"Project Smearforn\" Open Items and " +
+    "\"Three neighbours in data.ts\"). It read 24in from then until 2026-11-28. " +
+    "⚠ TWO superseded figures are kept here rather than deleted, because a value that has moved twice should " +
+    "read as having moved twice: before 2026-09-24 this was the manufacturer's 600mm (23.622in, which rounds " +
+    "to 23⅝\" at the app's nearest-1/8in convention). Building Integrity's own shop capability outranks the " +
+    "mfr sheet for what Building Integrity fabricates — which is now visible in the numbers, since 15.5in is " +
+    "below the mfr figure rather than above it.",
 };
 
 export const doorRoughOpeningSelectedHeightIn: CatalogValue<number> = {

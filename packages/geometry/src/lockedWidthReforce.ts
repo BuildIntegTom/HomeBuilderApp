@@ -392,7 +392,8 @@ export function planLockedWidthReforce(slots: PanelSlot[]): LockedWidthReforceRe
  * `narrowestAcceptablePinWidthIn` already makes in page.tsx.
  *
  * **The limits come IN**, exactly as `resolvePanelWidthEdit`'s do, because
- * `fabricationMinPanelWidthIn` (24in, confirmed) and `panelWidthInRange.maxIn`
+ * `fabricationMinPanelWidthIn` (15.5in, confirmed — the panel's own depth since
+ * 2026-11-28, where this read 24in) and `panelWidthInRange.maxIn`
  * (48in, manufacturer) are Building Integrity's numbers and live in the
  * catalog. This package restates neither.
  */
