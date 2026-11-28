@@ -40,6 +40,52 @@ export function computeAssemblyPerm(
   return { computable: true, permTotal, unratedLayers: [] };
 }
 
+export interface AssemblyPermDisplayOptions {
+  /** See `VaporOpennessDisplayOptions.noFinishesSelected` — same meaning,
+   *  same reason it is an argument rather than part of the result. */
+  noFinishesSelected?: boolean;
+  /**
+   * Append " (winter)" / " (summer)" to the number.
+   *
+   * ⚠ Exists because the three surfaces disagreed about where the season
+   * goes: the proposal's row is labelled "Assembly permeance" and carried
+   * the season in the VALUE, while the summary and engineer sheets label the
+   * row "Assembly permeance (winter)" and carried a bare number. That is a
+   * real difference worth keeping, so it is an option rather than being
+   * flattened.
+   */
+  season?: Season;
+}
+
+/**
+ * The assembly-permeance row, in words. One place.
+ *
+ * ⚠ **Written on 2026-11-28 because the string below was hand-copied into
+ * `page.tsx` THREE TIMES** — the proposal, the Project Summary and the
+ * engineer's Assembly Performance sheet — which is exactly the shape
+ * `vaporOpennessDisplay` exists to prevent one row further down the same
+ * tables. It was found the moment the bare-panel default shipped: the
+ * vapour row correctly said "this building has no finishes" while the row
+ * directly above it blamed the catalog for a missing perm rating, on all
+ * three surfaces at once.
+ */
+export function assemblyPermDisplay(
+  result: AssemblyPermResult,
+  opts?: AssemblyPermDisplayOptions,
+): string {
+  /* ⚠ First, before `computable` — see `vaporOpennessDisplay`. A building
+     with no finishes has nothing to rate, which is not the same as a
+     finish whose rating nobody has measured. */
+  if (opts?.noFinishesSelected === true) {
+    return "not applicable — this building has no finishes";
+  }
+  if (!result.computable) {
+    return "not computable — one or both finishes lack a numeric perm rating";
+  }
+  const perm = `${result.permTotal!.toFixed(2)} perm`;
+  return opts?.season === undefined ? perm : `${perm} (${opts.season})`;
+}
+
 export interface VaporOpennessResult {
   computable: boolean;
   passes: boolean | null;
@@ -88,6 +134,20 @@ export function validateVaporOpenness(
   };
 }
 
+export interface VaporOpennessDisplayOptions {
+  /**
+   * True when the project has no wall finishes checked at all — bare panels.
+   *
+   * ⚠ **Why this is an argument rather than something the result knows.**
+   * `validateVaporOpenness` is handed two layers and does arithmetic on
+   * them; it cannot tell a layer that lacks a perm rating from a stand-in
+   * for "nothing is checked", because the caller invents that stand-in
+   * (`UNRATED_SENTINEL` in page.tsx). The distinction belongs to whoever
+   * owns the checkboxes. Default-off, so every existing caller is unchanged.
+   */
+  noFinishesSelected?: boolean;
+}
+
 export interface VaporOpennessDisplay {
   label: string;
   /** True ONLY for a genuine failure, so it alone should drive a red cell.
@@ -106,7 +166,20 @@ export interface VaporOpennessDisplay {
  * end up disagreeing. One function, three callers, and it is testable
  * without a browser.
  */
-export function vaporOpennessDisplay(result: VaporOpennessResult): VaporOpennessDisplay {
+export function vaporOpennessDisplay(
+  result: VaporOpennessResult,
+  opts?: VaporOpennessDisplayOptions,
+): VaporOpennessDisplay {
+  /* ⚠ Checked FIRST, before `computable`. A building with no finishes is
+     also not computable, but "one or both finishes lack a numeric perm
+     rating" is the wrong reason and reads as a hole in the catalog data.
+     There is no finish, so there is nothing to rate. */
+  if (opts?.noFinishesSelected === true) {
+    return {
+      label: "not checked — this building has no finishes, so there is no vapour profile to check",
+      isFailure: false,
+    };
+  }
   if (!result.computable) {
     return {
       label: "not computable — one or both finishes lack a numeric perm rating",

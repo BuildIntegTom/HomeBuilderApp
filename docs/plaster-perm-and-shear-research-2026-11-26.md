@@ -407,7 +407,47 @@ yields concrete, citable, checkable instructions:
 
 ---
 
+## 6. His own method is already on film — use it as the spine
+
+Tommy, 2026-11-28: *"I basically made a how to lime plaster guide on YouTube
+in my my building House series. You can use that as a reference point."*
+
+**[E15: Lime Plaster](https://youtu.be/meYTVdRf-cU)** — Tommy Tommy,
+[@tommytommyfieser](https://www.youtube.com/@tommytommyfieser).
+
+⚠ **This is a citation, not a transcription.** Title and channel were read
+from YouTube's public oEmbed endpoint; **nobody has watched it and written
+its contents down.** The video is the authority on *how Building Integrity
+actually does this* and §1–§5 above are the authority on *what the literature
+measured*; the how-to section needs both, and the two could disagree. So:
+
+- The plastering how-to section should be **drafted from the video, checked
+  against §5**, not the other way round. §5's ten items are code minimums and
+  test-report findings — they say what you must not go below, not what his
+  hands do.
+- Where the video and §5 disagree, that is a **decision for Tommy**, not an
+  error in either. Flag it, don't average it.
+- Specific things §5 cannot tell you and the video almost certainly can:
+  mixing order and water, how wet each coat goes on, timing between coats,
+  how the fibermesh is bedded in practice, how a cold joint is treated, cure
+  and misting schedule, what the float and finish coats are worked with, and
+  what going wrong looks like.
+- ⚠ **One known conflict to resolve first.** The video predates the
+  2026-11-26 **NHL** decision, so it will show a **Type S** mix. The 3:1 /
+  2.5:1 / 2:1 ratios carry over unchanged, but NHL sets rather than
+  carbonates: shorter working time, no retempering. Any timing shown on film
+  is Type S timing. See `nhl_lime_binder` and §2.2.
+
+**Transcribing it is a real task and it has not been done.** Doing it needs
+either Tommy's own notes or someone watching all of it; no tool in this repo
+can do it, and inventing plausible-sounding plastering steps would be worse
+than having no section.
+
+---
+
 ## Sources
+
+- [E15: Lime Plaster](https://youtu.be/meYTVdRf-cU) (Tommy Tommy / Building Integrity) — ⚠ **his own method, NOT yet transcribed**; see §6
 
 - [Seismic Design Factors and Allowable Shears for Strawbale Wall Assemblies (Ecobuild Network, 26 Sep 2013)](https://ecobuildnetwork.org/wp-content/uploads/2024/12/Seismic-Design-Factors-and-Allowable-Shears-for-Strawbale-Wall-Assemblies.September.26.2013.pdf) — Table 7, Table 106.16, and the full proposed appendix text (§104.4.6, §105.6, §106.10–106.16)
 - [John Straube, Moisture Properties of Plaster and Stucco for Strawbale Buildings (CMHC / EBNet)](https://tallerconco.org/wp-content/uploads/2017/05/Straube_Moisture_Tests.pdf) — Tables 2.3, 2.4, 4.1, 4.2

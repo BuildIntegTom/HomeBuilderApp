@@ -286,3 +286,52 @@ Good news in the same finding: the guide's membrane-over-straw build is NOT
 condemned by the research's "no membrane between straw and plaster" rule.
 That rule protects the structural bond on a plastered bale wall, and BI
 panels never claim plaster shear.
+
+---
+
+# Addendum 4 — the envelope default, answered (2026-11-28)
+
+The one blocking question from Addendum 3 — *"the app defaults to clay inside
+and lime outside, but your own install guide's exterior is Mento over
+wood-fibre board behind a rainscreen; which should the default be?"* — has his
+answer, and it is neither:
+
+> *"We default with the finishes off, just doing naked panels. Once finishes
+> are turned on, the default should be clay plaster on the inside walls,
+> intello on the inside ceiling, Mento on the exterior roof and Mento on the
+> exterior walls with a rain screen."*
+>
+> *"I'm most certainly want lime plaster to be an option for the exterior
+> walls."*
+
+⚠ **Two stale claims above are now corrected, both in the "Done in this
+stride" section.**
+
+1. It says the two plasters are `DEFAULT_WALL_INTERIOR_LAYER_ID` and
+   `DEFAULT_WALL_EXTERIOR_LAYER_ID`. **Those constants no longer exist.** They
+   are `defaultFinishLayerIds` in `packages/panel-catalog/src/data.ts`, the
+   wall exterior is `mento`, and — the part that matters — **a new project has
+   no finish checked at all**, so none of the four is applied until somebody
+   turns the Finishes switch on.
+2. It says *"every project in the app's history has printed 'not computable'
+   on this row by default."* True up to 2026-11-26. From 2026-11-28 a default
+   project prints **"not checked — this building has no finishes, so there is
+   no vapour profile to check"**, which is a third not-a-verdict outcome
+   distinct from both "not computable" and "open both ways". Switch the
+   finishes on and the default pairing is clay (10.7) inside / Mento (38)
+   outside, which still prints **"open both ways"** — both sides clear the
+   5-perm floor, so `bothSidesOpen` is reached before `passes` and no
+   directional verdict is shown. ⚠ That is deliberate and the row's wording
+   is unchanged from 2026-11-26; what DID change is underneath it. The old
+   clay/lime default had `passes === false` (lime is tighter than clay) and
+   was saved from a red FAIL only by the open-both-ways branch. The new
+   default has `passes === true`. Same label, opposite standing. Both halves
+   are now pinned in `permeability.test.ts`.
+
+**Item 3 of the remaining list is partly done.** His own lime-plaster how-to
+is on film — *"E15: Lime Plaster"*, <https://youtu.be/meYTVdRf-cU> — and is now
+cited as §6 of `docs/plaster-perm-and-shear-research-2026-11-26.md`. ⚠ **It is
+cited, not transcribed.** Nobody has watched it. The how-to section should be
+drafted from the video and checked against §5's code minimums, not assembled
+out of §5 alone, and the video predates the NHL decision so anything it shows
+about timing is Type S timing.

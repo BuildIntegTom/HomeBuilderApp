@@ -1634,6 +1634,41 @@ export const fastenerTableStatus = {
 
 // --- Wall assembly layers (vapor permeability) -----------------------------------
 
+/**
+ * ⚠ **What the Finishes switch turns on — one envelope, surface by
+ * surface.** Tommy, 2026-11-28:
+ *
+ * > *"We default with the finishes off, just doing naked panels. Once
+ * > finishes are turned on, the default should be clay plaster on the inside
+ * > walls, intello on the inside ceiling, Mento on the exterior roof and
+ * > Mento on the exterior walls with a rain screen."*
+ *
+ * ⚠ **A NEW PROJECT USES NONE OF THESE.** It has four empty sets — bare
+ * panels. These are what one switch in the Wall Assembly panel checks.
+ *
+ * ⚠ **They live here, not in page.tsx, so a test can see them.** They were
+ * four string literals in `page.tsx`, and nothing anywhere connected them to
+ * this catalog: renaming a layer id would have left the switch ticking boxes
+ * that do not exist, silently producing a bare building with the switch
+ * reading "on". `defaultFinishLayerIds.test.ts` now pins each one to a real
+ * layer on the right side.
+ *
+ * ⚠ **page.tsx must read these INSIDE a component or function, never at
+ * module scope** — Turbopack splits this file and a module-scope read of a
+ * value declared here throws at module evaluation. See the AGENTS.md note.
+ *
+ * ⚠ **`wallExterior` was `lime-plaster` until 2026-11-28**, on a reading of
+ * *"walls are clay inside like outside"* (2026-11-01). It is Mento now, which
+ * matches his own published install guide. Lime plaster is still a
+ * first-class exterior option — it is simply not pre-ticked.
+ */
+export const defaultFinishLayerIds = {
+  wallInterior: "clay-plaster",
+  wallExterior: "mento",
+  roofInterior: "intello-plus",
+  roofExterior: "mento",
+} as const;
+
 export const wallAssemblyLayers: WallAssemblyLayer[] = [
   {
     id: "clay-plaster",
@@ -1667,7 +1702,7 @@ export const wallAssemblyLayers: WallAssemblyLayer[] = [
     permWinter: 7.8,
     permSummer: 7.8,
     status: "pending-BI-confirmation",
-    note: "7.8 US perms at 1.5in thickness. ⚠ **MEASURED RANGE IS 7.8–14.0 US perms**, low end taken as the conservative choice. Low end: Minke's lime plaster, 445 ng/(Pa·s·m²) at 38mm = 11.6 US perm-inch (Straube CMHC/EBNet Table 2.4). High end: that report's own test of a **1:3 lime:sand** mix, 804 ng = 14.0 US perms at 38mm (Table 4.1, average of triplicates). ⚠ **That 1:3 mix IS Tommy's own base coat** — his exterior recipe is Sand 3 : Lime 1, the same thing, and the Plaster Master already defaults to it. His float (2.5:1) and finish (2:1) are richer in lime, and the report's Figure 2.2 shows rising lime content RAISING permeance (\"Pure lime:sand stuccos were the most permeable tested\"), so the built-up 3-coat system should sit at or above 14.0, not below. Code floor is 3 US perms, so lime clears it 2.6–4.7×. ⚠ **Lime measures LESS permeable than clay in both sources** (445 vs 612 in Minke; 804 vs 1,073–1,259 in EBNet's own tests) — consistently 40–55% tighter. That is a real material fact, and it means the app's default clay-interior + lime-exterior pairing has a tighter exterior than interior, which `validateVaporOpenness` flags. See that function's own note on why a blunt pass/fail is the wrong test when BOTH layers are far above vapor-retarder territory. ⚠ **BINDER DECIDED 2026-11-26: NHL, not Type S.** Tommy, shown that IRC Appendix S §104.4.6.2 requires \"a binder comprised of hydraulic or natural hydraulic lime\" for lime plaster on structural walls: *\"Yeah I guess we have to go with NHL.\"* His previous 3-coat exterior spec used Type S slaked lime, which is permitted as lime plaster generally (§104.4.6.1) but forfeits the 330/450 plf shear rows of Table 106.16. ⚠ The perm values above were measured on NON-hydraulic lime:sand mixes, so they are the best available figure for an NHL render and not a measurement of one — NHL cures harder and denser, which generally means SOMEWHAT TIGHTER, so treat 7.8 as the right end of the range to be standing on. ⚠ The sand:lime ratios are unchanged by this: 3:1 base, 2.5:1 float, 2:1 finish, now with an NHL binder (NHL 3.5 or 5). See docs/plaster-perm-and-shear-research-2026-11-26.md.",
+    note: "7.8 US perms at 1.5in thickness. ⚠ **MEASURED RANGE IS 7.8–14.0 US perms**, low end taken as the conservative choice. Low end: Minke's lime plaster, 445 ng/(Pa·s·m²) at 38mm = 11.6 US perm-inch (Straube CMHC/EBNet Table 2.4). High end: that report's own test of a **1:3 lime:sand** mix, 804 ng = 14.0 US perms at 38mm (Table 4.1, average of triplicates). ⚠ **That 1:3 mix IS Tommy's own base coat** — his exterior recipe is Sand 3 : Lime 1, the same thing, and the Plaster Master already defaults to it. His float (2.5:1) and finish (2:1) are richer in lime, and the report's Figure 2.2 shows rising lime content RAISING permeance (\"Pure lime:sand stuccos were the most permeable tested\"), so the built-up 3-coat system should sit at or above 14.0, not below. Code floor is 3 US perms, so lime clears it 2.6–4.7×. ⚠ **Lime measures LESS permeable than clay in both sources** (445 vs 612 in Minke; 804 vs 1,073–1,259 in EBNet's own tests) — consistently 40–55% tighter. That is a real material fact, and it means the app's default clay-interior + lime-exterior pairing has a tighter exterior than interior, which `validateVaporOpenness` flags. See that function's own note on why a blunt pass/fail is the wrong test when BOTH layers are far above vapor-retarder territory. ⚠ **BINDER DECIDED 2026-11-26: NHL, not Type S.** Tommy, shown that IRC Appendix S §104.4.6.2 requires \"a binder comprised of hydraulic or natural hydraulic lime\" for lime plaster on structural walls: *\"Yeah I guess we have to go with NHL.\"* His previous 3-coat exterior spec used Type S slaked lime, which is permitted as lime plaster generally (§104.4.6.1) but forfeits the 330/450 plf shear rows of Table 106.16. ⚠ The perm values above were measured on NON-hydraulic lime:sand mixes, so they are the best available figure for an NHL render and not a measurement of one — NHL cures harder and denser, which generally means SOMEWHAT TIGHTER, so treat 7.8 as the right end of the range to be standing on. ⚠ The sand:lime ratios are unchanged by this: 3:1 base, 2.5:1 float, 2:1 finish, now with an NHL binder (NHL 3.5 or 5). See docs/plaster-perm-and-shear-research-2026-11-26.md. ⚠ **NOT the exterior default any more, as of 2026-11-28** — the wall exterior default is now `mento` (see its note), because Tommy specified the envelope surface by surface and his own install guide publishes a membrane-and-rainscreen exterior. Lime stays a first-class option on his explicit instruction: *\"I'm most certainly want lime plaster to be an option for the exterior walls.\"* Tick it and the Plaster Master, the 3-coat schedule and the engineer-only plaster shear comparison all return unchanged. ⚠ **His own how-to is on film and is NOT yet written down**: \"E15: Lime Plaster\", https://youtu.be/meYTVdRf-cU — the authority on how BI actually executes this, where the sources above are the authority on what was measured. It predates the NHL decision, so it shows a Type S mix. See §6 of docs/plaster-perm-and-shear-research-2026-11-26.md before drafting any plastering how-to.",
   },
   {
     id: "mento",
@@ -1676,7 +1711,7 @@ export const wallAssemblyLayers: WallAssemblyLayer[] = [
     permWinter: 38,
     permSummer: 38,
     status: "confirmed",
-    note: "Fixed 38 perm.",
+    note: "Fixed 38 perm. ⚠ **This is the exterior WALL default as well as the roof's, as of 2026-11-28** — Tommy: \"Mento on the exterior roof and Mento on the exterior walls with a rain screen.\" The \"+ furring\" in the label IS that rainscreen: 3/4in furring over the membrane, siding on the furring, which is the assembly his own Official BI Panel Install and Detail Guide publishes (Intello inside, Mento or Adhero outside, diagonal plywood strips, T&G wood-fibre board, 3/4in rainscreen furring, siding). It replaces `lime-plaster`, which had been the wall exterior default since 2026-11-01 on a reading of one sentence. ⚠ Lime plaster remains a first-class exterior option and nothing about it was removed — his words: \"I'm most certainly want lime plaster to be an option for the exterior walls.\" ⚠ And note that NO finish is checked on a new project at all; see the four envelope defaults in page.tsx.",
   },
   {
     id: "timber-board",

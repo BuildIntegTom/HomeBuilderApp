@@ -200,6 +200,7 @@ import {
   toReviewLog,
   validateVaporOpenness,
   vaporOpennessDisplay,
+  assemblyPermDisplay,
   plasterShearIndicator,
   type PlasterBinder,
   type PanelWeightBreakdown,
@@ -384,6 +385,7 @@ import {
   truckBedTypes,
   trussPlateInsetDefaultIn,
   wallAssemblyLayers,
+  defaultFinishLayerIds,
   BRACE_PAIR_PATTERNS,
   type BracePairPattern,
   windowHeaderDefaultWidthIn,
@@ -818,15 +820,19 @@ const ROOF_BEARING_STRUCTURAL_STATUS: PanelStructuralStatus = {
 const interiorLayers = wallAssemblyLayers.filter((l) => l.side === "interior" || l.side === "both");
 const exteriorLayers = wallAssemblyLayers.filter((l) => l.side === "exterior" || l.side === "both");
 
-/* ⚠ His four envelope defaults, named rather than indexed. These were
-   `interiorLayers[1]` and `exteriorLayers[1]` — positions in a filtered
-   catalog list, so inserting a layer into `wallAssemblyLayers` silently
-   changed what a new project is built out of. See the `useState` calls that
-   read them for his sentence and for the one reading in it. */
-const DEFAULT_WALL_INTERIOR_LAYER_ID = "clay-plaster";
-const DEFAULT_WALL_EXTERIOR_LAYER_ID = "lime-plaster";
-const DEFAULT_ROOF_INTERIOR_LAYER_ID = "intello-plus";
-const DEFAULT_ROOF_EXTERIOR_LAYER_ID = "mento";
+/* ⚠ **The four envelope defaults LIVED HERE and now live in the catalog**,
+   as `defaultFinishLayerIds` — see its doc comment for his 2026-11-28
+   sentence and for why the wall exterior is Mento rather than lime plaster.
+
+   They were four string literals in this file with nothing connecting them
+   to `wallAssemblyLayers`, so renaming a layer id would have left the
+   Finishes switch ticking boxes that do not exist. They are now pinned by
+   `defaultFinishLayerIds.test.ts`.
+
+   ⚠ **Do NOT hoist a read of them back up here.** Every use below is inside
+   `LayoutEditor` deliberately: a module-scope read of a value declared in
+   `data.ts` throws at module evaluation under Turbopack and takes the whole
+   page down while tsc, vitest and lint all pass. See the AGENTS.md note. */
 
 // Fed to computeAssemblyPerm/validateVaporOpenness (unchanged) when nothing
 // rated is checked on a side — its null perms make them report "not
@@ -990,16 +996,17 @@ const phase2Assumptions = () => [
      charging for all items and panels, good catch on that missing beam."*
      Deleted rather than reworded, because this list is an inventory of what is
      NOT done. */
-  {
-    label: "Wall interior default read as clay plaster",
-    status: "pending-BI-confirmation" as const,
-    note:
-      "Tommy, 2026-11-01: \"walls are clay inside like outside.\" The catalog has no exterior clay layer, so this " +
-      "is read as PLASTER ON BOTH FACES — clay direct-on-straw inside, lime direct-on-straw outside, which is the " +
-      "exterior plaster that answers to \"like outside\". It replaces a default of Intello inside and Mento " +
-      "outside, which was the roof's assembly applied to the walls. ⚠ One sentence, one reading; if he meant " +
-      "a clay exterior, that is a new catalog layer rather than a different default.",
-  },
+  /* ⚠ **"Wall interior default read as clay plaster" was HERE and is gone,
+     answered on 2026-11-28.** It existed because *"walls are clay inside
+     like outside"* (2026-11-01) was one sentence with one plausible reading,
+     and the app had guessed: clay inside, LIME outside. He has now said it
+     surface by surface — *"clay plaster on the inside walls, intello on the
+     inside ceiling, Mento on the exterior roof and Mento on the exterior
+     walls with a rain screen"* — so the exterior wall is Mento, there is no
+     interpretation left to flag, and the whole assembly is off by default
+     anyway. Deleted rather than reworded, because this list is an inventory
+     of what is NOT done. The decision lives at `defaultFinishLayerIds`
+     and in the four sets' own doc comment. */
   {
     label: "The roof assembly's vapour profile is not checked",
     status: "pending-BI-confirmation" as const,
@@ -1475,33 +1482,64 @@ export default function LayoutEditor() {
   // the original single-sheet jack stud behavior.
   const [jackStudConfig, setJackStudConfig] = useState<JackStudConfig>("plywood");
   /**
-   * ⚠ **The envelope's defaults, surface by surface — his, 2026-11-01.**
+   * ⚠ **A NEW PROJECT HAS NO FINISHES AT ALL — four empty sets.** Tommy,
+   * 2026-11-28: *"We default with the finishes off, just doing naked
+   * panels."*
    *
-   * > *"Id say default is floor bottom is clay plaster/metal mesh, walls are
-   * > clay inside like outside, roof exterior is Mento 3000 and interior is
-   * > intello."*
+   * That is what Building Integrity actually sells: panels. The finishes are
+   * a separate scope of work somebody may or may not be buying, and until
+   * 2026-11-28 every project in the app's history was pre-ticked with a
+   * plastered wall — so every price, every Plaster Master page and every
+   * perm check was quoting work nobody had asked for.
    *
-   * The walls were defaulting to Intello inside and Mento outside — a
-   * membrane-and-siding assembly — which is the ROOF's build, not the
-   * wall's. The walls are plastered.
+   * ⚠ **There is no separate `finishesEnabled` state, deliberately.** "Are
+   * finishes on" is derived from whether any of these four sets has
+   * something in it (`finishesEnabled`, a few hundred lines down). A fifth
+   * piece of state would be a second source of truth that can disagree with
+   * the checkboxes, and it would need a `projectFile` field plus a migration
+   * for every project saved before today. Derived, an old project loads as
+   * finishes-ON — which it was — with no migration at all.
    *
-   * ⚠ **"clay inside like outside" is read as plaster on both faces**, which
-   * is clay inside and LIME outside: the catalog has no exterior clay layer,
-   * and lime direct-on-straw is the exterior plaster that answers to "like
-   * outside". It is an interpretation of one sentence and it carries a
-   * Review Log line saying so rather than sitting here silently.
+   * See `defaultFinishLayerIds` in the panel catalog for what
+   * the switch turns on, and for why the wall exterior is Mento rather than
+   * lime plaster.
    */
-  const [checkedInteriorIds, setCheckedInteriorIds] = useState<Set<string>>(new Set([DEFAULT_WALL_INTERIOR_LAYER_ID]));
-  const [checkedExteriorIds, setCheckedExteriorIds] = useState<Set<string>>(new Set([DEFAULT_WALL_EXTERIOR_LAYER_ID]));
-  /* The roof's own assembly — *"roof exterior is Mento 3000 and interior is
-     intello."* Until this existed one envelope assembly covered the whole
+  const [checkedInteriorIds, setCheckedInteriorIds] = useState<Set<string>>(new Set());
+  const [checkedExteriorIds, setCheckedExteriorIds] = useState<Set<string>>(new Set());
+  /* The roof's own assembly — *"Mento on the exterior roof"*, intello on the
+     ceiling. Until this existed one envelope assembly covered the whole
      building, so the roof could not be built differently from the walls. */
-  const [checkedRoofInteriorIds, setCheckedRoofInteriorIds] = useState<Set<string>>(
-    new Set([DEFAULT_ROOF_INTERIOR_LAYER_ID]),
-  );
-  const [checkedRoofExteriorIds, setCheckedRoofExteriorIds] = useState<Set<string>>(
-    new Set([DEFAULT_ROOF_EXTERIOR_LAYER_ID]),
-  );
+  const [checkedRoofInteriorIds, setCheckedRoofInteriorIds] = useState<Set<string>>(new Set());
+  const [checkedRoofExteriorIds, setCheckedRoofExteriorIds] = useState<Set<string>>(new Set());
+  /**
+   * Whether this building has any finishes at all — DERIVED from the four
+   * sets above rather than stored, for the reasons in their doc comment.
+   *
+   * ⚠ A plain `const`, not a `useMemo`: four `.size` reads, and memoising it
+   * would put four already-flagged values into a new dep array for nothing.
+   */
+  const finishesEnabled =
+    checkedInteriorIds.size > 0 ||
+    checkedExteriorIds.size > 0 ||
+    checkedRoofInteriorIds.size > 0 ||
+    checkedRoofExteriorIds.size > 0;
+  /**
+   * The one switch. On → his four 2026-11-28 defaults. Off → bare panels on
+   * every surface.
+   *
+   * ⚠ **Turning it off and back on returns the DEFAULTS, not what was
+   * there before.** That is a deliberate consequence of deriving the flag
+   * instead of storing it, and it is the right trade: remembering a previous
+   * selection means a fifth piece of state that can disagree with the
+   * checkboxes. Anyone who had unticked Mento and ticked lime re-ticks lime,
+   * which is one click, and the boxes are all still there below.
+   */
+  const setFinishesEnabled = (on: boolean) => {
+    setCheckedInteriorIds(on ? new Set([defaultFinishLayerIds.wallInterior]) : new Set());
+    setCheckedExteriorIds(on ? new Set([defaultFinishLayerIds.wallExterior]) : new Set());
+    setCheckedRoofInteriorIds(on ? new Set([defaultFinishLayerIds.roofInterior]) : new Set());
+    setCheckedRoofExteriorIds(on ? new Set([defaultFinishLayerIds.roofExterior]) : new Set());
+  };
   const [season, setSeason] = useState<Season>("winter");
 
   const [seismicZone, setSeismicZone] = useState<SeismicZone>("moderate");
@@ -3176,9 +3214,15 @@ export default function LayoutEditor() {
     /* ⚠ Absent on every file saved before the roof had an assembly, and his
        defaults are what such a file meant — not an empty roof. `undefined`
        and "he unchecked everything" are deliberately different states; see
-       `checkedRoofInteriorIds` in projectFile.ts. */
-    setCheckedRoofInteriorIds(s.checkedRoofInteriorIds ?? new Set([DEFAULT_ROOF_INTERIOR_LAYER_ID]));
-    setCheckedRoofExteriorIds(s.checkedRoofExteriorIds ?? new Set([DEFAULT_ROOF_EXTERIOR_LAYER_ID]));
+       `checkedRoofInteriorIds` in projectFile.ts.
+
+       ⚠ **That distinction got MORE load-bearing on 2026-11-28**, because an
+       empty set is now also what a brand-new project has: it means "finishes
+       off", not "this file predates the roof assembly". Keep the `??` on
+       `undefined` only — coercing an empty set here would silently turn the
+       finishes back on for anyone who saved a bare-panel project. */
+    setCheckedRoofInteriorIds(s.checkedRoofInteriorIds ?? new Set([defaultFinishLayerIds.roofInterior]));
+    setCheckedRoofExteriorIds(s.checkedRoofExteriorIds ?? new Set([defaultFinishLayerIds.roofExterior]));
     setSeason(s.season);
     setSeismicZone(s.seismicZone);
     setFoundationTypeId(s.foundationTypeId as typeof foundationTypeId);
@@ -13502,7 +13546,19 @@ export default function LayoutEditor() {
      here would have shipped with its lint status genuinely unknown. Removing
      the hook removes the question. Do not "optimize" this back into one
      without a lint run that actually reports the compiler family. */
-  const vaporCheckDisplay = vaporOpennessDisplay(vaporCheck);
+  const vaporCheckDisplay = vaporOpennessDisplay(vaporCheck, { noFinishesSelected: !finishesEnabled });
+  /* ⚠ The row ABOVE the vapour rule, and it had the same three-copy problem:
+     "not computable — one or both finishes lack a numeric perm rating" was
+     written out by hand on the proposal, the Project Summary and the
+     engineer's sheet. The bare-panel default made all three wrong at once,
+     blaming the catalog for a building that simply has no finish. One
+     function now, two shapes — the proposal carries the season in the value
+     and the other two carry it in the row label. Do not re-inline either. */
+  const permDisplay = assemblyPermDisplay(permResult, { noFinishesSelected: !finishesEnabled });
+  const permDisplayWithSeason = assemblyPermDisplay(permResult, {
+    noFinishesSelected: !finishesEnabled,
+    season,
+  });
 
   /**
    * **THE PLASTER SHEAR COMPARISON — engineer's sheet only, 2026-11-26.**
@@ -17225,11 +17281,18 @@ export default function LayoutEditor() {
   const wallAssemblyControls = (
     <div className={elevationStyles.panel}>
       <strong>Wall Assembly</strong>
+      {/* ⚠ THE SWITCH. A new project is BARE PANELS — Tommy, 2026-11-28:
+          *"We default with the finishes off, just doing naked panels."* Until
+          today every project started pre-ticked with a plastered wall, so the
+          app quoted finish work on buildings nobody had specified it for. */}
+      <label style={{ display: "block", marginBottom: "0.5rem" }}>
+        <input type="checkbox" checked={finishesEnabled} onChange={(e) => setFinishesEnabled(e.target.checked)} />{" "}
+        <strong>Finishes</strong> — {finishesEnabled ? "on" : "off (bare panels)"}
+      </label>
       <p className={styles.note}>
-        Check every finish/product this wall assembly actually uses — when several are checked on one side, the
-        perm-rating check below uses whichever is most vapor-restrictive as that side&apos;s effective layer.
-        Checking a product with a known coverage rule (Intello, Exto Seal, Tescon Vana) auto-computes how much of
-        it this building needs.
+        {finishesEnabled
+          ? "Check every finish/product this assembly actually uses — when several are checked on one side, the perm-rating check below uses whichever is most vapor-restrictive as that side's effective layer. Checking a product with a known coverage rule (Intello, Exto Seal, Tescon Vana) auto-computes how much of it this building needs."
+          : "This building is bare panels: no plaster, no membrane, no siding, and nothing below is checked. Nothing about the panels themselves changes — the finishes are their own scope of work, and leaving them off keeps them out of the price, out of the Plaster Master and out of the vapour check. Switch Finishes on for clay plaster inside, Mento and a rainscreen outside, Mento over the roof deck and Intello under the ceiling; every box below stays editable either way."}
       </p>
       <fieldset>
         <legend>Interior</legend>
@@ -17296,12 +17359,12 @@ export default function LayoutEditor() {
           <option value="summer">Summer</option>
         </select>
       </label>
-      {/* ⚠ THE ROOF IS NOT THE WALL, and until now the app said it was.
-          One envelope assembly covered the whole building, so a plastered
-          wall and a Mento-over-Intello roof — the assembly he actually
-          builds — could not both be described. Tommy, 2026-11-01: *"walls
-          are clay inside like outside, roof exterior is Mento 3000 and
-          interior is intello."* */}
+      {/* ⚠ THE ROOF IS NOT THE WALL, and until this existed the app said it
+          was. One envelope assembly covered the whole building, so a
+          plastered wall and a Mento-over-Intello roof could not both be
+          described. Tommy, 2026-11-28: *"clay plaster on the inside walls,
+          intello on the inside ceiling, Mento on the exterior roof and Mento
+          on the exterior walls with a rain screen."* */}
       <fieldset>
         <legend>Roof — exterior (above the deck)</legend>
         {exteriorLayers.map((l) => (
@@ -17353,8 +17416,10 @@ export default function LayoutEditor() {
       </fieldset>
       <p className={styles.note}>
         The roof carries its own assembly because it is built differently from the wall below it — Mento over the
-        deck, Intello beneath the ceiling, where the walls are plastered on both faces. ⚠ The perm-rating check
-        above reads the WALL assembly only; a roof assembly&apos;s own vapour profile is not checked yet.
+        deck, Intello beneath the ceiling, where the wall is clay plaster inside and Mento behind a rainscreen
+        outside. Lime plaster is an exterior wall option here whenever you want it instead of Mento. ⚠ The
+        perm-rating check above reads the WALL assembly only; a roof assembly&apos;s own vapour profile is not
+        checked yet.
       </p>
     </div>
   );
@@ -19468,11 +19533,7 @@ export default function LayoutEditor() {
           co2eEquivalentSmartphonesCharged={co2eEquivalencies.smartphonesCharged}
           estimatedBearingLb={estimatedTotalBearingLb}
           estimatedShearLb={estimatedTotalShearLb}
-          permeanceLabel={
-            permResult.computable
-              ? `${permResult.permTotal!.toFixed(2)} perm (${season})`
-              : "not computable — one or both finishes lack a numeric perm rating"
-          }
+          permeanceLabel={permDisplayWithSeason}
           vaporCheckLabel={vaporCheckDisplay.label}
           // ⚠ `false` ONLY for a real failure — it is what reddens the cell.
           // `null` for "not computable" and for "open both ways", neither of
@@ -19712,9 +19773,7 @@ export default function LayoutEditor() {
               <tr>
                 <td>Assembly permeance ({season})</td>
                 <td>
-                  {permResult.computable
-                    ? `${permResult.permTotal!.toFixed(2)} perm`
-                    : "not computable — one or both finishes lack a numeric perm rating"}
+                  {permDisplay}
                 </td>
               </tr>
               <tr>
@@ -20362,9 +20421,7 @@ export default function LayoutEditor() {
                 <tr>
                   <td>Assembly permeance ({season})</td>
                   <td>
-                    {permResult.computable
-                      ? `${permResult.permTotal!.toFixed(2)} perm`
-                      : "not computable — one or both finishes lack a numeric perm rating"}
+                    {permDisplay}
                   </td>
                 </tr>
                 <tr>

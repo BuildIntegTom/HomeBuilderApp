@@ -5,6 +5,7 @@ import {
   resistanceInSeries,
   validateVaporOpenness,
   vaporOpennessDisplay,
+  assemblyPermDisplay,
 } from "./permeability";
 
 const intello = wallAssemblyLayers.find((l) => l.id === "intello-plus")!;
@@ -14,11 +15,16 @@ const limePlaster = wallAssemblyLayers.find((l) => l.id === "lime-plaster")!;
 /* ⚠ The stand-in for "a layer with no numeric perm rating" USED TO BE
    clay-plaster, which stopped working the day clay got a measured number
    (2026-11-26). Timber board is still genuinely unrated, so the unrated
-   branch is still exercised — but the branch matters a great deal less now,
-   because clay and lime are the app's DEFAULT interior and exterior layers
-   (`DEFAULT_WALL_INTERIOR_LAYER_ID` / `..._EXTERIOR_...` in page.tsx) and
-   every project was therefore printing "not computable" until they were
-   filled in. */
+   branch is still exercised.
+
+   ⚠ **The app's defaults moved twice and this comment has been wrong
+   once already, so read it carefully.** Clay is still
+   `defaultFinishLayerIds.wallInterior`, but the wall EXTERIOR default became
+   `mento` on 2026-11-28, not lime — and more importantly, **a new project
+   has NO finish checked at all**, which is its own display branch
+   (`noFinishesSelected`) and not the unrated one. So the three
+   not-a-verdict outcomes are now distinct and all three are asserted below:
+   nothing selected, selected but unrated, and open both ways. */
 const timberBoard = wallAssemblyLayers.find((l) => l.id === "timber-board")!;
 
 describe("resistanceInSeries", () => {
@@ -201,7 +207,12 @@ describe("vaporOpennessDisplay — the three-way verdict, in one place", () => {
     expect(bad.label).toContain("FAIL");
   });
 
-  it("does NOT redden the default clay + lime wall, and does not call it a FAIL", () => {
+  /* ⚠ Clay + lime was the DEFAULT pairing when this was written and is now
+     an option (the exterior default is Mento as of 2026-11-28). The
+     assertion matters more, not less: lime measures tighter than clay, so
+     anyone who picks lime on the exterior — which Tommy explicitly wanted
+     kept available — lands on exactly the pairing the bare rule fails. */
+  it("does NOT redden a clay + lime wall, and does not call it a FAIL", () => {
     const shown = vaporOpennessDisplay(validateVaporOpenness(clayPlaster, limePlaster, "winter"));
     expect(shown.isFailure).toBe(false);
     expect(shown.label).not.toContain("FAIL");
@@ -223,6 +234,75 @@ describe("vaporOpennessDisplay — the three-way verdict, in one place", () => {
     expect(shown.label).toContain("PASS");
   });
 
+  /* The pairing a project gets when the Finishes switch is turned ON:
+     clay inside (10.7), Mento outside (38).
+
+     ⚠ **This was first written asserting "PASS" and that was WRONG** — it
+     reads "open both ways", because `bothSidesOpen` is checked BEFORE
+     `passes`, deliberately, and both 10.7 and 38 clear the 5-perm floor.
+     The mistake is kept here as the comment because it is the easy one to
+     make: the new default DOES satisfy the directional rule, unlike the old
+     clay/lime pairing, and it is tempting to expect the label to say so.
+     It does not, and should not — where both sides are wide open the
+     direction is immaterial and printing a verdict on it implies the rule
+     was doing work it was not.
+
+     So the difference between the old default and the new one is real but
+     lives in `passes`, not in the words: assert it there. */
+  it("is open both ways with the Finishes switch on, and passes the rule underneath", () => {
+    const check = validateVaporOpenness(clayPlaster, mento, "winter");
+    expect(check.bothSidesOpen).toBe(true);
+    // The old default (clay inside, LIME outside) has this false — lime is
+    // tighter than clay. The new one is right way round as well as open.
+    expect(check.passes).toBe(true);
+    expect(validateVaporOpenness(clayPlaster, limePlaster, "winter").passes).toBe(false);
+
+    const shown = vaporOpennessDisplay(check);
+    expect(shown.isFailure).toBe(false);
+    expect(shown.label).toContain("open both ways");
+    expect(shown.label).not.toContain("PASS");
+  });
+
+  /* ⚠ **The reason this branch exists.** A bare-panel project has no
+     finishes, so page.tsx feeds `validateVaporOpenness` an unrated
+     stand-in and the result is not computable — but printing "one or both
+     finishes lack a numeric perm rating" reads as a hole in the catalog
+     when the truth is that there is no finish to rate. Tommy, 2026-11-28:
+     *"We default with the finishes off, just doing naked panels."* */
+  it("says there is nothing to check when no finish is selected", () => {
+    const shown = vaporOpennessDisplay(validateVaporOpenness(timberBoard, timberBoard, "winter"), {
+      noFinishesSelected: true,
+    });
+    expect(shown.isFailure).toBe(false);
+    expect(shown.label).toContain("no finishes");
+    // NOT the catalog-gap wording — that is the whole point of the branch.
+    expect(shown.label).not.toContain("not computable");
+    expect(shown.label).not.toContain("perm rating");
+  });
+
+  /* It wins over every other outcome, including a computable one. page.tsx
+     cannot always hand this function a sentinel — `mostRestrictiveLayer`
+     returns the sentinel only when nothing rated is checked, and an
+     accessory product like Tescon Vana is unrated and "both"-sided — so
+     "no finishes" must not depend on the arithmetic coming out unrated. */
+  it("wins over a computable verdict, including a would-be FAIL", () => {
+    const wouldFail = validateVaporOpenness(mento, intello, "winter");
+    expect(vaporOpennessDisplay(wouldFail).isFailure).toBe(true);
+    const shown = vaporOpennessDisplay(wouldFail, { noFinishesSelected: true });
+    expect(shown.isFailure).toBe(false);
+    expect(shown.label).toContain("no finishes");
+  });
+
+  /* Default-off, so the three callers that existed before this option did
+     are unchanged — the flag is opt-in, not opt-out. */
+  it("is unchanged when the option is absent or explicitly false", () => {
+    const check = validateVaporOpenness(clayPlaster, mento, "winter");
+    expect(vaporOpennessDisplay(check, {}).label).toBe(vaporOpennessDisplay(check).label);
+    expect(vaporOpennessDisplay(check, { noFinishesSelected: false }).label).toBe(
+      vaporOpennessDisplay(check).label,
+    );
+  });
+
   /* ⚠ Was pending-BI-confirmation from the moment it was written until
      Tommy confirmed it the same day — "Five is great. I like it keep it." —
      having been told in as many words that Claude proposed the number and
@@ -233,5 +313,58 @@ describe("vaporOpennessDisplay — the three-way verdict, in one place", () => {
     expect(vaporOpenBothSidesThresholdPerm.status).toBe("confirmed");
     expect(vaporOpenBothSidesThresholdPerm.note).toContain("Tommy, 2026-11-26");
     expect(vaporOpenBothSidesThresholdPerm.note).toContain("Claude proposed this number");
+  });
+});
+
+describe("assemblyPermDisplay — the row above, in one place too", () => {
+  /* ⚠ **This function exists because the string it returns was written out
+     by hand FOUR times** — the proposal, the Project Summary, the engineer's
+     Assembly Performance sheet and the sandbox page. The bare-panel default
+     of 2026-11-28 made all four say the wrong thing at once: the vapour row
+     beneath them had just learned to say "this building has no finishes"
+     while these still blamed the catalog for a missing perm rating. Found by
+     reading the two rows next to each other in a browser, not by any gate. */
+  it("blames nothing when there is simply no finish", () => {
+    const label = assemblyPermDisplay(computeAssemblyPerm(timberBoard, timberBoard, "winter"), {
+      noFinishesSelected: true,
+    });
+    expect(label).toContain("no finishes");
+    expect(label).not.toContain("not computable");
+    expect(label).not.toContain("perm rating");
+  });
+
+  it("still blames the missing rating when a finish IS selected and unrated", () => {
+    const label = assemblyPermDisplay(computeAssemblyPerm(clayPlaster, timberBoard, "winter"));
+    expect(label).toContain("not computable");
+    expect(label).toContain("perm rating");
+  });
+
+  /* The two shapes the three surfaces need, kept deliberately different:
+     the proposal's row is labelled "Assembly permeance" and carries the
+     season in the value; the other two label the row with it. */
+  it("puts the season in the value only when asked", () => {
+    const result = computeAssemblyPerm(clayPlaster, mento, "winter");
+    expect(assemblyPermDisplay(result)).toBe("8.35 perm");
+    expect(assemblyPermDisplay(result, { season: "winter" })).toBe("8.35 perm (winter)");
+  });
+
+  /* Resistance in series, so the total is BELOW the tighter of the two —
+     8.35 against clay's 10.7. A reader who expects an average, or who
+     expects the number to clear the 5-perm floor the way each LAYER does,
+     is reading it wrong; that confusion is recorded in this file above. */
+  it("reports a total below either layer, because resistances add", () => {
+    const result = computeAssemblyPerm(clayPlaster, mento, "winter");
+    expect(result.permTotal!).toBeLessThan(clayPlaster.permWinter!);
+    expect(result.permTotal!).toBeLessThan(mento.permWinter!);
+  });
+
+  /* ⚠ "No finishes" wins over a computable number, for the same reason it
+     does in `vaporOpennessDisplay`: page.tsx cannot guarantee the sentinel
+     reaches the arithmetic, because an unrated accessory product counts as
+     a checked layer on either side. */
+  it("wins over a computable total", () => {
+    const result = computeAssemblyPerm(clayPlaster, mento, "winter");
+    expect(assemblyPermDisplay(result)).toContain("perm");
+    expect(assemblyPermDisplay(result, { noFinishesSelected: true })).toContain("no finishes");
   });
 });

@@ -9,6 +9,8 @@ import {
   computeStrawWeight,
   toReviewLog,
   validateVaporOpenness,
+  vaporOpennessDisplay,
+  assemblyPermDisplay,
   type PriceablePanelType,
   type Season,
 } from "@building-integrity/calc-engine";
@@ -25,6 +27,7 @@ import {
   strawMoistureContent,
   targetDensityKgM3,
   wallAssemblyLayers,
+  defaultFinishLayerIds,
   type ConstructionMethod,
 } from "@building-integrity/panel-catalog";
 import styles from "./page.module.css";
@@ -44,8 +47,17 @@ export default function PanelCalcSandbox() {
   const [wallRunLengthFt, setWallRunLengthFt] = useState(20);
   const [wallHeightFt, setWallHeightFt] = useState(standardPanelHeightIn.value / 12);
   const [panelType, setPanelType] = useState<PriceablePanelType>("standard");
-  const [interiorId, setInteriorId] = useState(interiorLayers[1]!.id); // Intello Plus
-  const [exteriorId, setExteriorId] = useState(exteriorLayers[1]!.id); // Mento
+  /* ⚠ These were `interiorLayers[1]!.id` and `exteriorLayers[1]!.id` with
+     comments asserting "Intello Plus" and "Mento" — positions in a filtered
+     catalog list, so inserting a layer into `wallAssemblyLayers` would have
+     silently changed what this page opens on while the comments went on
+     naming the old ones. The main editor's copy of this bug was fixed on
+     2026-11-01; this one survived until 2026-11-28. Named ids now, from the
+     catalog. (The interior default differs from the editor's on purpose:
+     this is a membrane sandbox, and Intello is the interesting layer here
+     because it is the only season-variable one.) */
+  const [interiorId, setInteriorId] = useState<string>("intello-plus");
+  const [exteriorId, setExteriorId] = useState<string>(defaultFinishLayerIds.wallExterior);
   const [season, setSeason] = useState<Season>("winter");
 
   const interior = interiorLayers.find((l) => l.id === interiorId)!;
@@ -92,6 +104,11 @@ export default function PanelCalcSandbox() {
     () => validateVaporOpenness(interior, exterior, season),
     [interior, exterior, season],
   );
+  /* A plain const — two comparisons and a string, already derived from a
+     memoized result. This page always has exactly one layer selected per
+     side (two dropdowns, not checkboxes), so there is no "no finishes"
+     case to pass through here. */
+  const vaporDisplay = vaporOpennessDisplay(vaporCheck);
 
   const reviewLog = useMemo(() => {
     const entries = toReviewLog([
@@ -281,20 +298,20 @@ export default function PanelCalcSandbox() {
               <tr>
                 <td>Assembly permeance ({season})</td>
                 <td>
-                  {permResult.computable
-                    ? `${permResult.permTotal!.toFixed(2)} perm`
-                    : "not computable — one or both finishes lack a numeric perm rating"}
+                  {assemblyPermDisplay(permResult)}
                 </td>
               </tr>
               <tr>
                 <td>Vapor-openness rule</td>
-                <td className={vaporCheck.passes === false ? styles.fail : undefined}>
-                  {vaporCheck.computable
-                    ? vaporCheck.passes
-                      ? "PASS — exterior is more vapor-open than interior"
-                      : "FAIL — exterior is not more vapor-open than interior"
-                    : "not computable — one or both finishes lack a numeric perm rating"}
-                </td>
+                {/* ⚠ This cell was a FOURTH hand-copied PASS/FAIL branch and
+                    it was WRONG — the `bothSidesOpen` outcome added on
+                    2026-11-26 reached the proposal, the Project Summary and
+                    the engineer's sheet, and missed this page, so picking
+                    clay inside and lime outside here printed a red FAIL for
+                    a wall that dries freely both ways. Reddening on
+                    `passes === false` was the same mistake. Both now come
+                    from `vaporOpennessDisplay`. */}
+                <td className={vaporDisplay.isFailure ? styles.fail : undefined}>{vaporDisplay.label}</td>
               </tr>
             </tbody>
           </table>
