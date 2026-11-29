@@ -1093,7 +1093,7 @@ const CATALOG_SUPERSESSIONS = [
       "row and the heel seat.",
   },
   {
-    label: "Lime plaster binder is Type S hydrated lime by default, switchable to NHL, as of 2026-11-29",
+    label: "Lime plaster binder is Type S WITH A POZZOLAN by default, switchable, as of 2026-11-29",
     status: "confirmed" as const,
     note:
       "The binder was Type S for the life of this app, became NHL 3.5/5 on 2026-11-26, and is Type S again two days " +
@@ -1117,10 +1117,38 @@ const CATALOG_SUPERSESSIONS = [
       "error. A price he has typed in himself is left alone and the page says so, since replacing a real supplier " +
       "quote with a placeholder would be the same mistake pointed the other way. His condition on the default is " +
       "already met and is not a thing to maintain: lateral capacity comes from bracing, screws and plywood. " +
-      "⚠ AND ONE THING STILL OPEN, though it is now one dropdown rather than a code change: the argument " +
-      "against Type S is weathering, not strength. It sets by carbonation alone, and practitioner sources are " +
-      "cautious about hydrated lime on exteriors in humid climates. Nobody has decided what that means for a " +
-      "wet-climate project.",
+      "⚠ AND THEN THE DURABILITY QUESTION LARGELY ANSWERED ITSELF, the same day. It had stood for three " +
+      "strides as the one argument against Type S — weathering, not strength, because neat hydrated lime sets " +
+      "by carbonation alone and practitioner sources are cautious about it on humid-climate exteriors. Tommy: " +
+      "\"I mix pozzalon into type S so I believe that it in a way is supposed to set hydraulically.\" He is " +
+      "right. ASTM C1707 specifies that blend as a Pozzolanic Hydraulic Lime — one or more pozzolans with C207 " +
+      "Type S, minimum 25% Type S by binder weight — and the pozzolanic reaction consumes calcium hydroxide in " +
+      "water without carbon dioxide. The cautions are about NEAT hydrated lime and do not land on this mix, so the " +
+      "default binder is the pozzolan blend. ⚠ TWO CONSEQUENCES, one of them the opposite of what shipped a day " +
+      "earlier. FIRST, the perm figures are a PROXY again: they were called direct measurements on 2026-11-28 " +
+      "because every source tested a non-hydraulic lime:sand mix, and a Chalmers study finds vapour permeability " +
+      "falls as hydraulic binder content rises, even in small amounts. Keeping the conservative 7.8 was right, and " +
+      "is now right for the correct reason. SECOND, the §104.4.6.2 forfeit is no longer asserted for BI's " +
+      "binder — it is reported as an OPEN READING for an engineer, since C1707 calls the blend a hydraulic " +
+      "lime. Nothing depends on the answer; each of the five other reasons is sufficient alone.",
+  },
+  {
+    label: "⚠ The pozzolan in Building Integrity's lime plaster is in no mix ratio, no materials list and no price",
+    status: "confirmed" as const,
+    note:
+      "Tommy, 2026-11-29: \"I mix pozzalon into type S so I believe that it in a way is supposed to set " +
+      "hydraulically. All the mixes are outlined in my lime blaster episode on YouTube.\" The binder decision " +
+      "that follows from it is recorded above and is live. THIS entry is the half that is NOT built: the Plaster " +
+      "Master mixes four components — sand, clay, lime and chopped straw — and pozzolan is not one of " +
+      "them. So a lime-plastered project is quoted, and its materials listed, without an ingredient that goes into " +
+      "every batch. ⚠ THIS IS THE SAME SHAPE AS THE 2026-11-26 LIME PRICE DEFECT, and it is logged rather than " +
+      "guessed at for the same reason: the fix is not a plausible number, it is the right one. TWO THINGS ARE " +
+      "NEEDED, and both are in his own E15 film rather than in writing: WHICH POZZOLAN (metakaolin, fly ash, brick " +
+      "dust and volcanic ash behave differently and differ in price by an order of magnitude) and HOW MUCH, per " +
+      "coat. ASTM C1707 bounds it from one side — at least 25% Type S by binder weight, so at most three parts " +
+      "pozzolan to one of lime — but that is a standard's limit, not his recipe. Until both are known the lime " +
+      "line is right and the batch is incomplete, which is why the lime bag price was NOT inflated to cover it: a " +
+      "wrong line item is harder to find than a missing one.",
   },
   {
     label: "Panel and sill minimum width is the PANEL DEPTH as of 2026-11-28, no longer 2ft",
@@ -1693,6 +1721,19 @@ export default function LayoutEditor() {
     setLimeBinder(next);
     if (!limePriceEditedByHand) setPlasterLimePricePerBag(limePricePerBagByBinder[next].value);
   };
+  /* What the chosen binder buys, one sentence each, for the row under the
+     dropdown. Plain consts rather than a hook: three string literals picked by
+     one piece of state, where memoising would cost more than it saves. */
+  const limeBinderShortNote =
+    limeBinder === "type-s-with-pozzolan"
+      ? "Building Integrity's own mix, and the default. The pozzolan makes the set hydraulic in fact — ASTM C1707 specifies that blend as a pozzolanic hydraulic lime — so it answers the weathering worry about neat hydrated lime without paying for NHL. ⚠ The pozzolan itself is not yet in the mix ratios or the price below."
+      : limeBinder === "type-s-hydrated"
+        ? "Type S on its own, no pozzolan. Sets by carbonation only. ⚠ This is NOT what Building Integrity mixes — pick it only to price or specify a plain hydrated-lime render."
+        : "A quarried hydraulic lime rather than a blended one. Roughly five times the price of Type S per bag, and most of that premium is US import and distribution rather than the material. It buys little over the pozzolan blend above, which is already hydraulic.";
+  const limePriceCaption =
+    limeBinder === "natural-hydraulic"
+      ? "US-retail NHL 3.5, per 50lb-equivalent bag"
+      : "Type S mason's hydrated lime, 50lb bag";
   const [plasterStrawPricePerCuFt, setPlasterStrawPricePerCuFt] = useState(plasterPriceDefaults.strawPricePerCuFt.value);
   const [steelMeshPricePerSqFt, setSteelMeshPricePerSqFt] = useState(steelMeshPriceDefaults.pricePerSqFt.value);
   const [plasterLaborRatePerHour, setPlasterLaborRatePerHour] = useState(plasterPriceDefaults.laborRatePerHour.value);
@@ -20593,8 +20634,20 @@ export default function LayoutEditor() {
                               {" "}
                               <strong>
                                 And that row is not claimable at all with this binder: it needs
-                                hydraulic or natural hydraulic lime (&sect;104.4.6.2) and Building
-                                Integrity&apos;s is Type S hydrated.
+                                hydraulic or natural hydraulic lime (&sect;104.4.6.2) and this
+                                project&apos;s is neat Type S hydrated. (Building Integrity&apos;s
+                                own mix adds a pozzolan, which is a different answer again.)
+                              </strong>
+                            </>
+                          ) : plasterShearComparison.binderGateUnresolved ? (
+                            <>
+                              {" "}
+                              <strong>
+                                This binder is Type S with a pozzolan, which ASTM C1707 specifies
+                                as a pozzolanic hydraulic lime &mdash; so whether
+                                &sect;104.4.6.2 is satisfied is an open reading, and the row is
+                                neither claimed nor forfeited on that ground. It is still not a
+                                number to design to, for every reason below.
                               </strong>
                             </>
                           ) : plasterShearBinder === "lime" ? (
@@ -21416,15 +21469,14 @@ export default function LayoutEditor() {
                           onChange={(e) => handleLimeBinderChange(e.target.value as LimePlasterBinder)}
                           style={{ fontSize: 13 }}
                         >
-                          <option value="type-s-hydrated">Type S hydrated (default)</option>
+                          <option value="type-s-with-pozzolan">Type S + pozzolan (default — BI&apos;s mix)</option>
+                          <option value="type-s-hydrated">Type S hydrated, neat</option>
                           <option value="natural-hydraulic">NHL — natural hydraulic lime</option>
                         </select>
                         <span className={styles.note}>
                           {" "}
                           —{" "}
-                          {limeBinder === "type-s-hydrated"
-                            ? "Tommy's own long-standing spec, and what his own how-to film shows. Roughly a fifth the price of NHL per bag."
-                            : "Sets hydraulically as well as by carbonation, which is the argument for it on a wet-climate exterior. It is not a code requirement here — §104.4.6.2 wants a hydraulic binder only where lime plaster is the STRUCTURAL skin of a strawbale wall, which this app never claims."}{" "}
+                          {limeBinderShortNote}{" "}
                           Moves the Lime price below
                           {limePriceEditedByHand ? " (except that you have typed your own figure in, so it is left alone)" : ""} and the
                           engineer-only plaster shear comparison on the Assembly Performance note.
@@ -21450,9 +21502,7 @@ export default function LayoutEditor() {
                         <span className={styles.note}>
                           {" "}
                           —{" "}
-                          {limeBinder === "type-s-hydrated"
-                            ? "Type S mason's hydrated lime, 50lb bag"
-                            : "US-retail NHL 3.5, per 50lb-equivalent bag"}
+                          {limePriceCaption}
                           {limePriceEditedByHand
                             ? ", your own figure — the binder toggle no longer moves it"
                             : ` (the default for this binder, $${limePricePerBagByBinder[limeBinder].value})`}
@@ -21610,9 +21660,11 @@ export default function LayoutEditor() {
               "Labor hours: each rough opening gets a 15 sqft \"edge\" (trim/cutting-in) allowance carved out of the total area, billed at 0.04 hr/sqft (2x the 0.02 hr/sqft open \"field\" rate) — straight from the spreadsheet's own \"Time\" table, collapsed from a per-room breakdown into one whole-project estimate.",
               "The source spreadsheet has no pricing at all (materials/quantities only) — every $ default here (sand, clay, lime, straw, labor rate) is this app's own researched industry-typical placeholder, not a Building-Integrity-confirmed figure. All editable.",
               "Sand priced by the cu yd, clay/lime by the 50lb bag, chopped straw by the cu ft directly (the spreadsheet never gives chopped straw its own bag/bale purchase unit).",
-              limeBinder === "type-s-hydrated"
-                ? "The lime is Type S hydrated lime — Western Lime's Miracle Lime or equivalent, ASTM C206 / C207 Type S — and the $/bag above is priced for it. That is Tommy's own long-standing spec, restored 2026-11-28 after two days on NHL: NHL is only required where lime plaster is the STRUCTURAL skin of a strawbale wall (IRC Appendix S §104.4.6.2), which is a claim this app never makes, and it costs 2-6x as much per pound of binder in the US. ⚠ The open question is durability rather than strength — Type S sets by carbonation alone and wants long moist curing, and practitioner sources are cautious about hydrated lime on exteriors in humid climates — which is what the \"Which lime\" toggle above is for: switch this project to NHL and the price, the mix notes and the engineer-only shear comparison all follow. See limePlasterBinder in the catalog for the sources."
-                : "The lime on THIS project is NHL — natural hydraulic lime, NHL 3.5 — switched off the Type S default with the \"Which lime\" toggle above, and the $/bag has followed it. ⚠ That price is a researched US-retail placeholder, not a quote anybody has given Building Integrity, and most of the US premium over Type S is import and distribution rather than the material (Saint-Astier NHL 3.5 is about £16/25kg in the UK) — so ring a supplier before quoting an NHL job off it. What the switch buys is WEATHERING, not strength: NHL sets hydraulically as well as by carbonation, where Type S carbonates alone and wants long moist curing. It buys nothing in code — §104.4.6.2 requires a hydraulic binder only where lime plaster is the structural skin of a strawbale wall, a claim this app never makes — and it costs roughly 5x on the lime line. The sand:lime ratios are unchanged either way. See limePlasterBinder in the catalog.",
+              limeBinder === "type-s-with-pozzolan"
+                ? "The lime is Type S hydrated lime — Western Lime's Miracle Lime or equivalent, ASTM C206 / C207 Type S — WITH A POZZOLAN MIXED IN, which is what Building Integrity actually does and the default here. Tommy, 2026-11-29: \"I mix pozzalon into type S so I believe that it in a way is supposed to set hydraulically. All the mixes are outlined in my lime blaster episode on YouTube.\" He is right: ASTM C1707 specifies exactly that blend as a Pozzolanic Hydraulic Lime (one or more pozzolans with C207 Type S, minimum 25% Type S by binder weight), and the pozzolanic reaction consumes calcium hydroxide in water WITHOUT carbon dioxide — a real hydraulic set, not a slow carbonation. That is what answers the weathering worry about neat hydrated lime, and it costs a fraction of NHL. ⚠ TWO THINGS THIS APP DOES NOT YET KNOW: which pozzolan, and how much. The mix ratios below price sand, clay, lime and chopped straw only, so the pozzolan reaches no quote and no materials list — the same shape of gap as the lime price in November. The ratios are in his own E15 film and have not been written down. See limePlasterBinder in the catalog."
+                : limeBinder === "type-s-hydrated"
+                ? "The lime is Type S hydrated lime, NEAT — Western Lime's Miracle Lime or equivalent, ASTM C206 / C207 Type S — and the $/bag above is priced for it. That is Tommy's own long-standing spec, restored 2026-11-28 after two days on NHL: NHL is only required where lime plaster is the STRUCTURAL skin of a strawbale wall (IRC Appendix S §104.4.6.2), which is a claim this app never makes, and it costs 2-6x as much per pound of binder in the US. ⚠ The open question is durability rather than strength — Type S sets by carbonation alone and wants long moist curing, and practitioner sources are cautious about hydrated lime on exteriors in humid climates — which is what the \"Which lime\" toggle above is for. ⚠ NOTE THAT THIS IS NOT BI'S OWN MIX: Building Integrity adds a pozzolan to the Type S, which makes the set hydraulic and largely answers that worry — pick the default option above for that. See limePlasterBinder in the catalog for the sources."
+                : "The lime on THIS project is NHL — natural hydraulic lime, NHL 3.5 — switched off the Type S default with the \"Which lime\" toggle above, and the $/bag has followed it. ⚠ That price is a researched US-retail placeholder, not a quote anybody has given Building Integrity, and most of the US premium over Type S is import and distribution rather than the material (Saint-Astier NHL 3.5 is about £16/25kg in the UK) — so ring a supplier before quoting an NHL job off it. What the switch buys is WEATHERING, not strength — and less of it than it looks, because BI's own default is already a hydraulic binder: a pozzolan-amended Type S, which ASTM C1707 specifies as a pozzolanic hydraulic lime. NHL is a quarried hydraulic lime rather than a blended one. It buys nothing in code — §104.4.6.2 requires a hydraulic binder only where lime plaster is the structural skin of a strawbale wall, a claim this app never makes — and it costs roughly 5x on the lime line. The sand:lime ratios are unchanged either way. See limePlasterBinder in the catalog.",
               ...(hasSteelClaySkin
                 ? [
                     "Floor Bottom uses the footprint's own plan-view area (the floor's underside), not a wall-perimeter area — same base/finish coat math, just a different area source. The steel mesh backing it (real 3D member, rodent/pest barrier, 10mm max opening) is priced separately by the sqft; the clay coat over it isn't modeled as a 3D member, same as every other plaster coating in this app.",

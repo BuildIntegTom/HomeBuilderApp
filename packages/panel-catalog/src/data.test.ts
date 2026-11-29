@@ -369,35 +369,56 @@ describe("safetyGapNarrowMaxRunLengthIn — the number he DID NOT state", () => 
  * here is the guard: the two must agree or the suite fails.
  */
 describe("limePlasterBinder", () => {
-  it("is Type S hydrated lime, Tommy's own 2026-11-28 decision", () => {
-    expect(limePlasterBinder.value).toBe("type-s-hydrated");
+  it("is Type S WITH A POZZOLAN, which is what Tommy actually mixes", () => {
+    // 2026-11-29: *"I mix pozzalon into type S so I believe that it in a way
+    // is supposed to set hydraulically."* Not a fourth change of mind — the
+    // binder was always this, and the catalog had only ever recorded half of
+    // it. ASTM C1707 specifies the blend as a pozzolanic hydraulic lime.
+    expect(limePlasterBinder.value).toBe("type-s-with-pozzolan");
     expect(limePlasterBinder.status).toBe("confirmed");
-    // His reason, which is what makes the forfeited shear rows irrelevant.
+    expect(limePlasterBinder.note).toContain("C1707");
+    // His 2026-11-28 reason, which is what makes the shear rows irrelevant.
     expect(limePlasterBinder.note).toContain("just a finish coat");
-    // And the superseded decision is kept rather than deleted.
+    // And the superseded NHL decision is kept rather than deleted.
     expect(limePlasterBinder.note).toContain("we have to go with NHL");
+  });
+
+  it("⚠ keeps saying the pozzolan reaches no price, because it does not", () => {
+    // The honest half of 2026-11-29. The mix ratios have four components and
+    // pozzolan is not one of them, so a lime-plastered project is quoted
+    // without an ingredient that goes into every batch. Delete this
+    // expectation only when the Plaster Master actually prices it.
+    expect(limePlasterBinder.note).toContain("NOT IN THE MIX MODEL AND NOT IN THE PRICE");
   });
 
   it("⚠ agrees with limePricePerBag, which is the defect that shipped last time", () => {
     const priceNote = plasterPriceDefaults.limePricePerBag.note;
-    if (limePlasterBinder.value === "type-s-hydrated") {
-      // ~$8-20 for a 50lb bag of Type S mason's lime.
-      expect(priceNote).toContain("mason's hydrated lime");
-      expect(plasterPriceDefaults.limePricePerBag.value).toBeGreaterThanOrEqual(8);
-      expect(plasterPriceDefaults.limePricePerBag.value).toBeLessThanOrEqual(20);
-    } else {
-      // US retail NHL 3.5 is ~$42-65 per 50lb-equivalent bag. If the binder
-      // ever moves back, this fails until the price moves with it — on
+    const price = plasterPriceDefaults.limePricePerBag.value;
+    if (limePlasterBinder.value === "natural-hydraulic") {
+      // US retail NHL 3.5 is ~$42-65 per 50lb-equivalent bag. If the default
+      // ever moves to NHL, this fails until the price moves with it — on
       // purpose. Do not relax it; change the price.
       expect(priceNote.toUpperCase()).toContain("NHL");
-      expect(plasterPriceDefaults.limePricePerBag.value).toBeGreaterThanOrEqual(35);
+      expect(price).toBeGreaterThanOrEqual(35);
+    } else {
+      // Both Type S binders buy the SAME 50lb bag of Type S mason's lime at
+      // ~$8-20. ⚠ The pozzolan blend also buys a pozzolan, which this
+      // number does not cover and must not pretend to — see the test below.
+      expect(priceNote).toContain("mason's hydrated lime");
+      expect(price).toBeGreaterThanOrEqual(8);
+      expect(price).toBeLessThanOrEqual(20);
     }
   });
 
-  it("does not pretend the durability question is settled", () => {
-    // The argument against Type S is weathering, not strength, and nobody has
-    // answered it for a wet climate. The note must keep saying so.
+  it("records what the pozzolan did to the durability argument", () => {
+    // It stood for three strides as the one argument against Type S, and it
+    // was always about NEAT hydrated lime. The note must keep both halves:
+    // that the question was about weathering rather than strength, and that
+    // BI's actual mix largely answers it.
     expect(limePlasterBinder.note).toContain("DURABILITY, NOT STRENGTH");
+    expect(limePlasterBinder.note).toContain("LARGELY ANSWERED");
+    // What is left of it is proportion, not chemistry.
+    expect(limePlasterBinder.note).toContain("proportion, not chemistry");
   });
 
   it("is a DEFAULT and says so, because 2026-11-29 made it switchable", () => {
@@ -418,12 +439,25 @@ describe("limePlasterBinder", () => {
  * binder and the price to stop agreeing.
  */
 describe("limePricePerBagByBinder", () => {
-  it("prices both binders, and the default binder is one of them", () => {
+  it("prices every binder, and the default binder is one of them", () => {
+    // ⚠ This list grew on 2026-11-29 because the Record forced it to: the
+    // binder union gained a member and nothing compiled until it was priced.
+    // That is the whole point of keying the price by the binder.
     expect(Object.keys(limePricePerBagByBinder).sort()).toEqual([
       "natural-hydraulic",
       "type-s-hydrated",
+      "type-s-with-pozzolan",
     ]);
     expect(limePricePerBagByBinder[limePlasterBinder.value]).toBeDefined();
+  });
+
+  it("⚠ prices the pozzolan blend as the SAME Type S bag, and says why", () => {
+    // He still buys Type S by the 50lb bag; the pozzolan is a separate
+    // material, not a dearer lime. Inflating this number to cover it would
+    // bury a missing line item inside a wrong one.
+    expect(limePricePerBagByBinder["type-s-with-pozzolan"]).toBe(
+      limePricePerBagByBinder["type-s-hydrated"],
+    );
   });
 
   it("⚠ reuses plasterPriceDefaults.limePricePerBag rather than copying it", () => {

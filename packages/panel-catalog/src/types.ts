@@ -17,7 +17,25 @@ export type ConstructionMethod = "square-bale-reference" | "loose-dense-pack";
  *  on a "hydraulic or natural hydraulic" binder, so the choice decides
  *  whether Table 106.16's C1/C2 rows can be cited at all. See
  *  limePlasterBinder in data.ts for the decision and its history. */
-export type LimePlasterBinder = "type-s-hydrated" | "natural-hydraulic";
+export type LimePlasterBinder =
+  /** Type S hydrated lime, neat. Sets by carbonation only. ⚠ This is NOT
+   *  what Building Integrity mixes — see the member below — and it is
+   *  kept as the strict default of `plasterShearIndicator` so a caller that
+   *  forgets to say gets the least flattering answer. */
+  | "type-s-hydrated"
+  /** ⭐ **What Building Integrity actually mixes**, Tommy 2026-11-29:
+   *  *"I mix pozzalon into type S so I believe that it in a way is supposed to
+   *  set hydraulically."* He is right, and it has a standard of its own:
+   *  **ASTM C1707, Pozzolanic Hydraulic Lime for Structural Purposes**, which
+   *  specifies exactly this blend — one or more pozzolans with ASTM C207
+   *  Type S hydrated lime, minimum 25% Type S by binder weight. The pozzolanic
+   *  reaction consumes Ca(OH)₂ in the presence of water and without CO₂,
+   *  so the set is hydraulic in fact and not only in marketing. */
+  | "type-s-with-pozzolan"
+  /** Natural hydraulic lime, NHL 3.5 — a quarried hydraulic lime rather
+   *  than a blended one. The default for two days in November 2026; now one
+   *  choice of three on the Plaster Master toggle. */
+  | "natural-hydraulic";
 
 /** A min/max bound in inches — same traceability shape as `CatalogValue`,
  * just for a range instead of a single number (e.g. a manufacturer's

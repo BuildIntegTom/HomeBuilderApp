@@ -190,9 +190,80 @@ describe("plasterShearIndicator — the §104.4.6.2 binder gate", () => {
     expect(r.inapplicabilityReasons.join(" ")).not.toContain("§104.4.6.2");
   });
 
-  it("is still never applicable, for either lime", () => {
-    for (const limeBinder of ["type-s-hydrated", "natural-hydraulic"] as const) {
+  it("is still never applicable, for any of the three limes", () => {
+    for (const limeBinder of ["type-s-hydrated", "type-s-with-pozzolan", "natural-hydraulic"] as const) {
       expect(plasterShearIndicator({ ...wall, binder: "lime", limeBinder }).applicable).toBe(false);
     }
+  });
+});
+
+/**
+ * **Building Integrity's own binder**, added 2026-11-29 when Tommy said what
+ * he actually mixes: *"I mix pozzalon into type S so I believe that it in a
+ * way is supposed to set hydraulically."*
+ *
+ * ⚠ The point of these tests is that a pozzolan-amended Type S is neither
+ * of the two answers that already existed. ASTM C1707 specifies the blend as
+ * a *pozzolanic hydraulic lime*, so §104.4.6.2 may well be satisfied —
+ * and this module is not the place that decides. It must not forfeit the row
+ * (that would assert a fact nobody has established) and it must not claim it
+ * either, so the uncertainty travels in its own field and its own sentence
+ * rather than as a sixth REASON. An uncertain item listed beside five certain
+ * ones reads as softening all six.
+ */
+describe("plasterShearIndicator — Type S with a pozzolan", () => {
+  const wall = { wallLengthFt: 24, wallHeightFt: 8 } as const;
+  const poz = { ...wall, binder: "lime", limeBinder: "type-s-with-pozzolan" } as const;
+
+  it("does NOT forfeit the row, and does not claim it either", () => {
+    const r = plasterShearIndicator(poz);
+    expect(r.rowForfeitedByBinder).toBe(false);
+    expect(r.binderGateUnresolved).toBe(true);
+    expect(r.applicable).toBe(false);
+  });
+
+  it("states the open reading in its own words, not as a forfeit", () => {
+    const r = plasterShearIndicator(poz);
+    const text = r.inapplicabilityReasons.join(" ");
+    expect(text).toContain("C1707");
+    expect(text).toContain("may well be satisfied");
+    // ⚠ It must not say the requirement is unmet — that is the sentence
+    // this binder made wrong.
+    expect(text).not.toContain("could not be claimed");
+  });
+
+  it("⚠ keeps the five structural reasons untouched", () => {
+    // The whole argument for leaving the figure engineer-only rests on the
+    // five reasons about how a BI panel is BUILT. A material fact about the
+    // binder must not subtract from them.
+    const neat = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "type-s-hydrated" });
+    const r = plasterShearIndicator(poz);
+    expect(r.inapplicabilityReasons).toHaveLength(6);
+    expect(r.inapplicabilityReasons.slice(0, 5)).toEqual(neat.inapplicabilityReasons.slice(0, 5));
+  });
+
+  it("changes the reasons and not the number, same as the other two", () => {
+    const r = plasterShearIndicator(poz);
+    const nhl = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "natural-hydraulic" });
+    expect(r.row?.designation).toBe("C2");
+    expect(r.indicativePlf).toBeCloseTo(450, 6);
+    expect(r.indicativePlf).toBeCloseTo(nhl.indicativePlf!, 6);
+  });
+
+  it("is a lime-only gate: no unresolved flag on clay or cement", () => {
+    for (const binder of ["clay", "cement", "cement-lime", "soil-cement"] as const) {
+      const r = plasterShearIndicator({ ...wall, binder, limeBinder: "type-s-with-pozzolan" });
+      expect(r.binderGateUnresolved, binder).toBe(false);
+      expect(r.inapplicabilityReasons, binder).toHaveLength(5);
+    }
+  });
+
+  it("⚠ is NOT the default of this module, on purpose", () => {
+    // It IS the catalog default, because it is what BI mixes. It is not the
+    // default HERE, because a caller that forgets to say should get the
+    // strictest answer rather than the one with a caveat softened.
+    const defaulted = plasterShearIndicator({ ...wall, binder: "lime" });
+    expect(defaulted.rowForfeitedByBinder).toBe(true);
+    expect(defaulted.binderGateUnresolved).toBe(false);
   });
 });

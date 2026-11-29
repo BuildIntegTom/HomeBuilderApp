@@ -709,9 +709,68 @@ vapour-openness check should not get looser because a binder changed.
 
 ### Still open, and now cheaper to answer
 
-- [ ] **Which climates should pick which.** The durability question from
-      Addendum 8 is unchanged on the facts — Type S carbonates only, NHL also
-      sets hydraulically, practitioner sources are cautious about hydrated lime
-      on humid-climate exteriors — but it is no longer a decision anything
-      is blocked on. A wet-climate project needs one dropdown, not a code
-      change. What nobody has written down is the rule for when to reach for it.
+- [x] ~~**Which climates should pick which.**~~ → largely dissolved by
+      Addendum 10 below: BI's binder already sets hydraulically.
+
+---
+
+## Addendum 10 — the pozzolan, which was always there (2026-11-29)
+
+> *"I mix pozzalon into type S so I believe that it in a way is supposed to set
+> hydraulically. All the mixes are outlined in my lime blaster episode on
+> YouTube."* — Tommy, 2026-11-29
+
+Not a fourth change of mind. **A fact about the binder that the app had never
+recorded**, and three strides of notes had been reasoning from its absence.
+
+He is right, and it has a standard: **ASTM C1707, Pozzolanic Hydraulic Lime for
+Structural Purposes** — one or more pozzolans blended with ASTM C207 Type S
+hydrated lime, minimum 25% Type S by binder weight, set limits 24 and 48 hours.
+The pozzolanic reaction consumes calcium hydroxide in water and without CO₂,
+so the set is hydraulic in fact.
+
+### Built
+
+- `LimePlasterBinder` gains **`"type-s-with-pozzolan"`**, and it is the
+  **default** — it is what BI mixes. Three options on the Plaster Master
+  dropdown now: the blend, neat Type S, NHL.
+- **`limePricePerBagByBinder` forced the price question on its first day.**
+  The union gained a member and nothing compiled until the member was priced.
+  The answer is the *same* Type S bag — he still buys Type S by the 50lb
+  bag and the pozzolan is a separate material — and that is asserted by a
+  test rather than left to a comment.
+- **The shear indicator no longer asserts the §104.4.6.2 forfeit for BI's
+  binder.** It reports `binderGateUnresolved` and says, in its own sentence,
+  that C1707 calls the blend a hydraulic lime so the gate may well be met and
+  an engineer should read it. ⚠ It is deliberately NOT a sixth *reason*:
+  an uncertain item listed beside five certain ones reads as softening all six.
+  The module's own default stays neat Type S, the strictest answer.
+- Every place that said *"Type S sets by carbonation alone"* corrected, in the
+  catalog, the Plaster Master, the Review Log, the research doc and here.
+
+### ⚠ The perm figures went back to being a proxy
+
+Addendum 8 recorded them as direct measurements, because every source tested a
+non-hydraulic lime:sand mix and that is exactly what neat Type S is. **That is
+void.** A Chalmers study finds vapour permeability falls as hydraulic binder
+content rises in lime plasters, even in small amounts, so the sources stand in
+again and probably optimistically. **7.8 was kept on principle both times, and
+the principle is what saved it** — a vapour-openness check should not get
+looser because a binder changed.
+
+### ⚠ Still open, and now the only real one
+
+- [ ] **WHICH POZZOLAN, AND HOW MUCH PER COAT.** The mix model has four
+      components — sand, clay, lime, chopped straw — and pozzolan is not
+      one of them, so it is in no quote, no materials list and no cut list.
+      Same shape as the 2026-11-26 lime-price defect: a material he really uses
+      that the price never sees. Metakaolin, fly ash, brick dust and volcanic
+      ash differ in price by an order of magnitude, so a placeholder would be
+      worse than the gap. C1707 bounds it from one side (≥25% Type S by
+      binder weight) but that is the standard's limit, not his recipe. **The
+      ratios are in his own E15 film and are not written down.** Logged as a
+      Review Log entry, not guessed at.
+- [ ] **Confirm the current Western Lime spec** (carried from Addendum 8 —
+      the Miracle Lime sheet found is dated May 2003).
+- [ ] **The three-coat schedule is still not built.** It and the pozzolan
+      ratios come from the same source and should be one stride.

@@ -185,7 +185,62 @@ would need **NHL** (NHL 3.5 or 5), not Type S hydrated.
 > > and it is unforgiving about being retempered. That belongs in the how-to
 > > section, not just the spec line.
 
+### §2.2b — ⭐ THE BINDER IS TYPE S **WITH A POZZOLAN** (2026-11-29)
+
+> **Tommy:** *"I mix pozzalon into type S so I believe that it in a way is
+> supposed to set hydraulically. All the mixes are outlined in my lime blaster
+> episode on YouTube."*
+
+**He is right, and it has a standard.** [ASTM C1707](https://newsroom.astm.org/node/2025/printable/print)
+specifies *Pozzolanic Hydraulic Lime for Structural Purposes*: a blend of one
+or more pozzolans with ASTM C207 Type S hydrated lime, **minimum 25% Type S by
+binder weight**, initial and final set limits of 24 and 48 hours. The
+pozzolanic reaction consumes Ca(OH)₂ in the presence of water and **without
+CO₂**, which is why the blend sets hydraulically where neat hydrated lime
+only carbonates. Historically this is *artificial* hydraulic lime — the
+Roman route, with volcanic ash.
+
+**This was not a change of mind; it was a fact the app had never recorded.**
+Three strides of notes described BI's binder as neat Type S, which was half
+the truth, and built a standing durability caution on the missing half.
+
+**What it settles.** The durability argument of §2.2a below — the one
+open item — was *"Type S sets by carbonation alone, and practitioner
+sources are cautious about hydrated lime on humid-climate exteriors."* Those
+sources are about **neat** hydrated lime. They do not land on this mix.
+
+**What it reopens, in the conservative direction.** §2.2a records that the
+§1 perm figures stopped being a proxy, because every source tested a
+non-hydraulic lime:sand mix and that is what Type S is. **That is void again.**
+A [Chalmers study](https://research.chalmers.se/publication/?id=9666) finds
+vapour permeability and gas permeability *decrease* as hydraulic binder content
+rises in lime plasters, with even small amounts having a significant effect, so
+the sources are standing in once more and probably on the optimistic side.
+Keeping **7.8** was right and is now right for the correct reason.
+
+**What it leaves open, and it is a real gap.** *Which* pozzolan and *how much*.
+Metakaolin, fly ash, brick dust and volcanic ash differ in behaviour and in
+price by an order of magnitude. C1707 bounds it from one side (≥25% Type S
+by binder weight, so at most three parts pozzolan to one of lime) but that is a
+standard's limit, not his recipe. **The app's mix model has four components —
+sand, clay, lime, chopped straw — and pozzolan is not one of them, so it
+reaches no quote and no materials list.** The ratios are in his own E15 film
+and are not written down anywhere.
+
+**On §104.4.6.2.** A C1707 blend is called a hydraulic lime by its own
+standard, so whether the code's *"binder comprised of hydraulic or natural
+hydraulic lime"* accepts it is a genuine reading for an engineer, not a
+settled no. The app now reports it that way instead of asserting the forfeit.
+Nothing depends on the answer: the five reasons in §4 each stand alone.
+
+---
+
 ### §2.2a — ✅ BINDER IS TYPE S HYDRATED LIME (DECIDED 2026-11-28)
+
+> ⚠ **Superseded in one respect by §2.2b above:** the binder is Type S
+> *with a pozzolan*. Everything below about §104.4.6.2's narrowness, the
+> cost comparison and the forfeited rows still holds; the durability paragraph
+> and the perm consequence do not.
 
 > **And switchable as of 2026-11-29, which is the part that matters for the
 > open question at the end of this section.** Tommy: *"It should be easy to

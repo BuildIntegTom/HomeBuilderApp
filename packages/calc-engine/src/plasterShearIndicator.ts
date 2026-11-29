@@ -31,13 +31,21 @@ export interface PlasterShearIndicatorInput {
   /** Wall height, feet — drives the aspect-ratio knockdown of footnote (f). */
   wallHeightFt: number;
   binder: PlasterBinder;
-  /** Which lime, when `binder` is `"lime"`. §104.4.6.2 gates rows C1/C2 on a
-   *  hydraulic or natural hydraulic binder, so a Type S render forfeits them
-   *  outright — a SIXTH independent reason this figure is not designable,
-   *  on top of the five that hold whatever the binder is. Ignored for any
-   *  other binder. Defaults to Type S, which is Building Integrity's own
-   *  (`limePlasterBinder`), so a caller that forgets it gets the stricter
-   *  answer rather than the flattering one. */
+  /** Which lime, when `binder` is `"lime"`. §104.4.6.2 gates rows C1/C2 on
+   *  a hydraulic or natural hydraulic binder, so NEAT Type S forfeits them
+   *  outright — a sixth independent reason this figure is not designable,
+   *  on top of the five that hold whatever the binder is.
+   *
+   *  ⚠ Building Integrity's own binder is `"type-s-with-pozzolan"`, which
+   *  does NOT forfeit the row and does not clearly claim it either: ASTM C1707
+   *  calls that blend a *pozzolanic hydraulic lime*, so whether §104.4.6.2
+   *  accepts it is a reading for an engineer and not for this module. It says
+   *  so, in those words, instead of picking an answer. Nothing depends on the
+   *  outcome, because the five reasons above are each sufficient alone.
+   *
+   *  Ignored for any other binder. ⚠ Defaults to NEAT Type S rather than to
+   *  BI's actual binder, on purpose: a caller that forgets to say gets the
+   *  strictest answer rather than the flattering one. */
   limeBinder?: LimePlasterBinder;
   /** True for wind, which footnote (h) permits a 40% increase for. Seismic
    *  takes the tabulated value with no increase. */
@@ -57,12 +65,20 @@ export interface PlasterShearIndicatorResult {
   /** The aspect-ratio factor applied: 1 at 1:1 or better, 0.5 at 2:1,
    *  linearly interpolated between, and null above 2:1 where the table stops. */
   aspectRatioFactor: number | null;
-  /** True when `row` is a lime row the binder is not allowed to claim
-   *  (§104.4.6.2). `indicativePlf` is still the row's own figure — this
-   *  module reports what the table says and why it is not yours, and
-   *  blanking the number would hide the comparison Tommy asked for rather
-   *  than qualify it. Read it with `inapplicabilityReasons`. */
+  /** True when `row` is a lime row the binder is **definitely** not allowed
+   *  to claim (§104.4.6.2) — i.e. neat Type S. ⚠ False does NOT mean
+   *  claimable: for BI's pozzolan-amended Type S it means *unresolved*, and
+   *  `binderGateUnresolved` says which of the two a false is. `indicativePlf`
+   *  is the row's own figure either way — this module reports what the
+   *  table says and why it is not yours, and blanking the number would hide
+   *  the comparison Tommy asked for rather than qualify it. */
   rowForfeitedByBinder: boolean;
+  /** True when the binder is a pozzolan-amended Type S on a lime row: ASTM
+   *  C1707 calls that a pozzolanic hydraulic lime, so §104.4.6.2 may well be
+   *  satisfied, and nobody here is qualified to say it is. Reported as an
+   *  open reading rather than as a reason, because an uncertain item listed
+   *  among five certain ones weakens all six. */
+  binderGateUnresolved: boolean;
   /** Every reason this number must not be designed to. Never empty. */
   inapplicabilityReasons: string[];
 }
@@ -124,16 +140,33 @@ export function plasterShearIndicator(
   }
   /* The SIXTH reason, and the only one that depends on a material choice
      rather than on how a BI panel is built. It is stated on top of the five
-     above, never instead of them: if the binder were NHL tomorrow the other
-     five would still each be sufficient on their own. */
-  const rowForfeitedByBinder = row !== null && binder === "lime" && limeBinder === "type-s-hydrated";
+     above, never instead of them: whatever the binder, the other five would
+     still each be sufficient on their own.
+
+     ⚠ It fires for NEAT Type S only. Building Integrity's own binder is
+     Type S WITH A POZZOLAN, which ASTM C1707 specifies as a pozzolanic
+     hydraulic lime — so the gate may well be met, and this module reports
+     that as unresolved rather than claiming either way. An uncertain reason
+     listed beside five certain ones makes the whole list read as softer than
+     it is, so the uncertainty travels in its own field and its own sentence. */
+  const isLimeRow = row !== null && binder === "lime";
+  const rowForfeitedByBinder = isLimeRow && limeBinder === "type-s-hydrated";
+  const binderGateUnresolved = isLimeRow && limeBinder === "type-s-with-pozzolan";
   if (rowForfeitedByBinder) {
     inapplicabilityReasons.push(
       "IRC Appendix S §104.4.6.2 requires \"a binder comprised of hydraulic or natural hydraulic lime\" for lime " +
-        "plaster on a structural strawbale wall. Building Integrity's binder is Type S hydrated lime, which " +
+        "plaster on a structural strawbale wall. This project's binder is neat Type S hydrated lime, which " +
         "§104.4.6.1 permits as lime plaster but not as a structural one — so this row could not be claimed " +
-        "even if every other condition above were met. Tommy's decision of 2026-11-28, on the grounds that the app " +
-        "carries lateral load on bracing, screws and plywood and never reads this figure.",
+        "even if every other condition above were met.",
+    );
+  }
+  if (binderGateUnresolved) {
+    inapplicabilityReasons.push(
+      "One thing this list does NOT claim: that §104.4.6.2's requirement of \"a binder comprised of hydraulic or " +
+        "natural hydraulic lime\" is unmet. Building Integrity mixes a pozzolan into Type S, and ASTM C1707 " +
+        "specifies that blend as a pozzolanic hydraulic lime, so the gate may well be satisfied. It is an open " +
+        "reading for an engineer. Nothing above depends on the answer — each of the five reasons is sufficient " +
+        "on its own — and the proportion BI actually uses is not recorded anywhere in this app.",
     );
   }
 
@@ -149,6 +182,7 @@ export function plasterShearIndicator(
     indicativeTotalLb: indicativePlf === null ? null : indicativePlf * wallLengthFt,
     aspectRatioFactor,
     rowForfeitedByBinder,
+    binderGateUnresolved,
     inapplicabilityReasons,
   };
 }

@@ -18,12 +18,17 @@ import type { CatalogStatus } from "./types";
  * ⚠ **AND THE TWO LIME ROWS CARRY A BINDER GATE ON TOP OF ALL THAT.**
  * §104.4.6.2 requires *"a binder comprised of hydraulic or natural
  * hydraulic lime"* for lime plaster on a STRUCTURAL strawbale wall, so rows
- * C1 and C2 below are citable only with an NHL or hydraulic binder. Building
- * Integrity's binder is Type S hydrated lime (`limePlasterBinder`), which
- * §104.4.6.1 permits as lime plaster generally but not as a structural
- * one — Tommy's own call, on the grounds that nothing here claims those
- * rows anyway. `plasterShearIndicator` states that as a reason rather than
- * quietly withholding the number.
+ * C1 and C2 below are citable only with a hydraulic binder. §104.4.6.1
+ * permits Type N/S hydrated lime as lime plaster generally, but not as a
+ * structural one, so a NEAT Type S render forfeits both rows outright.
+ *
+ * ⚠ Building Integrity's own binder is Type S **with a pozzolan**
+ * (`limePlasterBinder`), and that is a third answer rather than one of those
+ * two: ASTM C1707 specifies the blend as a *pozzolanic hydraulic lime*, so
+ * the gate may well be met. Nobody here is qualified to say it is, so
+ * `plasterShearIndicator` reports it as an open reading rather than as a
+ * forfeit or a claim, and none of this changes the outcome — each of the
+ * five reasons above is sufficient on its own.
  *
  * It is here because Tommy asked for it in those terms — *"additional sheer
  * value indicators that most certainly do not need to be used/somewhat
