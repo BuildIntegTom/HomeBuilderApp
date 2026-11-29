@@ -177,10 +177,22 @@
   3.9GB free, one file, dev server and browser stopped. Running tally for
   2026-11-29:
 
-  | cap | result |
+  | cap | result (whole of 2026-11-29) |
   |---|---|
   | 6144 | FATAL crash at 5.4GB, then bail, then bail — **0 of 3** |
-  | 12288 | full family, full family, bail, bail, bail — **2 of 5** |
+  | 12288 | full, full, bail, bail, bail, bail, bail, full — **3 of 8** |
+  | 20480 | bail — **0 of 1** |
+
+  ⚠ **20480 BAILS TOO, so headroom is not the answer at any size.** It was
+  tried precisely because 12288 had just failed three times running; it
+  failed as well, and then a later 12288 run returned the full family on the
+  first try with nothing changed. **Treat it as a coin toss with a bias, not
+  as a thing you can configure.**
+
+  ⚠ **There IS an end date.** The machine is an 8GB EliteBook 840 G3 with
+  one free SO-DIMM slot, and a 16GB stick is on order for 8-10 December 2026.
+  When it is fitted, re-measure before trusting anything in this entry — if
+  the bailout goes away, most of what is written here stops mattering.
 
   So raising the cap is still worth doing (6144 has never once worked since
   `page.tsx` passed ~1.2MB) but **it does not buy a reliable gate, and nothing

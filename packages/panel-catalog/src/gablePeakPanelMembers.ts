@@ -3,12 +3,14 @@ import {
   ROOF_CATCHER_BEAM_DEPTH_IN,
   ROOF_CATCHER_BEAM_TOTAL_THICKNESS_IN,
 } from "./roofCatcherBeamMembers";
-import { COLUMN_TOTAL_WIDTH_IN, buildColumnStyleMembers } from "./columnPanelMembers";
+import { COLUMN_SIDE_PLY_THICKNESS_IN, COLUMN_TOTAL_WIDTH_IN, buildColumnStyleMembers } from "./columnPanelMembers";
 import { GABLE_PANEL_MIN_HEIGHT_IN, buildGablePanelMembers } from "./gablePanelMembers";
 import {
   LUMBER_2X6_WIDTH_IN,
   LUMBER_SPECIES_GRADE,
   PLATE_2X4_THICKNESS_IN,
+  PLATE_2X4_WIDTH_IN,
+  PLATE_END_CLEARANCE_IN,
   SKIN_THICKNESS_IN,
   LEGACY_GIRT_STYLE,
   type GirtStyle,
@@ -77,6 +79,46 @@ export const GABLE_PEAK_BOX_HEIGHT_IN = GABLE_PEAK_SLOT_HEIGHT_IN + 2 * GABLE_PE
 export const GABLE_PEAK_PACK_STUD_COUNT = 2;
 export const GABLE_PEAK_PACK_WIDTH_IN = LUMBER_2X6_WIDTH_IN; // 5.5, along the wall
 export const GABLE_PEAK_PACK_DEPTH_IN = GABLE_PEAK_PACK_STUD_COUNT * PLATE_2X4_THICKNESS_IN; // 3.0, through the wall
+
+/**
+ * ⚠ **THE NARROWEST GABLE PEAK PANEL THAT CAN HOLD ITS OWN BEAM BOX —
+ * 18in, and below it the panel draws through its own framing.**
+ *
+ * The furring box is `GABLE_PEAK_BOX_WIDTH_IN` (6.5in) wide and centred on
+ * the panel. What it has to clear at each end is the column body's own
+ * corner framing: the side ply, the plate end clearance, and the girt bar
+ * that sits inboard of both — 0.75 + 1.5 + 3.5 = 5.75in a side. So the box
+ * fits exactly when `width >= 6.5 + 2 x 5.75 = 18`.
+ *
+ * **Measured, not asserted.** Swept 2026-11-29 over widths 15.5in–20.5in in
+ * 1/8in steps at four wall thicknesses and heights 30in–120in: every width
+ * below 18in produced overlaps, every width from 18in up produced none, and
+ * the step is exactly at the derived figure. Below 17in the corner stud and
+ * the girt bar collide as well, which is why the fault count jumps again.
+ *
+ * ⚠ **Nothing refuses on this.** A too-narrow peak panel is still drawn,
+ * counted and priced — the same choice this app makes for a sub-minimum
+ * panel width and for a roof panel past its span limit, both of which are
+ * reported in the Review Log and built anyway. The number exists so the
+ * report can be specific; see `gablePeakPanelWidthShortfallIn`.
+ *
+ * It is not reachable with the default 25.5in ridge column. It became
+ * reachable on 2026-11-28, when the panel minimum dropped from 2ft to the
+ * panel depth, so a hand-narrowed ridge column or a thin-wall project can
+ * now ask for one.
+ */
+export const GABLE_PEAK_PANEL_MIN_WIDTH_IN =
+  GABLE_PEAK_BOX_WIDTH_IN + 2 * (COLUMN_SIDE_PLY_THICKNESS_IN + PLATE_END_CLEARANCE_IN + PLATE_2X4_WIDTH_IN);
+
+/**
+ * How far below `GABLE_PEAK_PANEL_MIN_WIDTH_IN` this panel is, or `null` when
+ * it is wide enough. A number here means the beam box overlaps the girt bars
+ * at both ends — real interference on a real drawing, not a tolerance.
+ */
+export function gablePeakPanelWidthShortfallIn(widthIn: number): number | null {
+  const shortIn = GABLE_PEAK_PANEL_MIN_WIDTH_IN - widthIn;
+  return shortIn > 1e-9 ? shortIn : null;
+}
 
 /** The clear span between the plates — the same two numbers `buildPlates`
  * works to, so the box and the packs cannot drift from the panel they sit

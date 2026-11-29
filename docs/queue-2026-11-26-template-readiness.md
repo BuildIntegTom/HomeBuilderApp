@@ -59,9 +59,13 @@ gable + 25 floor + 48 roof + 4 window header/sill pairs + 3 door headers.
 55'-3" x 34'-10". Three distinct subjects in one tile, and the only tile that
 exercises any of them:
 
-- [ ] **Trusses** — the roof truss layout editor and its parts.
-- [ ] **Slab** — the thermal slab foundation, end to end into the takeoff.
-- [ ] **Bump in / bump out** — the non-rectangular plan.
+- [x] ~~**Trusses**~~ — read 2026-11-29, see Addendum 14. The tile does
+      produce a Roof: Truss Layout sheet.
+- [x] ~~**Slab** — end to end into the takeoff.~~ → it does NOT go end to
+      end, and that is the headline finding. Addendum 14.
+- [ ] **Bump in / bump out** — the non-rectangular plan. ⚠ **Not started,
+      and the tile says so itself**: *"Overall rectangle for now."* Nothing to
+      read yet; this is a build, not a review.
 
 ## Tier 4 — Octagon and both courtyards ("top tier amazing")
 
@@ -882,13 +886,10 @@ standing there, so the duplicate is dropped rather than nudged.
 
 ### Still open on this template
 
-- [ ] ⚠ **A Gable Peak Panel 15.5in wide still overlaps itself** — the
-      furring box and its stud packs against the corner studs and the girts.
-      Swept: clean at 19.5, 24, 25.5, 32 and 48in wide, faulty at 15.5. The
-      Tank's is 25.5 so it does not hit this, but the panel minimum is the
-      panel depth now, so a 15.5in one is reachable. Probably wants a refusal
-      rather than a fix: at 15.5in wide there is no room for a box between the
-      corner studs.
+- [x] ~~⚠ **A Gable Peak Panel 15.5in wide still overlaps itself.**~~
+      → DONE 2026-11-29, see Addendum 15. ⚠ My guess that it "probably
+      wants a refusal" was wrong and the codebase said so: the house pattern
+      for an unbuildable-but-drawn panel is **report, never refuse**.
 - [ ] The three task chips spawned from earlier Tank work are still pending.
 
 ---
@@ -1034,3 +1035,162 @@ Home**, www.tallgrasshearthandhome.com.
 - [ ] ⚠ **His spreadsheet's `finishCoatLime` is 3:1 and `confirmed`**; the
       film and both messages say the finish is the FAT end. Do not overwrite a
       confirmed value from a sentence — get his word on the spreadsheet.
+
+---
+
+## Addendum 14 — The Cindy read (2026-11-29)
+
+> *"Let's continue with the Cindy"* — Tommy, 2026-11-29
+
+55'-3" x 34'-10", 169 panels, $151,970. **No member overlaps at all**, which
+is the blocking-dodge fix of Addendum 12 holding at a third size.
+
+⚠ **First read said "0 panels, $0.00" and that was MY error, not the
+app's** — a click that landed before the page had hydrated. Re-drawn, it
+builds fine. Worth recording because "the Tier 3 template builds nothing"
+would have been a dramatic and completely wrong bug report.
+
+### ✅ Two things that look like faults and are not
+
+Both are reported correctly by the app, in its own words, with remedies:
+
+- **4 gable windows shorter than asked for, up to 22⅜ in.** His own
+  2026-11-19 rule: the gable panel over a window keeps 16in at its short edge
+  and the opening is whatever is left. The entry says *"This is reported, not
+  wrong"* and offers three ways out.
+- **Roof panels would have to be 18.4ft** against the 18ft maximum. Detected,
+  explained, three remedies offered, and honest that the 18ft limit is his own
+  estimate rather than an engineered one. ⚠ It draws, counts and prices the
+  roof anyway — consistent with "reported, never refused" elsewhere.
+
+### ⚠ FIXED 1: a solid gable sliver was carrying straw it has no room for
+
+Where a wall run has a ¾ in safety gap, the gable row above aligns its joints
+to the wall and tiles a **¾ in Gable End panel** over it. That panel is one
+piece of ¾ in plywood — the board IS the panel, there is no cavity. The
+flat `width x thickness x height` straw estimate cannot see that, so each of
+The Cindy's three `Gable End ¾"` sheets claimed **1.8 lb of straw in a solid
+board** (total weight 11.3 lb, of which 1.8 was invented).
+
+Straw feeds the weight checker **and the building's carbon-sequestered
+figure**, so it was an invented credit as well as an invented weight.
+
+The fix is narrow on purpose. The flat estimate stays for every gable that
+really has a cavity — swapping the whole type to member-aware volume would
+move every gable panel's weight and the project carbon total, which is a
+bigger decision than this one. Only the demonstrably-no-cavity case is
+overridden, to 0. Same rule `shopDrawings` already applies to a Safety/Gap.
+Verified: sliver 1.8 → 0.0 lb; ordinary gables unchanged at 21.0 and 51.4 lb.
+
+### ⚠ FIXED 2: the carbon line said "none for this foundation type" under a SLAB
+
+Selecting **Thermally broken slab** left the project totals reading
+*"Concrete embodied: −0.0 kg CO2e (none for this foundation type)"*. For a
+helical pile that is true. For a slab it is false, and it flatters the
+building: the net figure is straw sequestered **minus** concrete emitted, so a
+missing debit makes the number look better than the building is.
+
+`computeConcretePierVolume` only knows cylindrical piers, so **five of the
+nine foundation types are substantially concrete or masonry and all report
+zero**: cinderblock pier, rubble trench w/ beam, concrete block stem wall,
+slab, unvented basement.
+
+The fix does not invent a volume. It makes the omission say so, which is the
+convention `PanelWeightComponent.weightKg` already uses (null = applicable but
+not modelled, never silently 0).
+
+⚠ **A trap worth remembering: the same figure is rendered TWICE** — once
+as a `netCO2eNote` prop into `ProjectSummaryPage` (the Price pane and the
+printed summary) and once as JSX in the engineer-facing totals table. I fixed
+the JSX first, re-checked in the browser, and the caveat was not there. Both
+now carry it and both carry a comment saying to change them together.
+
+### ⚠ STILL OPEN, and this is the real Tier 3 item
+
+- [x] ~~**Compute the slab's concrete volume.**~~ → DONE 2026-11-29, see Addendum 15. The estimate below was right to within 1%. Every dimension already exists
+      and most are confirmed (`slabFoundationDimensions`: 9in x 36in footer,
+      10in stem wall, 6in slab, 2in EPS). Only the arithmetic and the wiring
+      are missing. On The Cindy, from those dimensions:
+
+      | part | volume |
+      |---|---|
+      | 6in slab over the 1,924 sq ft footprint | ~962 ft³ |
+      | 9in x 36in footer, 180ft perimeter | ~405 ft³ |
+      | 10in x 24in stem wall, 180ft perimeter | ~300 ft³ |
+      | **total** | **~1,670 ft³ (62 yd³)** |
+
+      At this app's own `concreteEmbodiedCarbonKgPerFt3` that is roughly
+      **19 tonnes of CO₂e**. The project currently reports **+29.0 tonnes
+      sequestered**, so counting the slab would cut the claimed net benefit by
+      about **two thirds**. ⚠ This is a number that goes in proposals.
+
+- [ ] **Decide whether the foundation belongs in the PRICE at all.** The slab
+      changes no dollar figure today. That may be right — Building Integrity
+      sells panels and the foundation may be somebody else's scope — but it
+      is currently unstated rather than decided. Carbon and money can go
+      different ways here, and probably should.
+
+- [ ] **Bump in / bump out**, still not started. The tile is honest about it.
+
+---
+
+## Addendum 15 — both Cindy follow-ups, done (2026-11-29)
+
+> *"Do this task here"* — Tommy, 2026-11-29, on both chips.
+
+### ✅ The slab's concrete reaches the carbon total
+
+`computeSlabFoundationConcreteVolume` measures the slab, the footer and the
+stem wall from the **drawn footprint** (area and perimeter, not a bounding
+box, so an octagon or a courtyard measures as drawn). Measured on The Cindy:
+
+| part | volume |
+|---|---|
+| slab, 6in over the footprint | 962.3 ft³ |
+| footer, 9in x 36in on a 180ft perimeter | 405.4 ft³ |
+| stem wall, 10in x 24in | 300.3 ft³ |
+| **total** | **1,667.9 ft³** |
+
+**Concrete embodied went −0.0 → −18,892.1 kg CO₂e, and the net figure
++28,976 → +10,059 kg CO₂e.** The building is still net-positive, now
+honestly. The Addendum 14 estimate (~1,670 ft³, ~19 tonnes) was right to
+within 1%, which is the check that the wiring is reading what it should.
+
+⚠ **THE PRICE DID NOT MOVE** and that was deliberate — whether the
+foundation belongs in Building Integrity's quote at all is still the open
+question from Addendum 14, and carbon and money can reasonably go different
+ways. Carbon is an honesty question; price is a scope question.
+
+Three approximations, all documented on the function and in the Material
+Totals note rather than buried: the slab is taken over the whole footprint
+(it really stops on the lip shelf, so this is over by roughly 5%), the footer
+and stem wall run the full perimeter with no corner deduction, and there are
+no interior footings, no reinforcement and no waste factor. Two of the
+dimensions it reads are themselves flagged placeholders.
+
+`"slab"` has left `foundationTypesWithUnmodelledConcrete` — the only way an
+id should ever leave that list. **The other four are still unmeasured** and
+still carry the caveat: cinderblock pier, rubble trench w/ beam, concrete
+block stem wall, unvented basement.
+
+### ✅ The 18in gable peak minimum, measured and reported
+
+`GABLE_PEAK_PANEL_MIN_WIDTH_IN` = **18.0in**, derived rather than chosen: the
+6.5in beam box, centred, plus the 5.75in of corner framing it must clear at
+each end (side ply 0.75 + plate end clearance 1.5 + girt bar 3.5).
+
+**The derivation and the overlap detector agree to the eighth of an inch.**
+Swept 15.5in–20.5in in 1/8in steps at four wall thicknesses: every width
+below 18in interferes, every width from 18in up is clean, and the step is
+exactly at the derived number. Under 17in the corner stud joins in, which is
+why the fault count jumps again. That sweep is now a test.
+
+⚠ **It REPORTS, it does not refuse**, and that is a correction to my own
+chip. I had guessed a refusal; the codebase disagrees and it is consistent
+about it — a sub-minimum panel width and a roof panel past its span limit
+are both drawn, counted, priced and reported. A new Review Log entry names
+every offending ridge column, its width and its shortfall, and says the two
+ways out.
+
+Not reachable by default (the ridge column is 25.5in). It became reachable on
+2026-11-28 when the panel minimum dropped from 2ft to the panel depth.

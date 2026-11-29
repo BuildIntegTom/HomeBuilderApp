@@ -1165,6 +1165,46 @@ export const concreteEmbodiedCarbonKgPerFt3: CatalogValue<number> = {
   note: "~400 kg CO2e/m3 for standard ready-mix concrete (common LCA literature range 300-450 kg CO2e/m3, e.g. ICE database), converted to kg CO2e/ft3 — needs Building Integrity's own mix design/supplier EPD before treating as final.",
 };
 
+/**
+ * ⚠ **Foundations made largely of concrete or masonry whose VOLUME this
+ * app does not compute.**
+ *
+ * `computeConcretePierVolume` only knows cylindrical piers, so
+ * `concretePierVolumeFt3` is 0 for every other foundation — and the Project
+ * Totals carbon line used to render that 0 as
+ * *"Concrete embodied: −0.0 kg CO2e (none for this foundation type)"*.
+ * For a helical pile or a ground screw that is true. **For a thermally broken
+ * slab it is false and it flatters the building**, because the net carbon
+ * figure is straw sequestered MINUS concrete emitted, and a missing debit
+ * makes the number look better than the building is.
+ *
+ * Measured on The Cindy (55'-3" x 34'-10") 2026-11-29, from the confirmed
+ * dimensions in `slabFoundationDimensions`: a 6in slab over the footprint is
+ * ~962 ft³, the 9in x 36in footer round a 180ft perimeter ~405 ft³, and
+ * the 10in x 24in stem wall ~300 ft³ — about **1,670 ft³**, which at
+ * this app's own `concreteEmbodiedCarbonKgPerFt3` is roughly **19 tonnes of
+ * CO₂e**. The project reported +29.1 tonnes sequestered with the slab
+ * selected, so counting it would cut the claimed net benefit by about two
+ * thirds.
+ *
+ * ⚠ Listing an id here does NOT model it. It makes the omission say so
+ * instead of printing a zero — the same convention
+ * `PanelWeightComponent.weightKg` uses, where null means *applicable but not
+ * yet modelled* and is never silently treated as 0. Remove an id from this
+ * list only when its volume is actually computed.
+ */
+export const foundationTypesWithUnmodelledConcrete: readonly FoundationTypeDef["id"][] = [
+  "cinderblock-pier",
+  "rubble-trench-beam",
+  "concrete-block-stem-wall",
+  /* ⚠ "slab" LEFT THIS LIST on 2026-11-29, which is the only way an id
+     should ever leave it: `computeSlabFoundationConcreteVolume` now measures
+     the slab, the footer and the stem wall from the drawn footprint, so the
+     carbon line carries a real debit instead of a caveat. The other four are
+     still unmeasured. */
+  "basement",
+];
+
 // --- Thermally broken slab detail --------------------------------------------
 
 /** Footer/stem-wall/lip/foam dimensions (Tommy) — slabThicknessIn and

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { overlappingMemberPairs } from "./memberPrism";
 import {
   GABLE_PEAK_BEAM_TOP_BELOW_PANEL_TOP_IN,
   GABLE_PEAK_BOX_HEIGHT_IN,
   GABLE_PEAK_BOX_PLY_THICKNESS_IN,
   GABLE_PEAK_BOX_WIDTH_IN,
+  GABLE_PEAK_PANEL_MIN_WIDTH_IN,
+  gablePeakPanelWidthShortfallIn,
   GABLE_PEAK_SLOT_HEIGHT_IN,
   GABLE_PEAK_SLOT_WIDTH_IN,
   gablePeakSlotIn,
@@ -340,5 +343,59 @@ describe("the wedge top stays inside the building (2026-11-20)", () => {
     ).map((c) => c[2]);
     expect(Math.min(...lidDepths)).toBeCloseTo(0, 9);
     expect(Math.max(...lidDepths)).toBeCloseTo(depthIn, 9);
+  });
+});
+
+
+/**
+ * ⚠ **18in is where the beam box stops fitting, and it is measured.**
+ *
+ * The box is 6.5in wide and centred; at each end it has to clear the side
+ * ply, the plate end clearance and the girt bar inboard of them — 5.75in a
+ * side. The sweep below is the evidence, not the arithmetic: it is the
+ * arithmetic and the overlap detector agreeing to the eighth of an inch.
+ *
+ * Found 2026-11-29 reading The Cindy, which does NOT hit it — its peak
+ * panel is the default 25.5in. A 15.5in one became reachable on 2026-11-28
+ * when the panel minimum dropped from 2ft to the panel depth.
+ */
+describe("the narrowest gable peak panel that holds its own beam box", () => {
+  it("is 18in, derived from the box and the corner framing it must clear", () => {
+    expect(GABLE_PEAK_PANEL_MIN_WIDTH_IN).toBeCloseTo(18, 9);
+    // 6.5in of box plus 5.75in of corner framing at each end.
+    expect(GABLE_PEAK_PANEL_MIN_WIDTH_IN).toBeCloseTo(GABLE_PEAK_BOX_WIDTH_IN + 2 * 5.75, 9);
+  });
+
+  it("reports a shortfall below it and nothing at or above it", () => {
+    expect(gablePeakPanelWidthShortfallIn(15.5)).toBeCloseTo(2.5, 9);
+    expect(gablePeakPanelWidthShortfallIn(17.875)).toBeCloseTo(0.125, 9);
+    expect(gablePeakPanelWidthShortfallIn(GABLE_PEAK_PANEL_MIN_WIDTH_IN)).toBeNull();
+    expect(gablePeakPanelWidthShortfallIn(25.5)).toBeNull();
+  });
+
+  it("⚠ the constant is exactly where the overlaps stop, swept in 1/8in steps", () => {
+    // Every width below it must overlap and every width from it up must not.
+    // If this ever fails, the box or the corner framing moved and the
+    // constant has to be re-derived — do not just change the number.
+    const faultyBelow: number[] = [];
+    const cleanBelow: number[] = [];
+    const faultyAbove: number[] = [];
+    for (let eighths = 15.5 * 8; eighths <= 20.5 * 8; eighths++) {
+      const widthIn = eighths / 8;
+      let overlaps = false;
+      for (const depthIn of [14, 15.5, 25.5]) {
+        for (let h = 32; h <= 120; h += 8) {
+          if (overlappingMemberPairs(buildGablePeakPanelMembers(depthIn, h, false, undefined, widthIn)).length) {
+            overlaps = true;
+          }
+        }
+      }
+      const below = widthIn < GABLE_PEAK_PANEL_MIN_WIDTH_IN - 1e-9;
+      if (below && overlaps) faultyBelow.push(widthIn);
+      if (below && !overlaps) cleanBelow.push(widthIn);
+      if (!below && overlaps) faultyAbove.push(widthIn);
+    }
+    expect({ cleanBelow, faultyAbove }).toEqual({ cleanBelow: [], faultyAbove: [] });
+    expect(faultyBelow.length).toBeGreaterThan(0);
   });
 });

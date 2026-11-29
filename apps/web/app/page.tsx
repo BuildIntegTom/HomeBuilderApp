@@ -175,6 +175,7 @@ import {
   computeCarbonRange,
   computeCO2eEquivalencies,
   computeConcretePierVolume,
+  computeSlabFoundationConcreteVolume,
   computeFastenerWeight,
   computeRoofPanelSeamFastenerWeight,
   computeInsulationWeight,
@@ -253,6 +254,9 @@ import {
   type GirtStyle,
   buildColumnStyleMembers,
   buildGablePeakPanelMembers,
+  GABLE_PEAK_BOX_WIDTH_IN,
+  GABLE_PEAK_PANEL_MIN_WIDTH_IN,
+  gablePeakPanelWidthShortfallIn,
   type GablePeakTopProfile,
   buildCornerPanelMembers,
   buildDoorHeaderMembers,
@@ -310,6 +314,7 @@ import {
   OCTAGON_RING_DIAMETER_OPTIONS_FT,
   PLYWOOD_SHEET_AREA_SQFT,
   concreteEmbodiedCarbonKgPerFt3,
+  foundationTypesWithUnmodelledConcrete,
   concretePierDimensions,
   cornerPanelWidthIn,
   densePackCelluloseDensityLbFt3,
@@ -3772,6 +3777,34 @@ export default function LayoutEditor() {
       ? computeConcretePierVolume(pierGrid.length, concretePierDimensions.diameterIn, concretePierDimensions.depthFt)
           .totalVolumeFt3
       : 0;
+  /**
+   * ⚠ **The slab's own concrete, added 2026-11-29 — and it is the bigger
+   * number by far.**
+   *
+   * Before this, a thermally broken slab contributed NOTHING to embodied
+   * carbon, because `computeConcretePierVolume` only knows cylindrical
+   * piers. The net figure is straw sequestered MINUS concrete emitted, so
+   * the omission did not read as missing, it read as a better building: The
+   * Cindy claimed +29 tonnes CO₂e sequestered while ~19 tonnes of slab,
+   * footer and stem wall went uncounted.
+   *
+   * Area and perimeter come from the drawn footprint, not a bounding box,
+   * so an octagon or a courtyard measures as drawn. The approximations are
+   * listed on `computeSlabFoundationConcreteVolume` itself.
+   */
+  const slabBreakdownFt3 =
+    foundationTypeId === "slab" && footprint
+      ? computeSlabFoundationConcreteVolume(
+          computeFootprintAreaSqFt(footprint),
+          footprint.walls.reduce((sum, w) => sum + w.lengthFt, 0),
+          slabFoundationDimensions,
+        )
+      : null;
+  const slabConcreteVolumeFt3 = slabBreakdownFt3?.totalFt3 ?? 0;
+  /* Every foundation's concrete in one number, which is what the carbon
+     calc has always wanted — the pier-only name below is kept at the call
+     sites that genuinely mean piers (the Review Log's pier sentence). */
+  const foundationConcreteVolumeFt3 = concretePierVolumeFt3 + slabConcreteVolumeFt3;
 
   /* ⚠ **The seismic zone no longer seeds any ground-floor bracing — B17,
      2026-11-02.** It drove two rules in `applyBracedPlacement`: a brace on the
@@ -10693,7 +10726,51 @@ export default function LayoutEditor() {
     bracedPatternOverride?: BracePattern,
     bracedMirroredOverride?: boolean,
     heightInOverride?: number,
+    leftEdgeHeightIn?: number,
+    rightEdgeHeightIn?: number,
   ): number | null => {
+    /* ⚠ **A GABLE TILE CAN BE A SOLID BOARD, AND A SOLID BOARD HAS NO
+       STRAW.** Where a wall run carries a ¾ in safety gap, the gable row
+       above it aligns its joints to the wall and tiles a ¾ in gable panel
+       over it — one piece of ¾ in plywood, which is the whole panel. The
+       flat width x thickness x height estimate every non-header type uses
+       cannot see that, so The Cindy's three `Gable End ¾"` sheets each
+       claimed 1.8 lb of straw in a solid board. Straw feeds the weight
+       checker AND the building's carbon-sequestered figure, so it is an
+       invented credit as well as an invented weight.
+
+       The flat estimate STAYS for every gable that really has a cavity —
+       swapping the whole type to member-aware volume would move every gable
+       panel's weight and the project's carbon total, which is a bigger
+       decision than this. What changes is only the case where the members
+       demonstrably fill the envelope: then the answer is 0, not an estimate.
+       Same rule `shopDrawings` already applies to a Safety/Gap by passing
+       `widthIn: 0` — *"a solid wood truss/sheet filling the wall's cavity
+       there, no straw at all"*. */
+    if (panelTypeId === "gable") {
+      const members = membersForPanelTypeId(
+        panelTypeId,
+        widthIn,
+        sourceSlotType,
+        windowHeightInOverride,
+        sillHeightInOverride,
+        bracedPatternOverride,
+        bracedMirroredOverride,
+        leftEdgeHeightIn,
+        rightEdgeHeightIn,
+        undefined,
+        undefined,
+        heightInOverride,
+      );
+      if (!members) return null;
+      const heightIn = gableLocalTallerHeightIn(leftEdgeHeightIn, rightEdgeHeightIn, sourceSlotType, gableEaveHeightIn);
+      const straw = computeStandardPanelStrawVolume(members, { heightIn, widthIn, depthIn: thicknessIn });
+      /* ⚠ Only the no-cavity case is overridden. A positive volume returns
+         null on purpose, so an ordinary gable keeps the same flat estimate
+         every other wall panel type uses and the takeoff stays internally
+         consistent. */
+      return straw.strawVolumeFt3 > 0 ? null : 0;
+    }
     if (panelTypeId !== "header") return null;
     const members = membersForPanelTypeId(
       panelTypeId,
@@ -10762,6 +10839,8 @@ export default function LayoutEditor() {
                 inst.bracedPattern,
                 inst.bracedMirrored,
                 inst.heightOverrideIn,
+                inst.leftEdgeHeightIn,
+                inst.rightEdgeHeightIn,
               ),
               thicknessIn,
               // A sill is a much shorter panel (Tommy: "sills are almost
@@ -13632,10 +13711,10 @@ export default function LayoutEditor() {
     () =>
       computeNetEmbodiedCarbonCO2e(
         carbonRange.atStandardMoisture.carbonKg,
-        concretePierVolumeFt3,
+        foundationConcreteVolumeFt3,
         concreteEmbodiedCarbonKgPerFt3.value,
       ),
-    [carbonRange.atStandardMoisture.carbonKg, concretePierVolumeFt3],
+    [carbonRange.atStandardMoisture.carbonKg, foundationConcreteVolumeFt3],
   );
 
   // Carbon Sequestered section (Tommy: "the equasion and output for total
@@ -13726,6 +13805,32 @@ export default function LayoutEditor() {
   // panel narrower than the shop minimum opens and prints exactly as before,
   // and shows up here instead. Both stories, since a second-story wall is
   // fabricated by the same shop.
+  /**
+   * ⚠ **Ridge columns too narrow to hold their own beam box.**
+   *
+   * A Gable Peak Panel houses the roof-catcher beam in a 6.5in plywood
+   * furring box centred on the panel, carried on a 2x6 pack at each wythe.
+   * At each end that box has to clear the side ply, the plate end clearance
+   * and the girt bar — 5.75in a side — so the panel has to be at least
+   * `GABLE_PEAK_PANEL_MIN_WIDTH_IN` (18in) wide. Narrower and the box is
+   * drawn through the girt bars at both ends.
+   *
+   * ⚠ **Reported, never refused**, which is the same answer this app gives
+   * a sub-minimum panel width just above and a roof panel past its span
+   * limit: the panel draws, counts and prices as stored, and an engineer is
+   * told. Not reachable with the default 25.5in ridge column; it became
+   * reachable on 2026-11-28 when the panel minimum dropped to the panel
+   * depth, so a hand-narrowed column or a thin-wall project can ask for one.
+   */
+  const underwidthGablePeakPanels = useMemo(
+    () =>
+      allInstances
+        .filter((inst) => isGablePeakColumn(inst.panelType, inst.leftEdgeHeightIn))
+        .map((inst) => ({ inst, shortIn: gablePeakPanelWidthShortfallIn(inst.widthIn) }))
+        .filter((row): row is { inst: (typeof allInstances)[number]; shortIn: number } => row.shortIn !== null),
+    [allInstances],
+  );
+
   const subMinimumPanels = useMemo(
     () => [
       ...findSubMinimumPanelWidths(baseWallSlots, fabricationMinPanelWidthIn.value).map((p) => ({ ...p, story: "ground" as const })),
@@ -15117,6 +15222,28 @@ export default function LayoutEditor() {
          One aggregated entry now, every instance named INSIDE the note —
          which is both the pattern that comment prescribes and the pattern the
          gable-window entry above already uses. */
+      ...(underwidthGablePeakPanels.length === 0
+        ? []
+        : [
+            {
+              label: `⚠ ${underwidthGablePeakPanels.length} ridge column${underwidthGablePeakPanels.length === 1 ? " is" : "s are"} too narrow to hold the beam box — the box is drawn through the girts`,
+              status: "pending-BI-confirmation" as const,
+              note:
+                `A Gable Peak Panel carries the roof-catcher beam in a ${formatLengthIn(GABLE_PEAK_BOX_WIDTH_IN, unitSystem)} plywood furring box centred on the panel, on a 2x6 pack at each wythe. ` +
+                `At each end that box has to clear the side ply, the plate end clearance and the girt bar inboard of them — 5¾ in a side — so the panel has to be at least ` +
+                `${formatLengthIn(GABLE_PEAK_PANEL_MIN_WIDTH_IN, unitSystem)} wide. Below that the box and the girt bars occupy the same wood at BOTH ends, and under 17in the corner stud joins in. ` +
+                `Swept in ⅛ in steps at four wall thicknesses: every width under the minimum interferes and every width from it up is clean, so this is a hard edge rather than a tolerance. At: ` +
+                underwidthGablePeakPanels
+                  .map(
+                    ({ inst, shortIn }) =>
+                      `wall ${inst.wallId} slot ${inst.slotIndexInWall} at ${formatLengthIn(inst.widthIn, unitSystem)} (${formatLengthIn(shortIn, unitSystem)} short)`,
+                  )
+                  .join(" · ") +
+                `. ⚠ These draw, count and print as stored — nothing was rewritten and nothing refused, the same answer this log gives a sub-minimum panel width and a roof panel past its span. ` +
+                `Two ways out, both the user's: widen the ridge column back toward its ${formatLengthIn(25.5, unitSystem)} default, or accept that the beam is not housed in this panel. ` +
+                `It is not reachable by default — it became reachable on 2026-11-28 when the panel minimum dropped from 2ft to the panel depth.`,
+            },
+          ]),
       ...(subMinimumPanels.length === 0
         ? []
         : [
@@ -15228,6 +15355,7 @@ export default function LayoutEditor() {
     estimatedTotalBearingLb,
     estimatedTotalShearLb,
     subMinimumPanels,
+    underwidthGablePeakPanels,
     // `cornerWidthInForTiling` is deliberately NOT a dependency here: each
     // entry carries its own `nominalCornerWidthIn`, so this memo renders the
     // whole note from the record. Fewer deps, and the number in the note is
@@ -16142,7 +16270,13 @@ export default function LayoutEditor() {
   const foundationConcreteNote =
     foundationTypeId === "concrete-pier"
       ? `${concretePierVolumeFt3.toFixed(1)} ft3 (${pierGrid.length} piers @ ${concretePierDimensions.diameterIn}in dia. x ${concretePierDimensions.depthFt}ft deep) → ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e embodied`
-      : null;
+      : /* ⚠ Itemised rather than given as one lump, because the slab is
+           usually about half of it and the footer and stem wall together are
+           the other half — a reader who only sees the total has no way to
+           tell which assumption to argue with. */
+        foundationTypeId === "slab" && slabBreakdownFt3
+        ? `${slabConcreteVolumeFt3.toFixed(1)} ft3 (${slabBreakdownFt3.slabFt3.toFixed(1)} slab at ${slabFoundationDimensions.slabThicknessIn}in + ${slabBreakdownFt3.footerFt3.toFixed(1)} footer ${slabFoundationDimensions.footerDepthIn}in x ${slabFoundationDimensions.footerWidthIn}in + ${slabBreakdownFt3.stemWallFt3.toFixed(1)} stem wall ${slabFoundationDimensions.stemWallThicknessIn}in x ${slabFoundationDimensions.stemWallHeightIn}in) → ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e embodied. Slab thickness and stem wall height are assumed placeholders; no interior footings, reinforcement or waste factor.`
+        : null;
   const floorJoistNote = floorJoistType
     ? `${joistLayout?.joists.length ?? 0} joists (${floorJoistType.label})`
     : null;
@@ -19693,7 +19827,19 @@ export default function LayoutEditor() {
           carbonSequesteredLb={carbonRange.atStandardMoisture.carbonLb}
           carbonSequesteredKg={carbonRange.atStandardMoisture.carbonKg}
           netCO2eKg={embodiedCarbon.netCO2eKg}
-          netCO2eNote={`Straw sequestered: +${embodiedCarbon.strawCO2eKg.toFixed(1)} kg CO2e. Concrete embodied: −${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e.`}
+          /* ⚠ **TWO RENDERINGS OF ONE FIGURE, and they must say the same
+             thing.** This prop feeds ProjectSummaryPage (the Price pane and
+             the printed Project Summary); the JSX further down renders the
+             same row inside the engineer-facing totals table. The slab
+             caveat was added to that one first and did not appear here,
+             which is exactly how the two drift. Change both or neither. */
+          netCO2eNote={
+            `Straw sequestered: +${embodiedCarbon.strawCO2eKg.toFixed(1)} kg CO2e. Concrete embodied: −${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e.` +
+            (foundationTypesWithUnmodelledConcrete.includes(foundationTypeId)
+              ? " ⚠ That − 0.0 is NOT a finding of no concrete: this foundation is largely concrete or masonry and " +
+                "its volume is not modelled, so the net figure is missing a debit and reads better than the building is."
+              : "")
+          }
           strawMoistWeightLb={projectStrawWeightKg * KG_TO_LB}
           strawMoistureContentPct={strawMoistureContent.standard * 100}
           strawDryWeightLb={carbonRange.atStandardMoisture.dryWeightKg * KG_TO_LB}
@@ -19899,8 +20045,25 @@ export default function LayoutEditor() {
                     {embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e
                     {foundationTypeId === "concrete-pier"
                       ? ` (${pierGrid.length} piers @ ${concretePierDimensions.diameterIn}in dia. x ${concretePierDimensions.depthFt}ft deep, see Review Log)`
-                      : " (none for this foundation type)"}
+                      : foundationTypesWithUnmodelledConcrete.includes(foundationTypeId)
+                        ? null
+                        : " (none for this foundation type)"}
                     . Wood carbon not included.
+                    {/* ⚠ A zero here used to read as "no concrete" for a SLAB. The
+                        net figure is straw minus concrete, so a missing debit
+                        flatters the building — see
+                        foundationTypesWithUnmodelledConcrete. */}
+                    {foundationTypesWithUnmodelledConcrete.includes(foundationTypeId) ? (
+                      <>
+                        {" "}
+                        <strong>
+                          That − 0.0 is NOT a finding of no concrete. This foundation is
+                          largely concrete or masonry and its volume is not modelled, so the
+                          net figure above is missing a debit and reads better than the
+                          building is.
+                        </strong>
+                      </>
+                    ) : null}
                   </span>
                 </td>
               </tr>
