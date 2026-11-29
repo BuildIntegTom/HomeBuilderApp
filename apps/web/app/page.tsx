@@ -353,7 +353,9 @@ import {
   pierSpacingDefaultFt,
   pierSpacingOptionsFt,
   pierSpacingStatus,
+  type LimePlasterBinder,
   limePlasterBinder,
+  limePricePerBagByBinder,
   plasterCoatThicknessInDefaults,
   plasterLaborRatesRef,
   plasterMixPartsDefaults,
@@ -1091,7 +1093,7 @@ const CATALOG_SUPERSESSIONS = [
       "row and the heel seat.",
   },
   {
-    label: "Lime plaster binder is Type S hydrated lime, not NHL, as of 2026-11-28",
+    label: "Lime plaster binder is Type S hydrated lime by default, switchable to NHL, as of 2026-11-29",
     status: "confirmed" as const,
     note:
       "The binder was Type S for the life of this app, became NHL 3.5/5 on 2026-11-26, and is Type S again two days " +
@@ -1107,10 +1109,18 @@ const CATALOG_SUPERSESSIONS = [
       "that comparison rather than silently dropping the number. ⚠ ONE THING THE FIRST MOVE BROKE AND THIS ONE " +
       "FIXES: limePricePerBag was never changed off its Type S figure, so for two days a project with a lime " +
       "exterior was quoted Type S lime for an NHL render — about 5x under on that line. A material decision that " +
-      "lives only in prose does not reach the price, which is why the binder is a catalog value now. ⚠ AND ONE " +
-      "THING STILL OPEN: the argument against Type S is weathering, not strength. It sets by carbonation alone, and " +
-      "practitioner sources are cautious about hydrated lime on exteriors in humid climates. Nobody has decided what " +
-      "that means for a wet-climate project.",
+      "lives only in prose does not reach the price, which is why the binder is a catalog value now. " +
+      "⚠ AND THE DEFAULT IS A DEFAULT, NOT THE ONLY ANSWER, as of 2026-11-29: \"It should be easy to switch, " +
+      "perhaps with a toggle to NHL. We can default type S if the structural values of the wall are coming from " +
+      "the braces.\" The Plaster Master page carries that toggle, and switching it moves the lime price with it — " +
+      "limePricePerBagByBinder keys the price by the binder, so the 2026-11-26 defect cannot recur without a type " +
+      "error. A price he has typed in himself is left alone and the page says so, since replacing a real supplier " +
+      "quote with a placeholder would be the same mistake pointed the other way. His condition on the default is " +
+      "already met and is not a thing to maintain: lateral capacity comes from bracing, screws and plywood. " +
+      "⚠ AND ONE THING STILL OPEN, though it is now one dropdown rather than a code change: the argument " +
+      "against Type S is weathering, not strength. It sets by carbonation alone, and practitioner sources are " +
+      "cautious about hydrated lime on exteriors in humid climates. Nobody has decided what that means for a " +
+      "wet-climate project.",
   },
   {
     label: "Panel and sill minimum width is the PANEL DEPTH as of 2026-11-28, no longer 2ft",
@@ -1649,6 +1659,40 @@ export default function LayoutEditor() {
   const [plasterSandPricePerCuYd, setPlasterSandPricePerCuYd] = useState(plasterPriceDefaults.sandPricePerCuYd.value);
   const [plasterClayPricePerBag, setPlasterClayPricePerBag] = useState(plasterPriceDefaults.clayPricePerBag.value);
   const [plasterLimePricePerBag, setPlasterLimePricePerBag] = useState(plasterPriceDefaults.limePricePerBag.value);
+  /**
+   * WHICH LIME — a control, not a constant.
+   *
+   * > *"It should be easy to switch, perhaps with a toggle to NHL. We can
+   * > default type S if the structural values of the wall are coming from the
+   * > braces."* — Tommy, 2026-11-29
+   *
+   * His condition on the Type S default is already met and is not something
+   * this code has to keep true: the wall's lateral capacity comes from
+   * bracing, screws and plywood, and `plasterShearIndicator` returns
+   * `applicable: false` on every call. So the toggle is not a hedge against
+   * the default being wrong — it is the answer to the one question the
+   * 2026-11-28 decision left open, which is weathering on a wet-climate
+   * exterior rather than strength anywhere.
+   *
+   * Switching it moves three things: the lime price, the engineer-only shear
+   * comparison's sixth caveat, and the Plaster Master's own binder note.
+   */
+  const [limeBinder, setLimeBinder] = useState<LimePlasterBinder>(limePlasterBinder.value);
+  /**
+   * ⚠ Whether the lime price is HIS number rather than the catalog's.
+   *
+   * The binder toggle has to move the price — that is the whole lesson of
+   * the 2026-11-26 defect, where the binder changed in prose and the price sat
+   * still at roughly a fifth of the right figure. But it must not move a
+   * figure he typed in himself, which would be the same defect pointed the
+   * other way: his real supplier quote silently replaced by a placeholder.
+   * Once he edits the field, the toggle stops touching it and the UI says so.
+   */
+  const [limePriceEditedByHand, setLimePriceEditedByHand] = useState(false);
+  const handleLimeBinderChange = (next: LimePlasterBinder) => {
+    setLimeBinder(next);
+    if (!limePriceEditedByHand) setPlasterLimePricePerBag(limePricePerBagByBinder[next].value);
+  };
   const [plasterStrawPricePerCuFt, setPlasterStrawPricePerCuFt] = useState(plasterPriceDefaults.strawPricePerCuFt.value);
   const [steelMeshPricePerSqFt, setSteelMeshPricePerSqFt] = useState(steelMeshPriceDefaults.pricePerSqFt.value);
   const [plasterLaborRatePerHour, setPlasterLaborRatePerHour] = useState(plasterPriceDefaults.laborRatePerHour.value);
@@ -13621,12 +13665,14 @@ export default function LayoutEditor() {
           wallLengthFt: footprint.walls.reduce((sum, w) => sum + w.lengthFt, 0),
           wallHeightFt,
           binder: plasterShearBinder,
-          // §104.4.6.2 gates the two lime rows on a hydraulic binder, and
-          // BI's is Type S — a sixth reason this figure is not designable,
-          // on top of the five that hold whatever the binder is. Read inside
-          // the component, never at module scope (see AGENTS.md on Turbopack
-          // load order for catalog reads).
-          limeBinder: limePlasterBinder.value,
+          // §104.4.6.2 gates the two lime rows on a hydraulic binder, so
+          // this is the one input here that a user choice can change: the
+          // Plaster Master's binder toggle. On the Type S default it adds a
+          // sixth reason this figure is not designable, on top of the five
+          // that hold whatever the binder is; on NHL it withdraws that one
+          // reason and no other. Read inside the component, never at module
+          // scope (see AGENTS.md on Turbopack load order for catalog reads).
+          limeBinder,
         });
 
   // Reported, never refused, and never at load: a stored design containing a
@@ -20551,6 +20597,16 @@ export default function LayoutEditor() {
                                 Integrity&apos;s is Type S hydrated.
                               </strong>
                             </>
+                          ) : plasterShearBinder === "lime" ? (
+                            <>
+                              {" "}
+                              <strong>
+                                This project&apos;s binder does satisfy
+                                &sect;104.4.6.2&apos;s hydraulic-lime requirement, so the row is
+                                not forfeited on that ground &mdash; and it is still not a number
+                                to design to, for every reason below.
+                              </strong>
+                            </>
                           ) : null}
                           <br />
                           <span className={styles.note}>
@@ -21353,9 +21409,54 @@ export default function LayoutEditor() {
                       </td>
                     </tr>
                     <tr>
+                      <td>Which lime</td>
+                      <td>
+                        <select
+                          value={limeBinder}
+                          onChange={(e) => handleLimeBinderChange(e.target.value as LimePlasterBinder)}
+                          style={{ fontSize: 13 }}
+                        >
+                          <option value="type-s-hydrated">Type S hydrated (default)</option>
+                          <option value="natural-hydraulic">NHL — natural hydraulic lime</option>
+                        </select>
+                        <span className={styles.note}>
+                          {" "}
+                          —{" "}
+                          {limeBinder === "type-s-hydrated"
+                            ? "Tommy's own long-standing spec, and what his own how-to film shows. Roughly a fifth the price of NHL per bag."
+                            : "Sets hydraulically as well as by carbonation, which is the argument for it on a wet-climate exterior. It is not a code requirement here — §104.4.6.2 wants a hydraulic binder only where lime plaster is the STRUCTURAL skin of a strawbale wall, which this app never claims."}{" "}
+                          Moves the Lime price below
+                          {limePriceEditedByHand ? " (except that you have typed your own figure in, so it is left alone)" : ""} and the
+                          engineer-only plaster shear comparison on the Assembly Performance note.
+                        </span>
+                      </td>
+                    </tr>
+                    <tr>
                       <td>Lime price</td>
                       <td>
-                        $ <input type="number" min="0" step="0.5" value={plasterLimePricePerBag} onChange={(e) => setPlasterLimePricePerBag(Number(e.target.value))} style={{ width: 56 }} /> /bag (50lb)
+                        ${" "}
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={plasterLimePricePerBag}
+                          onChange={(e) => {
+                            setPlasterLimePricePerBag(Number(e.target.value));
+                            setLimePriceEditedByHand(true);
+                          }}
+                          style={{ width: 56 }}
+                        />{" "}
+                        /bag (50lb)
+                        <span className={styles.note}>
+                          {" "}
+                          —{" "}
+                          {limeBinder === "type-s-hydrated"
+                            ? "Type S mason's hydrated lime, 50lb bag"
+                            : "US-retail NHL 3.5, per 50lb-equivalent bag"}
+                          {limePriceEditedByHand
+                            ? ", your own figure — the binder toggle no longer moves it"
+                            : ` (the default for this binder, $${limePricePerBagByBinder[limeBinder].value})`}
+                        </span>
                       </td>
                     </tr>
                     <tr>
@@ -21509,7 +21610,9 @@ export default function LayoutEditor() {
               "Labor hours: each rough opening gets a 15 sqft \"edge\" (trim/cutting-in) allowance carved out of the total area, billed at 0.04 hr/sqft (2x the 0.02 hr/sqft open \"field\" rate) — straight from the spreadsheet's own \"Time\" table, collapsed from a per-room breakdown into one whole-project estimate.",
               "The source spreadsheet has no pricing at all (materials/quantities only) — every $ default here (sand, clay, lime, straw, labor rate) is this app's own researched industry-typical placeholder, not a Building-Integrity-confirmed figure. All editable.",
               "Sand priced by the cu yd, clay/lime by the 50lb bag, chopped straw by the cu ft directly (the spreadsheet never gives chopped straw its own bag/bale purchase unit).",
-              "The lime is Type S hydrated lime — Western Lime's Miracle Lime or equivalent, ASTM C206 / C207 Type S — and the $/bag above is priced for it. That is Tommy's own long-standing spec, restored 2026-11-28 after two days on NHL: NHL is only required where lime plaster is the STRUCTURAL skin of a strawbale wall (IRC Appendix S §104.4.6.2), which is a claim this app never makes, and it costs 2-6x as much per pound of binder in the US. ⚠ The open question is durability rather than strength — Type S sets by carbonation alone and wants long moist curing, and practitioner sources are cautious about hydrated lime on exteriors in humid climates — so a wet-climate project is worth a conversation. See limePlasterBinder in the catalog for the sources.",
+              limeBinder === "type-s-hydrated"
+                ? "The lime is Type S hydrated lime — Western Lime's Miracle Lime or equivalent, ASTM C206 / C207 Type S — and the $/bag above is priced for it. That is Tommy's own long-standing spec, restored 2026-11-28 after two days on NHL: NHL is only required where lime plaster is the STRUCTURAL skin of a strawbale wall (IRC Appendix S §104.4.6.2), which is a claim this app never makes, and it costs 2-6x as much per pound of binder in the US. ⚠ The open question is durability rather than strength — Type S sets by carbonation alone and wants long moist curing, and practitioner sources are cautious about hydrated lime on exteriors in humid climates — which is what the \"Which lime\" toggle above is for: switch this project to NHL and the price, the mix notes and the engineer-only shear comparison all follow. See limePlasterBinder in the catalog for the sources."
+                : "The lime on THIS project is NHL — natural hydraulic lime, NHL 3.5 — switched off the Type S default with the \"Which lime\" toggle above, and the $/bag has followed it. ⚠ That price is a researched US-retail placeholder, not a quote anybody has given Building Integrity, and most of the US premium over Type S is import and distribution rather than the material (Saint-Astier NHL 3.5 is about £16/25kg in the UK) — so ring a supplier before quoting an NHL job off it. What the switch buys is WEATHERING, not strength: NHL sets hydraulically as well as by carbonation, where Type S carbonates alone and wants long moist curing. It buys nothing in code — §104.4.6.2 requires a hydraulic binder only where lime plaster is the structural skin of a strawbale wall, a claim this app never makes — and it costs roughly 5x on the lime line. The sand:lime ratios are unchanged either way. See limePlasterBinder in the catalog.",
               ...(hasSteelClaySkin
                 ? [
                     "Floor Bottom uses the footprint's own plan-view area (the floor's underside), not a wall-perimeter area — same base/finish coat math, just a different area source. The steel mesh backing it (real 3D member, rodent/pest barrier, 10mm max opening) is priced separately by the sqft; the clay coat over it isn't modeled as a 3D member, same as every other plaster coating in this app.",

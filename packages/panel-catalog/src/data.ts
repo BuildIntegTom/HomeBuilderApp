@@ -2315,6 +2315,21 @@ export const plasterMixPartsDefaults = {
  *
  * The sand:lime RATIOS above are not affected by this and were not affected by
  * the NHL decision either. Only the binder moved, both times.
+ *
+ * ⚠ **This is the DEFAULT, not the only answer.** Tommy, 2026-11-29:
+ * *"It should be easy to switch, perhaps with a toggle to NHL. We can default
+ * type S if the structural values of the wall are coming from the braces."*
+ * The Plaster Master page carries that toggle, so a project can be quoted and
+ * specified either way; this value is where it starts. His condition on the
+ * default is already met and is not a thing to maintain — the wall's
+ * lateral capacity comes from bracing, screws and plywood, and
+ * `plasterShearIndicator` has never returned an applicable number.
+ *
+ * ⚠ **Whatever reads this must read `limePricePerBagByBinder` with it.**
+ * That is the whole lesson of the 2026-11-26 defect: the binder moved in prose
+ * and the price did not, so a lime-exterior project was quoted about 5x under
+ * for two days. The price is keyed by binder now, which makes a new binder
+ * member a type error until it is priced.
  */
 export const limePlasterBinder: CatalogValue<LimePlasterBinder> = {
   value: "type-s-hydrated",
@@ -2359,7 +2374,12 @@ export const limePlasterBinder: CatalogValue<LimePlasterBinder> = {
     "this binder. " +
     "⚠ And this closes a conflict the NHL decision opened: his own how-to film, \"E15: Lime Plaster\", " +
     "https://youtu.be/meYTVdRf-cU, shows a Type S mix and Type S timing, and is the authority on how BI actually " +
-    "executes this. See docs/plaster-perm-and-shear-research-2026-11-26.md §2.2.",
+    "executes this. See docs/plaster-perm-and-shear-research-2026-11-26.md §2.2. " +
+    "⚠ SWITCHABLE AS OF 2026-11-29, which is what makes the durability question above survivable rather than " +
+    "a bet: \"It should be easy to switch, perhaps with a toggle to NHL. We can default type S if the structural " +
+    "values of the wall are coming from the braces.\" The Plaster Master page has the toggle, this value is the " +
+    "default it starts from, and limePricePerBagByBinder moves the lime price with it. So a wet-climate project " +
+    "does not need a code change or a new decision — it needs one dropdown, and the quote follows.",
 };
 
 /** Default coat thicknesses, matching the spreadsheet's own worked example
@@ -2432,6 +2452,44 @@ export const plasterPriceDefaults = {
     value: 45,
     status: "pending-BI-confirmation" as const,
     note: "Mid-range for skilled natural-plaster labor — published rates for plastering generally run ~$30-100/hr depending on region and finish difficulty.",
+  },
+};
+
+/**
+ * **The lime price, keyed by which lime it is.** The structural answer to the
+ * defect that shipped on 2026-11-26: the binder changed in prose, in the spec
+ * doc, in the research doc and in the perm note, and `limePricePerBag` stayed
+ * on its Type S figure — so for two days any project with a lime exterior
+ * was quoted Type S lime for an NHL render, under by roughly 5x on that line.
+ *
+ * Nothing about that was a wrong number. It was a material decision that lived
+ * only in prose, where no price could see it. A `Record` keyed by the binder
+ * union fixes the SHAPE: adding a third lime to `LimePlasterBinder` is a type
+ * error here until somebody prices it, and the Plaster Master's binder toggle
+ * reads this map rather than carrying its own figures.
+ *
+ * ⚠ The Type S entry is `plasterPriceDefaults.limePricePerBag` itself, not
+ * a copy of it. One number, one place to change it, and the Plaster Master's
+ * own editable field starts from the same value either way.
+ */
+export const limePricePerBagByBinder: Record<LimePlasterBinder, CatalogValue<number>> = {
+  "type-s-hydrated": plasterPriceDefaults.limePricePerBag,
+  "natural-hydraulic": {
+    value: 50,
+    status: "pending-BI-confirmation" as const,
+    note:
+      "US-retail NHL 3.5, per 50lb-equivalent bag — this app's own researched placeholder, NOT a " +
+      "Building-Integrity-confirmed figure and NOT a quote anyone has given BI. The two real prices behind it: " +
+      "Otterbein NHL 3.5 at about $65 per 55lb bag (via Zoro), i.e. ~$59 per 50lb, and LimeWorks' domestic " +
+      "Ecologic PHL 3.5 at about $16.67 per 20lb, i.e. ~$42 per 50lb. $50 sits between them. " +
+      "⚠ THE SPREAD IS GEOGRAPHY, NOT GRADE: Saint-Astier NHL 3.5 is about £15.91 per 25kg in the UK, " +
+      "so most of the US premium is import and distribution rather than the material. A project near a real " +
+      "supplier could land well under this; one ordering a pallet freight could land over it. Ask before quoting " +
+      "an NHL job off this number. " +
+      "⚠ Roughly 5x the Type S figure, which is the whole reason Tommy reversed the default on 2026-11-28 " +
+      "(see limePlasterBinder). On this app's own formulas the difference is about $63 of lime per 1,000 sq ft of " +
+      "exterior wall at Type S against roughly $410 at this price — real, and a few hundred dollars on a house " +
+      "rather than thousands, because lime is a quarter of the finish coat by volume and a twenty-third of the base.",
   },
 };
 

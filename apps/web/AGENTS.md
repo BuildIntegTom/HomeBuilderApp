@@ -147,6 +147,30 @@
   deciding whether the gate counted** — that is the only part of this entry
   that has never misled.
 
+  ⚠⚠ **2026-11-29: RAISE THE HEAP. This is the first lever that has
+  actually worked, and it beats re-running.** Three runs in a row on one file
+  failed with `--max-old-space-size=6144`: the first died outright with
+  `FATAL ERROR: Ineffective mark-compacts near heap limit` after V8 climbed to
+  **5.4GB** against the 6GB cap, and the next two bailed gracefully (43 / pmm
+  0) at **3.94GB and 4.03GB free** — more headroom than either good run in
+  the table above. **The same command with `--max-old-space-size=12288`
+  returned the full 130/83 family on the first try.**
+
+  So the bailout is not luck and not system memory: **it is the React Compiler
+  hitting the Node heap ceiling and giving up on the file**, and `page.tsx` has
+  now crossed the size where 6GB is not enough. A graceful bailout and the
+  FATAL crash are the same wall — one reported, one not. Use:
+
+  ```
+  node --max-old-space-size=12288 ../../node_modules/eslint/bin/eslint.js <files> -f json
+  ```
+
+  ⚠ The machine had under 4GB physically free while that 12GB run
+  succeeded, so **the cap is a ceiling, not a reservation** — raising it
+  costs nothing when the compiler does not need the room, and Windows pages the
+  rest when it does. Still read the pmm count: a bigger cap makes the full
+  family likely, not certain, and the file will keep growing.
+
   ⚠ **ONE MORE TRAP, measured on the 4.11GB run: a tuple diff of
   `(rule, message)` reported 92 added and 92 removed on a verified ZERO delta.**
   The 2026-11-16 note above says the message body carries the file's own path;

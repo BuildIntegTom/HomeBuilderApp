@@ -4,6 +4,7 @@ import {
   bigHeaderBeamWidthInRange,
   columnMinWidthIn,
   limePlasterBinder,
+  limePricePerBagByBinder,
   plasterPriceDefaults,
   fabricationMinPanelWidthIn,
   cornerPanelWidthIn,
@@ -397,5 +398,59 @@ describe("limePlasterBinder", () => {
     // The argument against Type S is weathering, not strength, and nobody has
     // answered it for a wet climate. The note must keep saying so.
     expect(limePlasterBinder.note).toContain("DURABILITY, NOT STRENGTH");
+  });
+
+  it("is a DEFAULT and says so, because 2026-11-29 made it switchable", () => {
+    // *"It should be easy to switch, perhaps with a toggle to NHL."* A reader
+    // of this value must not take it for the only answer the app can give.
+    expect(limePlasterBinder.note).toContain("SWITCHABLE AS OF 2026-11-29");
+    expect(limePlasterBinder.note).toContain("limePricePerBagByBinder");
+  });
+});
+
+/**
+ * **The price keyed by the binder**, which is the 2026-11-26 defect turned into
+ * a shape that cannot repeat it: a `Record` over the binder union, so a third
+ * lime would be a type error here until somebody priced it.
+ *
+ * The tests below are about the COUPLING, not the figures. The two numbers are
+ * both placeholders and both allowed to move; what is not allowed is for the
+ * binder and the price to stop agreeing.
+ */
+describe("limePricePerBagByBinder", () => {
+  it("prices both binders, and the default binder is one of them", () => {
+    expect(Object.keys(limePricePerBagByBinder).sort()).toEqual([
+      "natural-hydraulic",
+      "type-s-hydrated",
+    ]);
+    expect(limePricePerBagByBinder[limePlasterBinder.value]).toBeDefined();
+  });
+
+  it("⚠ reuses plasterPriceDefaults.limePricePerBag rather than copying it", () => {
+    // Identity, not equality: the Plaster Master's own editable field starts
+    // from plasterPriceDefaults, so a copy here would be a second number to
+    // forget to change — the exact species of defect this map exists to
+    // prevent.
+    expect(limePricePerBagByBinder["type-s-hydrated"]).toBe(
+      plasterPriceDefaults.limePricePerBag,
+    );
+  });
+
+  it("⚠ keeps NHL materially dearer, which is what the toggle is choosing between", () => {
+    // If these ever converged, the cost half of Tommy's 2026-11-28 argument
+    // would have evaporated and the default would want revisiting. 2x is a
+    // deliberately loose floor on a gap currently around 5x.
+    const typeS = limePricePerBagByBinder["type-s-hydrated"].value;
+    const nhl = limePricePerBagByBinder["natural-hydraulic"].value;
+    expect(nhl).toBeGreaterThan(typeS * 2);
+  });
+
+  it("does not pass the NHL figure off as a quote anyone gave BI", () => {
+    const nhl = limePricePerBagByBinder["natural-hydraulic"];
+    expect(nhl.status).toBe("pending-BI-confirmation");
+    expect(nhl.note).toContain("NOT a");
+    // And it must keep saying the US premium is distribution rather than
+    // grade, since that is what makes the number worth checking locally.
+    expect(nhl.note).toContain("GEOGRAPHY, NOT GRADE");
   });
 });

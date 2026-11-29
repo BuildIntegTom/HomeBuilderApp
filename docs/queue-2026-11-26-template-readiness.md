@@ -652,3 +652,66 @@ purpose: a vapor-openness check should not get looser because a binder changed.
 - [ ] **The 3:1 / 2.5:1 / 2:1 three-coat schedule is still not built** — the app
       has two coats and a clay base on both sides. Unchanged by this addendum
       and unaffected by either binder decision.
+
+---
+
+## Addendum 9 — the binder becomes a dropdown (2026-11-29)
+
+> *"It should be easy to switch, perhaps with a toggle to NHL. We can default
+> type S if the structural values of the wall are coming from the braces.
+> Good work, continue"* — Tommy, 2026-11-29
+
+Two sentences, and the second one is a **condition on the default that was
+already met**: the wall's lateral capacity comes from bracing, screws and
+plywood, and `plasterShearIndicator` has returned `applicable: false` on every
+call since the day it was built. So nothing had to be made true — but it is
+worth saying that it is not a thing to maintain either. If a future stride ever
+did start reading plaster into the shear total, THAT is when the Type S default
+would need revisiting, and this is the note that says so.
+
+### Built
+
+- **A `Which lime` dropdown in the Plaster Master**, Type S hydrated (default)
+  or NHL — natural hydraulic lime, with a per-binder note under it saying
+  what the choice buys.
+- **`limePricePerBagByBinder`**, a `Record` over the binder union. This is the
+  2026-11-26 defect turned into a shape rather than a number: adding a third
+  lime is a type error until somebody prices it, and the Type S entry *is*
+  `plasterPriceDefaults.limePricePerBag` rather than a copy of it, so there is
+  still one figure and one place to change it.
+- **The toggle moves the price, unless he has typed his own in.** Replacing a
+  real supplier quote with a researched placeholder would be the same defect
+  pointed the other way, so the first hand edit of the Lime price field ends
+  the coupling and the row says so in words.
+- **The engineer's shear row now speaks on both settings.** On Type S it says
+  the Table 106.16 row is not claimable with this binder; on NHL it says the
+  binder *does* satisfy §104.4.6.2 and the figure is still not designable,
+  for all the other reasons. Silence on NHL would have left no way to tell the
+  toggle had done anything.
+- The Plaster Master's binder note, `limePlasterBinder`'s own note and the
+  superseded-value Review Log entry all follow the setting or record it.
+
+### The NHL price is a placeholder, and a soft one
+
+$50 per 50lb-equivalent bag, `pending-BI-confirmation`, sitting between
+Otterbein NHL 3.5 (~$59/50lb) and LimeWorks Ecologic PHL 3.5 (~$42/50lb).
+⚠ **Most of the US premium is import and distribution, not grade** —
+Saint-Astier NHL 3.5 is ~£16/25kg in the UK — so a project near a real
+supplier could land well under it and a pallet on freight well over it. Ask
+before quoting an NHL job off this number.
+
+### What did NOT change
+
+The **sand:lime ratios** (3:1 base, 2.5:1 float, 2:1 finish) are the same on
+either binder, as they were through both earlier decisions. The **perm figure**
+stays at 7.8 deliberately on either binder, for the reason in Addendum 8: a
+vapour-openness check should not get looser because a binder changed.
+
+### Still open, and now cheaper to answer
+
+- [ ] **Which climates should pick which.** The durability question from
+      Addendum 8 is unchanged on the facts — Type S carbonates only, NHL also
+      sets hydraulically, practitioner sources are cautious about hydrated lime
+      on humid-climate exteriors — but it is no longer a decision anything
+      is blocked on. A wet-climate project needs one dropdown, not a code
+      change. What nobody has written down is the rule for when to reach for it.

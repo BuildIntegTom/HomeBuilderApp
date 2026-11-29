@@ -187,6 +187,24 @@ would need **NHL** (NHL 3.5 or 5), not Type S hydrated.
 
 ### §2.2a — ✅ BINDER IS TYPE S HYDRATED LIME (DECIDED 2026-11-28)
 
+> **And switchable as of 2026-11-29, which is the part that matters for the
+> open question at the end of this section.** Tommy: *"It should be easy to
+> switch, perhaps with a toggle to NHL. We can default type S if the structural
+> values of the wall are coming from the braces."* The Plaster Master page
+> carries a **Which lime** dropdown; `limePlasterBinder` is now the default it
+> starts from rather than the only answer the app can give. Switching it moves
+> the lime price (`limePricePerBagByBinder`, which keys the price by the binder
+> so the 2026-11-26 defect below cannot recur silently), the engineer-only
+> shear comparison's sixth caveat, and the Plaster Master's own binder note.
+> His condition on the default was already satisfied and is not a thing to
+> maintain: lateral capacity comes from bracing, screws and plywood.
+>
+> So **the durability question further down this section is no longer a
+> decision anyone is blocked on** — a wet-climate project does not need a
+> code change or a new default, it needs one dropdown, and the quote follows it.
+> What is still unanswered is which climates should pick which, and nobody has
+> made that call.
+
 > **Tommy:** *"I would like to also default to switching back to type S
 > Western lime recipe and structural values. The shear value should be within
 > the wooden frame, I don't think it really matters if the lime is a little bit
