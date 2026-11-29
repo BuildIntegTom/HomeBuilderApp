@@ -13,7 +13,8 @@ import type { CatalogStatus } from "./types";
  * reason §105.6.1 forbids any membrane between straw and plaster. A BI panel
  * is a stud-framed, straw-filled panel whose lateral capacity comes from its
  * bracing, its screws and its plywood, and whose plaster (where there is any)
- * goes on over paper and lath. **None of these rows applies to it.**
+ * is stud-framed rather than a monolithic bale. **None of these rows
+ * applies to it.**
  *
  * ⚠ **AND THE TWO LIME ROWS CARRY A BINDER GATE ON TOP OF ALL THAT.**
  * §104.4.6.2 requires *"a binder comprised of hydraulic or natural
@@ -87,6 +88,6 @@ export const plasterShearReferenceStatus: {
   status: "pending-BI-confirmation",
   note:
     "IRC Appendix S Table 106.16, transcribed 2026-11-26 from the Ecobuild Network's \"Seismic Design Factors and Allowable Shears for Strawbale Wall Assemblies\" (26 Sep 2013), which reproduces the proposed code text in full. Derived from Ash et al. (2003) full-scale reversed-cyclic tests with a factor of safety of 2.5 on the clay rows, plus a further 10% reduction where strain-compatibility analyses were used. " +
-    "⚠ PENDING AND LIKELY TO STAY PENDING: this is not a Building Integrity value and no BI panel has been tested against it. Every row is a site-plastered straw-BALE wall with plaster bonded directly to the bales. A BI panel is stud-framed with plaster over paper and lath, so the mechanism the table measures — the bale core transferring shear between two bonded plaster skins — is absent by construction. " +
+    "⚠ PENDING AND LIKELY TO STAY PENDING: this is not a Building Integrity value and no BI panel has been tested against it. Every row is a site-plastered straw-BALE wall. A BI panel is STUD-FRAMED, so the mechanism the table measures — a monolithic bale core transferring shear between two bonded plaster skins — has no core to work through. ⚠ It is the FRAMING that rules the table out, not a membrane: his own film shows the plaster keyed directly into the straw over most of the face, with tar paper and lath only over the studs. " +
     "⚠ It is carried ONLY as a comparison figure, because Tommy asked for \"additional sheer value indicators that most certainly do not need to be used\". Nothing in the app's structural path may read it: the shear derivation sheet counts bracing, screws and plywood, and must go on doing exactly that.",
 };

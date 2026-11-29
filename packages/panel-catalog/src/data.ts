@@ -2379,7 +2379,7 @@ export const limePlasterBinder: CatalogValue<LimePlasterBinder> = {
     "air-entrained lime must NOT be used as a finishing lime — so there is no Type SA way out for a finish " +
     "coat. Mitigating, and the reason this is a defensible default rather than a gamble: BI's published exterior is " +
     "a membrane + wood-fibre board + rainscreen and is not plaster at all, finishes default OFF on a new project, " +
-    "and where lime IS chosen it goes over paper and lath rather than bonded directly to straw. " +
+    "and where lime IS chosen it is a rainscreened wall rather than a bare render. ⚠ It does NOT go over paper and lath everywhere, which this note used to say: his own film has the plaster keyed directly into the straw over most of the face, with tar paper and fibre lath on stainless staples only over the studs. " +
     "⚠ A point in Type S's favour that the NHL research under-read: the 2003 plaster test program that measured " +
     "about HALF the expected compressive strength used a NON-Type-S high-calcium hydrated lime. Type S is the " +
     "pressure-hydrated, fully-slaked grade with a cap on unhydrated oxide, so that result is not evidence against " +

@@ -890,3 +890,147 @@ standing there, so the duplicate is dropped rather than nudged.
       rather than a fix: at 15.5in wide there is no room for a box between the
       corner studs.
 - [ ] The three task chips spawned from earlier Tank work are still pending.
+
+---
+
+## Addendum 13 — E15 read at last, and it reverses (2026-11-29)
+
+> *"You can pull up my lime video in claude Chrome and watch it too. Get the
+> full download of one of two lime recipe strategies. I think I in some ways
+> want to reverse what I've done in my video and go from 3 to 1, to 2.5 to 1,
+> to two to one sand/lime for the three coats with a mesh in the float layer.
+> Nonetheless, the recipe is are all the same. This can either be added to the
+> Q or done when convenient."* — Tommy, 2026-11-29
+
+⚠ **I cannot watch video.** What follows is from the YouTube TRANSCRIPT of
+*E15: Lime Plaster* (16:25, 2026-09-14, https://youtu.be/meYTVdRf-cU) and from
+his own two comments under it. Timestamps are the transcript's. Nothing here
+is inferred from pictures.
+
+### ⭐ THE REVERSAL IS REAL, AND THE TRANSCRIPT SAYS SO IN ONE LINE
+
+> **13:22** — *"I pretty much followed my own recipe. **I'm starting limey,
+> real fat, and I'm getting leaner as I come out.**"*
+
+The film is **FAT inside → LEAN outside**. What he now wants is
+**3:1 → 2.5:1 → 2:1 sand:lime**, which is **LEAN inside → FAT outside** —
+the exact reverse, and it matches the 3:1 / 2.5:1 / 2:1 schedule already
+bookmarked in the catalog. **So the app's existing ratios are the NEW
+intention, not the filmed one.** That is the opposite of what
+`lime_plaster_how_to_video` assumed when it said the film and the spec agree.
+
+### The two strategies he meant, in his own comment
+
+> *"I really want to experiment with different fat/lean mixes for the final
+> coat. My understanding is that **a lean mix of 3:1 makes a brick like rough
+> texture, while a fat mix makes a buttery smooth finish**. I'll most likely
+> try both for the final coats."*
+
+So the choice is a FINISH-COAT choice and it is about TEXTURE, not strength.
+
+### Mesh: planned, not done, and it moved coats
+
+> *"One thing I was planning on doing and did not here just because of material
+> acquisition timing: **embed a thin alkaline resistant fiber mesh into the
+> float coat**. I used a lot of **chopped straw instead for fiber** because I
+> had that on hand. **I would like to embed a fiber mesh in the spring into the
+> first part of the finishing coat.**"*
+
+⚠ His 2026-11-29 message says *"a mesh in the float layer"*, which is the
+original plan. The comment says the mesh has since moved to **the first part
+of the finishing coat**. **Ask which one before building it.**
+
+### ✅ THE POZZOLAN, CONFIRMED FROM HIS OWN MOUTH
+
+> **1:08** *"are you mixing pylon into it?"* — and **1:59** *"I would like to
+> use some pylon, which is basically **a heat treated clay**"*
+
+*Pylon / palon* is the transcript mangling **pozzolan**, and **heat-treated
+clay is metakaolin** (calcined kaolin). This independently confirms his
+2026-11-29 answer. It does NOT give a proportion — the 15%-of-binder-volume
+figure and its factor-of-two conflict (Addendum 11) are still open.
+
+### ⭐ WHAT THE POZZOLAN BUYS: the recoat interval, and it is dramatic
+
+> **1:29** *"because lime reacts with carbon dioxide in the air, you're not
+> going to be able to put a second coat on for, I think, **several weeks**"*
+>
+> **2:21** *"that makes it possible to put **coat one on day one. And then on
+> day three**, after that sits for about one or two days, you can put the
+> second coat on, because mixing in that pozzolan has created enough structure
+> in that first coat to be able to receive the second coat **without it
+> slumping off**"*
+
+**Several weeks → one to two days.** That is a scheduling fact with real
+money in it and the app models none of it.
+
+### Substrate, and it corrects something the app had shipped
+
+> **3:01** *"putting **tar paper and fibre lath** and tape around the plaster
+> stops and penetrations"*
+>
+> **3:19** *"I'm basically using **the panelized straw bales that I have as the
+> key** for the majority of where the plaster is going to go. But **over the
+> studs, I'll have tar paper and fibre lath with stainless steel staples**."*
+
+⚠ **FIXED IN CODE 2026-11-29.** Four places said *"BI plaster goes over
+paper and lath"* flatly, and the plaster shear indicator used that as the
+reason IRC Table 106.16's mechanism is absent. It is the wrong reason: the
+plaster keys DIRECTLY into the straw over most of the face. **The framing is
+what rules the table out** — a BI panel is stud-framed and has no monolithic
+bale core — and the reason now says that instead.
+
+### Curing and mixing, all citable
+
+- **13:31** *"I **pre-soaked all of my lime putty for three or four days**,
+  except for this last batch — I ran out, so I just bought some and mixed it
+  up the same day."*
+- **11:34** *"Misting the walls. **Got to keep it damp so it won't crack.**"*
+- **12:30** *"… about seven days ago. I want to keep them damp, keep it
+  moist, **not too wet, not too saturated** so that pozzolanic set has time to
+  cure."*
+- **15:03** *"strategy here is to **mist it for probably another 3 to 7 days**,
+  just kind of taper off the water."*
+- **1:44** *"that lime cures and turns back into limestone by reacting with the
+  CO2. And so over time **it self-heals. It becomes stronger.**"*
+
+### The coats as actually built
+
+> **13:54** *"It's got **two coats** on it. I'm going to put **another third
+> coat kind of in two parts** on in the spring… we're just going to let these
+> first two coats cure over winter."*
+
+⚠ **The third coat is itself TWO PASSES**, which is where the mesh goes.
+A three-coat model with a single finish pass will not describe this.
+
+### Safety — belongs in any install guide section
+
+> **14:18** *"I knew lime was caustic, but found out what caustic means… it's
+> got a **pH level 12.5**. This will dry your hands out and melt them off. This
+> is not something to just play around in."*
+
+### His own honest verdict on the method
+
+> **15:35** *"Is it the cheapest option, the most labor friendly, the most
+> affordable route, the easiest thing to do? **Definitely not.**"*
+>
+> **15:48** *"mixing it in that tiny concrete mixer and literally just throwing
+> it on the wall. **I would not recommend my laborious strategy.** There's
+> definitely better equipment to do it."*
+
+He also names a referral for crews who are not BI: **Jim, Tallgrass Hearth and
+Home**, www.tallgrasshearthandhome.com.
+
+### ⚠ Queued, not built
+
+- [ ] **The three-coat schedule, in the new order:** 3:1 base → 2.5:1 float
+      → 2:1 finish, lean to fat. The app has TWO coats and a clay base on
+      both sides.
+- [ ] **Which coat gets the mesh** — his message says the float coat, his
+      comment says the first part of the finish coat. One sentence from him.
+- [ ] **The finish coat is two passes**, not one.
+- [ ] **Model the recoat interval**: 1 day / 2 days with pozzolan against
+      several weeks without. Nothing in the app knows a plaster schedule.
+- [ ] ⚠ **His spreadsheet's `finishCoatLime` is 3:1 and `confirmed`**; the
+      film and both messages say the finish is the FAT end. Do not overwrite a
+      confirmed value from a sentence — get his word on the spreadsheet.

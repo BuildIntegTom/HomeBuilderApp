@@ -125,7 +125,7 @@ export function plasterShearIndicator(
      left behind is exactly the failure this guards against. */
   const inapplicabilityReasons = [
     "Table 106.16 describes a site-plastered straw-BALE wall. A Building Integrity panel is a stud-framed, straw-filled panel, which the table does not cover.",
-    "The table's mechanism is the bale core transferring shear between two plaster skins bonded directly to the straw (IRC Appendix S §105.6.1 forbids any membrane between straw and plaster for exactly this reason). BI plaster goes over paper and lath, so that mechanism is absent by construction.",
+    "The table's mechanism is a monolithic BALE CORE transferring shear between two plaster skins bonded directly to the straw. A Building Integrity panel has no such core: it is stud-framed, so in-plane load goes through the studs and their fasteners, not through the straw. ⚠ Corrected 2026-11-29 from his own film, which says the opposite of what this reason used to say: the plaster keys DIRECTLY INTO THE STRAW over most of the face (\"I'm basically using the panelized straw bales that I have as the key for the majority of where the plaster is going to go\"), with tar paper and fibre lath on stainless staples only OVER THE STUDS. So the membrane is not what rules the table out — the framing is.",
     "The table requires mesh running continuous from sill plate to top plate, or lapped at least 8 inches (§106.10.1), stapled at 2in o.c. to the top plate and 4in at the sill. A pre-plastered panel's mesh stops at the panel edge inside cured plaster and cannot lap.",
     "Both faces must be plastered to the tabulated thickness; the table has no single-skin row.",
     "No Building Integrity panel has been tested against this table.",
