@@ -107,12 +107,13 @@ building form (a).**
 
 ### Suggested order inside tier 4
 
-1. A Review Log entry saying the ring roof is drawn but not costed — small,
-   honest, and it stops the app overstating itself in the meantime.
-2. Form (b) through the takeoff seam: the ring shed becomes real panels with
-   sheets, numbers, weight and price. This is what makes the two courtyard
-   tiles presentable.
-3. Form (a), after his answer on the courtyard-side water path.
+1. ~~A Review Log entry saying the ring roof is drawn but not costed.~~
+   → **Overtaken: item 2 was done instead, so the entry would have been false
+   the same day.** Two entries went in for what is STILL wrong — see
+   Addendum 17.
+2. [x] ~~Form (b) through the takeoff seam.~~ → **DONE 2026-11-29**, and the
+   problem was bigger than this line says. See Addendum 17.
+3. Form (a) — dropped by Tommy on 2026-11-26 (see Addendum 2). Nothing to do.
 
 ## Standing questions for his next check-in
 
@@ -1124,11 +1125,11 @@ now carry it and both carry a comment saying to change them together.
       sequestered**, so counting the slab would cut the claimed net benefit by
       about **two thirds**. ⚠ This is a number that goes in proposals.
 
-- [ ] **Decide whether the foundation belongs in the PRICE at all.** The slab
-      changes no dollar figure today. That may be right — Building Integrity
-      sells panels and the foundation may be somebody else's scope — but it
-      is currently unstated rather than decided. Carbon and money can go
-      different ways here, and probably should.
+- [x] ~~**Decide whether the foundation belongs in the PRICE at all.**~~
+      → **ANSWERED 2026-11-29 by Tommy: it does not.** *"For anything that
+      has a slab we will not be pouring it so we can derive some specs for it,
+      but no need to price it at all."* Carbon and money do go different ways,
+      as expected. See Addendum 16.
 
 - [ ] **Bump in / bump out**, still not started. The tile is honest about it.
 
@@ -1194,3 +1195,170 @@ ways out.
 
 Not reachable by default (the ridge column is 25.5in). It became reachable on
 2026-11-28 when the panel minimum dropped from 2ft to the panel depth.
+
+---
+
+## Addendum 16 — the foundation is a spec, not a line item (2026-11-29)
+
+> *"For anything that has a slab we will not be pouring it so we can derive
+> some specs for it, but no need to price it at all."* — Tommy, 2026-11-29
+
+This closes the last open question from Addendum 14, and it closes it the way
+the code already behaved — so **nothing about `price.total` changed**. What
+changed is that the behaviour is now a decision with his words attached
+(`foundationConcreteInPrice` in the catalog) instead of an omission nobody had
+ruled on.
+
+The two halves point opposite ways, on purpose:
+
+| | counts the concrete? |
+|---|---|
+| **Carbon** | **yes** — the building causes the pour whoever pays for it |
+| **Price** | **no** — Building Integrity sells panels; somebody else pours |
+
+### What the sheets say now
+
+Both the Material Totals row and the slab's Detail Guide end with *"Spec only
+— not in the price; Building Integrity does not pour the foundation."* That
+sentence is derived from `foundationConcreteInPrice.value`, not typed, so it
+cannot outlive the decision. A volume printed in a materials table otherwise
+reads like something somebody is charging for.
+
+### The spec he asked to derive
+
+The slab Detail Guide now carries the volumes rather than only the detail
+dimensions — total, slab, footer and stem wall, **plus cubic yards to order**,
+which is the unit the person pouring it actually buys in. On The Cindy that is
+1,667.9 ft³ = **61.8 cubic yards**. It is built from the same
+`slabBreakdownFt3` the carbon debit uses, so the guide and the totals cannot
+drift apart.
+
+⚠ His sentence was about the slab; it is recorded as the rule for **every**
+foundation type, because no other type is priced either and a reader comparing
+two foundations should not have to wonder whether one of them is quietly in the
+number. The other four concrete foundations still have no volume at all — that
+is Addendum 15's open item, unchanged.
+
+---
+
+## Addendum 17 — tier 4: a ring had TWO roofs (2026-11-29)
+
+> *"head on into tier 4"* — Tommy, 2026-11-29
+
+### ⚠ What the measurement actually found
+
+Addendum's own framing was *"the ring roof is drawn but not costed"*. That was
+half of it. The other half is worse: **a courtyard WAS being charged for a
+roof — the wrong one.**
+
+`simpleRoofPlanes` lays its planes over the BOUNDING BOX, so `deckPanelTakeoff`
+built a full gable deck roof across the whole square: over a courtyard that is
+open to the sky, on a building with no pair of opposite walls for a
+roof-catcher beam to span between. **That** roof was counted, weighed and
+priced. The tapered ring panels the 3D view drew were free.
+
+| Square Courtyard tile | the picture | the paperwork |
+|---|---|---|
+| panels | 40 tapered ring panels | 40 rectangular deck panels |
+| area | 1,416.7 sq ft up the slope | 1,577.6 sq ft |
+| price | nothing | about $39,400 |
+
+⚠ **The counts matching at 40 is a coincidence and it is the kind that hides
+a fault for a year.** The Octagon Courtyard drew **32** and charged for **44**.
+
+### ✅ What was built
+
+`apps/web/app/ringRoofTakeoff.ts` — the same one-takeoff shape
+`crossTiltTakeoff.ts` uses, called once by `page.tsx` and once by
+`Building3DView`, so the picture and the paperwork cannot be handed different
+numbers. The ring roof now reaches: the panel count, the straw weight, the
+total weight, the plywood sheet count, the board feet, the PRICE (the
+`roof-panel` coverage bucket), the export seam, the install numbering (roof
+phase, so `0124`–`0157` of 157 on the square tile), the section picker and its
+own Shop Fabrication sheets. `deckPanelTakeoff` refuses the roof on a ring, in
+words, pointing at the takeoff that does build it.
+
+**Measured after:** 40 ring roof panels in the count, 1,417 sq ft of coverage,
+**two** fabrication drawings for the whole ring (19¼″→48″ × 24 and
+19⅛″→48″ × 16) — Scheme B's promise of one jig per facet, kept.
+
+### ⚠ A length defect the takeoff exposed
+
+The 3D memo passed the **horizontal span** as the panel's length and then
+tilted the panel, so every panel reached only `span × cos(theta)` across the
+building: **7.4in short of the outer wall, all the way round**, at the default
+4/12. A panel's length is its own in-plane dimension — the RAFTER length —
+and `divideRingFacet`'s rake angles are in that same plane. Both get it now,
+and a test pins it.
+
+### ⚠ `computeFootprintAreaSqFt` is meaningless on a ring, and three live
+### call sites were reading it
+
+Its own doc comment says so — it shoelaces the interleaved corner array and
+traces a shape nobody drew, reading **1,712 sq ft** for a building whose floor
+is **1,344**. The three: the slab's concrete volume (added the day before,
+under a comment claiming it measured a courtyard as drawn), the roof membrane
+area fallback, and the floor underside's plaster. All three now use
+`footprintAreaWithHolesSqFt`.
+
+⚠ **And the first version of the new Review Log entry got it wrong in
+public.** It computed the court as `computeFootprintAreaSqFt -
+footprintAreaWithHolesSqFt` and printed **368 sq ft** for a 256 sq ft court.
+One good number minus one meaningless one is not a convention difference.
+Caught by reading the rendered sentence against a hand check (40ft square,
+12ft ring → 16 × 16). `footprintHoleAreaSqFt` now measures the hole directly
+and a test pins both numbers.
+
+### Still open on a courtyard, and now SAID in the Review Log
+
+- [ ] ⚠ **The FLOOR deck is laid across the courtyard** — 256 sq ft and about
+      $6,400 on the square tile, plus its panels, its joists, its straw, its
+      weight and its carbon credit. Not a quick fix:
+      `clipDeckPanelsToFootprint` asks the footprint for the span range at a
+      station and gets ONE interval back, while a station through a court has
+      two. A panel would have to become two panels part way along its run — a
+      change to the cut model, not a clamp on it.
+- [ ] ⚠ **A ring roof has no pitch control of its own.** Every facet is at
+      the catalog default 4/12 because there are no gable walls to read a rise
+      off. That default decides the panel length, the roof area and the price.
+
+### Found in passing, flagged rather than done
+
+- [ ] ⚠⚠ **`page.tsx` HAS GROWN PAST WHAT THE LINT GATE CAN ANALYSE, and
+      this stride is where it tipped.** The file is **22,400 lines / 1.26MB**.
+      On 2026-11-29 the edited copy bailed out of the React Compiler rules
+      **four times running** (three at a 12GB heap cap, once at 24GB) while
+      **HEAD's copy returned the full family on the first try at the same
+      cap** — a difference of 22,476 bytes, 1.8%. Raising the cap is
+      exhausted: 6GB, 12GB, 20GB and 24GB have all bailed on a file this size,
+      and 24GB is three times the machine's physical memory.
+
+      ⚠ **This is not a tooling annoyance, it is the correctness half of the
+      gate going dark.** All 83 `preserve-manual-memoization` findings and all
+      of `refs` / `purity` / `immutability` live in this one file. Every
+      future stride that touches it inherits the problem.
+
+      The fix is to split `page.tsx`. That is a large piece of work and it is
+      Tommy's call when it happens — but it now has a cost attached rather
+      than being tidiness. (The 16GB RAM arriving 8-10 December may or may not
+      help: the 24GB cap already exceeds physical memory, so more RAM makes
+      paging cheaper rather than raising the ceiling. **Re-measure before
+      assuming it fixed anything.**)
+
+- [ ] ⚠ **A THREE-loop footprint would get no roof at all and say nothing.**
+      The deck roof refuses whenever `footprintLoops` finds two or more loops,
+      and `ringRoofPlanes` builds only for exactly two — so a plan with two
+      courtyards would lose both roofs silently, and the deck's refusal
+      sentence would promise a ring takeoff that returned nothing. **Judged
+      unreachable today**: `addCourtyard` refuses a second courtyard outright
+      and nothing else makes a second loop (a Multiplex's interior walls do
+      not). Left unguarded on purpose rather than unnoticed; if a second court
+      is ever allowed, this is the first thing it breaks.
+
+- [ ] ⚠ **The project FASTENERS table is short by every roof panel's
+      screws.** They are in each panel's weight and on its Shop Fabrication
+      sheet, but the table's loop only adds the cross-tilted row — under a
+      comment claiming no other extra has a nailing schedule, which went stale
+      the day Tommy gave the roof one (2026-11-20). The comment is corrected;
+      the table is not, because fixing it moves a printed total on every
+      roofed building and that should not arrive by surprise.

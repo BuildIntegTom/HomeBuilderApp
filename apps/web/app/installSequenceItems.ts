@@ -84,6 +84,10 @@ export const INSTALL_PHASE_BY_FAMILY: Readonly<Record<string, { phase: InstallPh
   "Roof bearing": { phase: "roof-bearing", groupRank: 0 },
   "Ridge post": { phase: "roof-bearing", groupRank: 1 },
   "Ridge beam": { phase: "roof", groupRank: 0 },
+  /* ⚠ A courtyard ring's roof installs in the ROOF phase like any other
+     roof panel. Registered rather than left to `UNKNOWN_FAMILY_PHASE`, which
+     would have numbered the whole ring among the WALLS. */
+  "Ring roof": { phase: "roof", groupRank: 1 },
 };
 
 /**

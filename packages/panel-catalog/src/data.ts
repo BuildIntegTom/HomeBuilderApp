@@ -1205,6 +1205,39 @@ export const foundationTypesWithUnmodelledConcrete: readonly FoundationTypeDef["
   "basement",
 ];
 
+/**
+ * ⚠ **The foundation is a SPEC, not a line item.** Tommy, 2026-11-29, asked
+ * whether the foundation belonged in the price at all:
+ *
+ * > *"For anything that has a slab we will not be pouring it so we can derive
+ * > some specs for it, but no need to price it at all."*
+ *
+ * So the concrete this app measures is **output, not cost**. Building
+ * Integrity sells panels; somebody else pours the footer, the stem wall and
+ * the slab, and they need the dimensions and the volume to do it. Two
+ * consequences, and they point opposite ways on purpose:
+ *
+ * - **Carbon counts it.** `concreteEmbodiedCarbonKgPerFt3` is applied to the
+ *   full measured volume, because the net figure is straw sequestered MINUS
+ *   concrete emitted and the building really does cause that pour. Who writes
+ *   the cheque does not change the atmosphere.
+ * - **Price does not.** No foundation of any of the nine types has ever
+ *   reached `price.total`, so this decision confirms what the code already
+ *   did rather than changing it. What it changes is that the sheets now SAY
+ *   so: a volume printed in a materials table otherwise reads like something
+ *   somebody is charging for.
+ *
+ * His sentence was about the slab. It is recorded as the rule for every
+ * foundation type because no other type is priced either, and a reader
+ * comparing two foundations should not have to wonder whether one of them is
+ * quietly in the number.
+ */
+export const foundationConcreteInPrice: CatalogValue<boolean> = {
+  value: false,
+  status: "confirmed",
+  note: "Building Integrity does not pour the foundation (Tommy, 2026-11-29: 'we will not be pouring it so we can derive some specs for it, but no need to price it at all'), so measured concrete is a spec for whoever does pour it and never a dollar line. It still carries its embodied carbon — the building causes the pour whoever pays for it.",
+};
+
 // --- Thermally broken slab detail --------------------------------------------
 
 /** Footer/stem-wall/lip/foam dimensions (Tommy) — slabThicknessIn and

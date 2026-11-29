@@ -38,7 +38,8 @@ import {
   collapseNearZeroWalls,
   computeFieldFramingLayout,
   computeFloorPanelGrid,
-  computeFootprintAreaSqFt,
+  footprintAreaWithHolesSqFt,
+  footprintHoleAreaSqFt,
   classifyGableWindowsAgainstRunStop,
   computeGableTiledRow,
   type GableWallJointSpan,
@@ -54,14 +55,12 @@ import {
   computeRoofBearingSegments,
   computeSillRunWidths,
   computeTruckLoads,
-  computeTrussLayout,
   computeWallVerticalBandsForSlotWithMaxHeight,
   effectiveZonesForSlot,
   partitionLongHeaders,
   dragWallBounded,
   editWallLength,
   footprintIsAllRightAngles,
-  gapEndFor,
   findAbsorbedCornerWalls,
   findSubMinimumPanelWidths,
   discardLockedWidths,
@@ -122,7 +121,6 @@ import {
   NO_WALL_RUN_STOP,
   builtWallLengthsIn,
   totalBuiltWallPerimeterIn as totalBuiltWallPerimeterInPure,
-  isSlotBoxBeamCovered,
   zoneFromSlot,
   defaultSpanningHeaderBottomHeightIn,
   resolveSpanningHeaderPlacement,
@@ -233,9 +231,6 @@ import {
   BALE_FOUNDATION_GAP_DEFAULT_IN,
   SUBFLOOR_DEPTH_DEFAULT_IN,
   baleFoundationRingPlan,
-  baleFoundationTopFaceZIn,
-  buildDoubledStackPair,
-  buildFramingStackMembers,
   steelMeshPriceDefaults,
   type BaleFoundationFieldSpacingIn,
   BOX_BEAM_SIZE_DEFAULT,
@@ -286,7 +281,6 @@ import {
   jackStud2x4Wythes,
   jackStudConfigLabel,
   JACK_STUD_CONFIGS,
-  JACK_STUD_THICKNESS_IN,
   safetyGapSheetThicknessIn,
   PLATE_2X4_THICKNESS_IN,
   PLATE_2X4_WIDTH_IN,
@@ -314,6 +308,7 @@ import {
   OCTAGON_RING_DIAMETER_OPTIONS_FT,
   PLYWOOD_SHEET_AREA_SQFT,
   concreteEmbodiedCarbonKgPerFt3,
+  foundationConcreteInPrice,
   foundationTypesWithUnmodelledConcrete,
   concretePierDimensions,
   cornerPanelWidthIn,
@@ -558,6 +553,7 @@ import {
   ROOF_PITCH_OPTIONS_IN12,
 } from "./gableProfilePoints";
 import { computeCrossTiltTakeoff, crossTiltWallIdsFor, type CrossTiltTakeoffInput } from "./crossTiltTakeoff";
+import { computeRingRoofTakeoff } from "./ringRoofTakeoff";
 import { isGablePeakColumn } from "./panelInstances";
 import { applyDrawTimeBracing } from "./drawTimeBracing";
 import { standardPanelMembersFor } from "./standardPanelMembers";
@@ -574,7 +570,6 @@ import {
   MID_WALL_BEAM_HEADER_SNAP_THRESHOLD_IN,
   MID_WALL_BEAM_ROOFLINE_SNAP_THRESHOLD_IN,
   midWallBeamsToGeometry,
-  resolveMidWallBeamAssemblyHeightIn,
   type MidWallBeam,
   type MidWallBeamKind,
 } from "./midWallBeam";
@@ -660,7 +655,7 @@ import TopBar from "./TopBar";
 import AppFooter from "./AppFooter";
 import { viewerStopsForFootprint, type ViewerStop } from "./viewerMenus";
 import WindowSizeDiagram from "./WindowSizeDiagram";
-import { roleDisclaimers, type ViewerRole } from "./viewerRole";
+import { type ViewerRole } from "./viewerRole";
 import WallElevationDiagram, { type ElevationWall } from "./WallElevationDiagram";
 import styles from "./page.module.css";
 import elevationStyles from "./ElevationControls.module.css";
@@ -720,8 +715,8 @@ function gablePlanMitreKey(wallId: string, slotIndexInWall: number): string {
 
 const BEARING_ELIGIBLE_TYPES = new Set(["standard", "corner", "safety-oct-corner", "braced", "column"]);
 // Every real wall panel type, straw-filled or not (Safety/Gap included —
-// it's a real plywood wall panel, just with no straw cavity, see
-// strawSlots' own exclusion of it below).
+// it's a real plywood wall panel, just with no straw cavity, which is why
+// `strawWeight` filters it out again on top of this set).
 const WALL_PANEL_SLOT_TYPES = new Set(["corner", "safety-oct-corner", "standard", "safety-gap", "braced", "column"]);
 /** ⚠ His default, 2026-10-26: a real pitch, replacing a 16ft default RISE
  * that was never chosen as one — it was picked so the ridge always sat
@@ -3789,13 +3784,27 @@ export default function LayoutEditor() {
    * footer and stem wall went uncounted.
    *
    * Area and perimeter come from the drawn footprint, not a bounding box,
-   * so an octagon or a courtyard measures as drawn. The approximations are
-   * listed on `computeSlabFoundationConcreteVolume` itself.
+   * so an octagon or a courtyard measures as drawn.
+   *
+   * ⚠ **CORRECTION, 2026-11-29: this read `computeFootprintAreaSqFt` for its
+   * first day and that function is documented nonsense on a ring**, because it
+   * shoelaces the interleaved corner array and traces a shape nobody drew. So
+   * the sentence above was false for exactly the shape it named: the Square
+   * Courtyard's slab measured against **1,712 sq ft** where the building's
+   * floor is **1,344**. `footprintAreaWithHolesSqFt` walks the loops and
+   * subtracts the court.
+   *
+   * ⚠ The PERIMETER is deliberately still every wall on both rings. A
+   * courtyard's inner ring is load-bearing (his 2026-11-26 answer), so it has
+   * a footer and a stem wall of its own — the court takes concrete away from
+   * the slab and adds it to the perimeter.
+   *
+   * The approximations are listed on `computeSlabFoundationConcreteVolume`.
    */
   const slabBreakdownFt3 =
     foundationTypeId === "slab" && footprint
       ? computeSlabFoundationConcreteVolume(
-          computeFootprintAreaSqFt(footprint),
+          footprintAreaWithHolesSqFt(footprint),
           footprint.walls.reduce((sum, w) => sum + w.lengthFt, 0),
           slabFoundationDimensions,
         )
@@ -8101,14 +8110,16 @@ export default function LayoutEditor() {
     );
   }, [overlayWallSlots]);
 
-  // Every real wall panel across EVERY story (not just the ground floor) —
-  // used for the panel COUNT and other height-independent totals. Safety/Gap
-  // is a real wall panel (counted here) but, since it's just a plywood sheet
-  // now (Tommy), has no straw-filled cavity at all — strawSlots below
-  // excludes it so straw weight isn't overcounted.
+  /* Every wall slot across EVERY story, not just the ground floor — the
+     openings count and the Big Header count are read off it.
+
+     ⚠ Two derivations used to hang off this one (`allWallPanelSlots` and
+     `strawSlots`, the straw-bearing slots with Safety/Gap filtered out) and
+     both went dead in B34 stride 3b, when straw weight became per WALL rather
+     than per story. `strawWeight` does that same filter itself now, so the
+     panel COUNT is the only thing still derived from slots here — and it
+     counts instances, not slots. Removed 2026-11-29. */
   const allSlots = useMemo(() => stories.flatMap((s) => Object.values(s.wallSlots).flat()), [stories]);
-  const allWallPanelSlots = allSlots.filter((s) => WALL_PANEL_SLOT_TYPES.has(s.type));
-  const strawSlots = allWallPanelSlots.filter((s) => s.type !== "safety-gap");
   const openingCounts = useMemo(
     () => ({
       windows: allSlots.filter((s) => s.type === "window").length,
@@ -9392,6 +9403,35 @@ export default function LayoutEditor() {
   const crossTiltTakeoff = useMemo(() => computeCrossTiltTakeoff(crossTiltTakeoffInput), [crossTiltTakeoffInput]);
 
   /**
+   * ⚠ **A COURTYARD RING'S ROOF, and until 2026-11-29 the app had TWO of
+   * them disagreeing with each other.**
+   *
+   * The 3D view drew tapered ring panels from its own inline geometry, and
+   * `deckPanelTakeoff` laid a gable roof over the whole square — courtyard
+   * included — and counted, weighed and priced THAT. Measured on the Square
+   * Courtyard tile: 40 drawn panels covering 1,416.7 sq ft, against 40
+   * charged panels covering 1,577.6 sq ft, which is a coincidence of counts
+   * and nothing more (the Octagon Courtyard drew 32 and charged for 44). The
+   * deck roof refuses on a ring now; this is the roof.
+   *
+   * ⚠ The pitch and eave come from `deckPanelTakeoffInput`, the same two
+   * values every other roof piece is laid out from, and `Building3DView`
+   * builds this very takeoff from the props the JSX passes out of that same
+   * object — so the picture and the paperwork cannot be handed different
+   * numbers.
+   */
+  const ringRoofTakeoff = useMemo(
+    () =>
+      computeRingRoofTakeoff({
+        footprint,
+        depthIn: thicknessIn,
+        roofPitchIn12: deckPanelTakeoffInput.roofPitchIn12,
+        outerEaveHeightFt: deckPanelTakeoffInput.roofEaveHeightFt,
+      }),
+    [footprint, thicknessIn, deckPanelTakeoffInput],
+  );
+
+  /**
    * The Shop Fabrication sheet for every unique cross-tilted panel.
    *
    * > *"Let's finish B1 with the tilted gable panels populating upon draw,
@@ -9446,6 +9486,55 @@ export default function LayoutEditor() {
       return { ...group, run, fasteners, weightBreakdown };
     });
   }, [crossTiltTakeoff, densityLbFt3]);
+
+  /**
+   * The Shop Fabrication sheet for every unique TAPERED RING panel.
+   *
+   * ⚠ **This row had no sheet, no weight and no screws**, for the same
+   * reason the cross-tilted row had none before 2026-11-01: it existed only
+   * inside the 3D view. The panels here are the ones on screen — one takeoff
+   * builds both.
+   *
+   * ⚠ **Weighed like a deck panel, because it is one.** A tapered ring
+   * panel is joists, two structural lids and anti-twist girts, so its straw
+   * is the member-aware cavity volume rather than width x depth x length, and
+   * its fasteners are `computeRoofPanelSeamFastenerWeight` — the schedule
+   * Tommy gave the roof on 2026-11-20, read onto a roof panel it already
+   * covers. The MEAN of the two end widths goes in, because neither end's
+   * width is this panel's width.
+   */
+  const ringRoofFabricationGroups = useMemo(() => {
+    const densityKgM3 = densityLbFt3 * LB_FT3_TO_KG_M3;
+
+    return ringRoofTakeoff.groups.map((group) => {
+      const straw = computeStandardPanelStrawVolume(group.members, {
+        heightIn: group.lengthIn,
+        widthIn: group.meanWidthIn,
+        depthIn: group.depthIn,
+      });
+      const woodWeightKg = computeMemberSetWoodWeight(group.members).weightKg;
+      const fasteners = computeRoofPanelSeamFastenerWeight(group.meanWidthIn, group.lengthIn);
+      const weightBreakdown = computePanelWeightBreakdown({
+        /* Moot, as on every deck panel: the cavity is carved up by four 2x6
+           joists and the girts, so the member-aware volume is the override
+           and this is only its fallback. */
+        widthIn: 0,
+        strawWeightKgOverride: straw.strawVolumeFt3 * FT3_TO_M3 * densityKgM3,
+        thicknessIn: group.depthIn,
+        heightIn: group.lengthIn,
+        densityKgM3,
+        woodWeightKg,
+        fastenerWeightKg: fasteners.totalWeightKg,
+        /* Both faces are plywood-skinned and the straw never sees daylight,
+           so no plaster coat lands on this panel — same as every deck
+           panel. */
+        hasClayPlaster: false,
+        hasLimePlaster: false,
+      });
+      const facet = ringRoofTakeoff.facets[group.instances[0]!.facetIndex]!;
+      return { ...group, facet, straw, fasteners, weightBreakdown };
+    });
+  }, [ringRoofTakeoff, densityLbFt3]);
 
   const allInstances = useMemo(
     () =>
@@ -10280,12 +10369,17 @@ export default function LayoutEditor() {
    * pitch, where there are no roof planes to measure and it is the only
    * estimate there is. The note on screen says which one is being shown.
    */
-  const roofMembraneAreaSqFt = deckPanelTakeoff.coverageSqFt.roof;
+  /* ⚠ **The ring roof's coverage belongs here too, and HAD to be added the
+     moment the deck roof started refusing on a ring** — otherwise a
+     courtyard's membrane fell through to the plan-area fallback below, which
+     is both flat and (on a ring) meaningless. A ring roof is the one roof in
+     this app whose area is measured up its real slope by construction. */
+  const roofMembraneAreaSqFt = deckPanelTakeoff.coverageSqFt.roof + ringRoofTakeoff.coverageSqFt;
   const roofMembraneAreaIsSloped = roofMembraneAreaSqFt > 0;
   const intelloRoofAreaSqFt = roofMembraneAreaIsSloped
     ? roofMembraneAreaSqFt
     : footprint
-      ? computeFootprintAreaSqFt(footprint)
+      ? footprintAreaWithHolesSqFt(footprint)
       : 0;
   const intelloLayer = wallAssemblyLayers.find((l) => l.id === "intello-plus")!;
   const intelloRollWidthFt = (intelloLayer.rollWidthIn ?? 0) / 12;
@@ -10330,7 +10424,9 @@ export default function LayoutEditor() {
   // math as interior/exterior, just fed the footprint's own plan-view area
   // (the floor's underside area) instead of a wall-perimeter area.
   const hasSteelClaySkin = isBaleFoundationFloor && floorBottomSkinEnabled;
-  const plasterFloorBottomAreaSqFt = footprint ? computeFootprintAreaSqFt(footprint) : 0;
+  /* ⚠ Hole-aware: there is no floor under a courtyard, so there is no
+     steel-and-clay skin under one either. */
+  const plasterFloorBottomAreaSqFt = footprint ? footprintAreaWithHolesSqFt(footprint) : 0;
   const steelMeshCost = hasSteelClaySkin ? plasterFloorBottomAreaSqFt * steelMeshPricePerSqFt : 0;
   const plasterSideResults = {
     interior: hasClayPlaster
@@ -10972,11 +11068,19 @@ export default function LayoutEditor() {
     /* ⚠ The cross-tilted row's screws and nails, one copy per installed
        panel — his *"screw counts"*. Its own sheet computes the same items
        (see `crossTiltFabricationGroups`), so the project total and the sheet
-       are reading one schedule. The other fabricated extras — floor and roof
-       panels, beams, spanning headers — are still absent here, and that is
-       the deliberate state of play rather than an oversight: none of them has
-       a nailing schedule, which is why their sheets report fasteners as
-       unmodeled rather than zero. */
+       are reading one schedule.
+
+       ⚠ **THE SENTENCE THAT USED TO FOLLOW THIS IS NO LONGER TRUE, and it is
+       left corrected rather than deleted.** It said the other fabricated
+       extras are absent *"because none of them has a nailing schedule"*. A
+       floor panel, a beam and a spanning header still do not. **A ROOF PANEL
+       DOES**, since Tommy gave it one on 2026-11-20, and its sheet prints
+       those screws — so does a ring roof panel's, which reads the same
+       schedule. Those screws are in each panel's WEIGHT and on its SHEET but
+       not in this table, which means the project fastener total is short by
+       every roof panel on the building. Noticed 2026-11-29 while wiring the
+       ring roof; left alone deliberately, because adding it moves a printed
+       total on every roofed building and that is Tommy's to see coming. */
     for (const group of crossTiltFabricationGroups) {
       for (let copy = 0; copy < group.instances.length; copy++) accumulate(group.fasteners.items);
     }
@@ -11716,9 +11820,13 @@ export default function LayoutEditor() {
     /* The cross-tilted row on a shed's tall wall — real fabricated panels,
        and the last row in the building that this count did not know about. */
     crossTilt: crossTiltTakeoff.instances.length,
+    /* ⚠ **The courtyard ring's own roof** — real fabricated panels that
+       this count did not know about either, while it DID count the gable deck
+       roof the app refuses to build on a ring. */
+    ringRoof: ringRoofTakeoff.instances.length,
     /* ⚠ **B33 — and the Big Headers.** Counted on their own rather than by
        joining `WALL_PANEL_SLOT_TYPES`, which is deliberate: that set also
-       feeds `strawSlots`, and a Big Header holds no straw. A window or door
+       feeds the straw weight, and a Big Header holds no straw. A window or door
        slot is likewise absent from it and reaches this total through its own
        header/sill pair terms below. */
     bigHeader: allSlots.filter((slot) => slot.type === "big-header").length,
@@ -11729,6 +11837,7 @@ export default function LayoutEditor() {
     panelCounts.crossTilt +
     panelCounts.floor +
     panelCounts.roof +
+    panelCounts.ringRoof +
     panelCounts.windowPairs * 2 +
     panelCounts.doors +
     panelCounts.bigHeader;
@@ -11738,6 +11847,7 @@ export default function LayoutEditor() {
     panelCounts.crossTilt > 0 ? `${panelCounts.crossTilt} tilted gable` : null,
     panelCounts.floor > 0 ? `${panelCounts.floor} floor` : null,
     panelCounts.roof > 0 ? `${panelCounts.roof} roof` : null,
+    panelCounts.ringRoof > 0 ? `${panelCounts.ringRoof} ring roof` : null,
     panelCounts.windowPairs > 0
       ? `${panelCounts.windowPairs} window header/sill pair${panelCounts.windowPairs === 1 ? "" : "s"}`
       : null,
@@ -12050,6 +12160,9 @@ export default function LayoutEditor() {
     addCopies(spanningHeaderFabricationGroups);
     addCopies(floorRoofPanelFabricationGroups);
     addCopies(crossTiltFabricationGroups);
+    /* The ring roof's tapered panels, whose two structural lids are the
+       reason a courtyard's plywood count was short. */
+    addCopies(ringRoofFabricationGroups);
     return out;
   }, [
     roofBearingFabricationGroups,
@@ -12057,6 +12170,7 @@ export default function LayoutEditor() {
     spanningHeaderFabricationGroups,
     floorRoofPanelFabricationGroups,
     crossTiltFabricationGroups,
+    ringRoofFabricationGroups,
   ]);
 
   const everyFabricatedMember = useMemo(
@@ -12120,6 +12234,7 @@ export default function LayoutEditor() {
     addCopies(spanningHeaderFabricationGroups);
     addCopies(floorRoofPanelFabricationGroups);
     addCopies(crossTiltFabricationGroups);
+    addCopies(ringRoofFabricationGroups);
     return kg;
   }, [
     roofBearingFabricationGroups,
@@ -12127,6 +12242,7 @@ export default function LayoutEditor() {
     spanningHeaderFabricationGroups,
     floorRoofPanelFabricationGroups,
     crossTiltFabricationGroups,
+    ringRoofFabricationGroups,
   ]);
 
   /**
@@ -12178,11 +12294,22 @@ export default function LayoutEditor() {
       ),
     [crossTiltFabricationGroups],
   );
+  /* And the ring roof's, on the same footing again. It was absent, so a
+     courtyard reported a carbon credit for straw it was not counting. */
+  const ringRoofStrawWeightKg = useMemo(
+    () =>
+      ringRoofFabricationGroups.reduce(
+        (sum, group) => sum + group.weightBreakdown.strawOnlyWeightKg * group.instances.length,
+        0,
+      ),
+    [ringRoofFabricationGroups],
+  );
   const projectStrawWeightKg =
     strawWeight.weightKg +
     allRealPanelBuild.gablePanelStrawWeightKg +
     deckPanelStrawWeightKg +
-    crossTiltStrawWeightKg;
+    crossTiltStrawWeightKg +
+    ringRoofStrawWeightKg;
 
   const totalWeightKg =
     strawWeight.weightKg +
@@ -12420,6 +12547,22 @@ export default function LayoutEditor() {
         heightIn: (g) => g.highHeightIn,
         countsAsPanel: () => true,
       }),
+      /* ⚠ Added 2026-11-29. The courtyard ring's roof was the last
+         fabricated thing in this building not on the seam, which is exactly
+         why it was free — same sentence as the ridge beam's above. */
+      ...toExportableAssemblies({
+        panelType: "Ring roof",
+        groups: ringRoofFabricationGroups,
+        typeName: () => "Tapered Ring Roof Panel",
+        /* ⚠ BOTH end widths in the label, because a tapered panel has no
+           single width and a cut list that quotes one is wrong at the other
+           end. */
+        label: (g) =>
+          `Tapered Ring Roof Panel ${formatLengthIn(g.innerWidthIn, unitSystem)} to ${formatLengthIn(g.outerWidthIn, unitSystem)}`,
+        widthIn: (g) => g.meanWidthIn,
+        heightIn: (g) => g.lengthIn,
+        countsAsPanel: () => true,
+      }),
     ],
     [
       panelFabricationGroups,
@@ -12428,6 +12571,7 @@ export default function LayoutEditor() {
       spanningHeaderFabricationGroups,
       floorRoofPanelFabricationGroups,
       crossTiltFabricationGroups,
+      ringRoofFabricationGroups,
       ridgeBeamFabricationGroups,
       ridgeColumnFabricationGroups,
       unitSystem,
@@ -12569,6 +12713,19 @@ export default function LayoutEditor() {
         });
       }
     }
+    /* The ring roof goes round the building, so its facet's compass bearing
+       is its wall index and its offset along the facet's inner edge is its
+       position in that facet — the same two fields the deck row supplies.
+       Without them every ring panel would score 0 on both and the whole roof
+       would take one number. */
+    for (const group of ringRoofFabricationGroups) {
+      for (const inst of group.instances) {
+        runPositionByFamilyAndName.set(`Ring roof|${inst.name}`, {
+          wallIndex: clockwiseRank(inst.facing),
+          slotIndex: inst.innerAtIn,
+        });
+      }
+    }
 
     return computeInstallSequence(
       /* ⚠ **The join between the eight pipelines and the sort lives in
@@ -12598,6 +12755,7 @@ export default function LayoutEditor() {
     floorRoofPanelFabricationGroups,
     roofBearingFabricationGroups,
     crossTiltFabricationGroups,
+    ringRoofFabricationGroups,
   ]);
 
   /**
@@ -13003,6 +13161,15 @@ export default function LayoutEditor() {
             label: `Panel Fabrication: Roof Panel ${group.widthIn.toFixed(2)}in (${group.instances.length})`,
           });
         }
+        /* 7b. A courtyard ring's roof, in the same place in the packet — it
+           is the roof, and on a ring the loop above finds nothing. ⚠ Both end
+           widths in the label: a tapered panel has no single width. */
+        for (const group of ringRoofFabricationGroups) {
+          pages.push({
+            id: `shop-fab-${group.key}`,
+            label: `Panel Fabrication: Ring Roof Panel ${group.innerWidthIn.toFixed(2)}in to ${group.outerWidthIn.toFixed(2)}in (${group.instances.length})`,
+          });
+        }
       }
       /* 8. ⚠ **Truss plate / box beam LAST — his call, 2026-11-04:** *"Truss
          plate should be after all panel fab sheets and panel install pieces."*
@@ -13031,6 +13198,7 @@ export default function LayoutEditor() {
     spanningHeaderFabricationGroups,
     floorRoofPanelFabricationGroups,
     crossTiltFabricationGroups,
+    ringRoofFabricationGroups,
     shopDrawings,
     panelFabricationGroups,
     roofBearingFabricationGroups,
@@ -13645,7 +13813,12 @@ export default function LayoutEditor() {
            SLOPE, because that is the material bought and hung — the takeoff
            sums it per panel rather than off the footprint. */
         { type: "floor-panel", areaSqFt: deckPanelTakeoff.coverageSqFt.floor },
-        { type: "roof-panel", areaSqFt: deckPanelTakeoff.coverageSqFt.roof },
+        /* ⚠ **A ring roof joins the roof-panel rate, which is the whole
+           point of measuring it.** Its coverage is each tapered panel's own
+           trapezoid up the slope, summed per panel — the same reading the
+           deck's is. The two terms are never both non-zero: a ring refuses
+           the deck roof outright. */
+        { type: "roof-panel", areaSqFt: deckPanelTakeoff.coverageSqFt.roof + ringRoofTakeoff.coverageSqFt },
       ];
     return {
       /* ⚠ The BILLABLE area — whole square feet, floored — not the raw sum.
@@ -13685,6 +13858,7 @@ export default function LayoutEditor() {
     gableEaveHeightIn,
     deckPanelTakeoff,
     crossTiltTakeoff,
+    ringRoofTakeoff,
     /* B33 - a number, derived just above off the raw slots rather than off
        `stories` times a wall height. */
     bigHeaderAreaSqFt,
@@ -14253,6 +14427,64 @@ export default function LayoutEditor() {
    * fixed stride, that his spacing rule still holds anyway, and that the dodge
    * ADDED girts rather than saving any.
    */
+  /**
+   * ⚠ **WHAT A COURTYARD STILL GETS WRONG, said out loud.**
+   *
+   * The ring roof became real panels on 2026-11-29 — counted, weighed,
+   * priced, sheeted, numbered. Two things about a ring are still not right,
+   * and this app's standing habit is to REPORT an unbuildable or unfinished
+   * part rather than to refuse it, so they are named here with their numbers
+   * instead of being left for somebody to find in a quote.
+   */
+  const courtyardReviewEntries = useMemo(() => {
+    if (!footprint || !ringRoofTakeoff.isRing) return [];
+    /* ⚠ **The court measured as the HOLE, not as a difference of two
+       areas.** The first version of this entry did the subtraction and printed
+       368 sq ft for a 256 sq ft court, because `computeFootprintAreaSqFt` is
+       meaningless on a two-loop footprint and subtracting it from a good
+       number gives a bad one. Caught by reading the rendered sentence against
+       a hand check: 40ft square, 12ft ring, so the court is 16 x 16. */
+    const courtSqFt = footprintHoleAreaSqFt(footprint);
+    const floorSqFt = deckPanelTakeoff.coverageSqFt.floor;
+    const entries = [];
+    if (courtSqFt > 1) {
+      entries.push({
+        label: `The floor deck is laid ACROSS the courtyard — ${courtSqFt.toFixed(0)} sq ft of floor this building does not have`,
+        status: "pending-BI-confirmation" as const,
+        note:
+          `The courtyard is open to the sky and has no floor, but every floor panel on this building runs from one ` +
+          `outer wall to the opposite one, straight over it. So the ${floorSqFt.toFixed(0)} sq ft of floor coverage ` +
+          `priced here includes about ${courtSqFt.toFixed(0)} sq ft of court — roughly ` +
+          `$${(courtSqFt * PUBLIC_COVERAGE_RATE_PER_SQ_FT).toFixed(0)} at the $${PUBLIC_COVERAGE_RATE_PER_SQ_FT}/sq ft list rate, plus its panels, ` +
+          `its joists, its straw and its weight. ` +
+          `⚠ THE REASON IT IS NOT SIMPLY FIXED is that a deck panel is ONE continuous piece: ` +
+          `\`clipDeckPanelsToFootprint\` asks the footprint for the span range at each station and gets a single ` +
+          `interval back, while a station through a courtyard has TWO. Cutting the deck to the court means a panel ` +
+          `that becomes two panels part way along its run, which is a change to the cut model and not a clamp on it. ` +
+          `The ROOF no longer has this fault — the ring roof is tiled facet by facet, so it is an annulus by ` +
+          `construction. ` +
+          `⚠ Until it is fixed, a courtyard's floor count, floor price, straw weight and total weight all read high, ` +
+          `and the carbon credit reads high with them.`,
+      });
+    }
+    entries.push({
+      label: "A ring roof is drawn at the default pitch, because it has no pitch control of its own",
+      status: "pending-BI-confirmation" as const,
+      note:
+        `Every other roof in this app takes its pitch from the gable walls' own rise. A ring has no gable ends — ` +
+        `they are blocked on it, since there is no pair of opposite walls for a roof-catcher beam to span between — ` +
+        `so there is nothing to read a pitch off, and the whole ring falls back to the catalog default of ` +
+        `${DEFAULT_ROOF_PITCH_IN12}/12. Its ${ringRoofTakeoff.facets.length} facets are therefore all at ` +
+        `${DEFAULT_ROOF_PITCH_IN12}/12 with the courtyard side ` +
+        `${(ringRoofTakeoff.facets[0]?.innerHeightFt ?? 0).toFixed(1)}ft up and the outer eave at ` +
+        `${(ringRoofTakeoff.facets[0]?.outerHeightFt ?? 0).toFixed(1)}ft. ` +
+        `⚠ That is a DEFAULT NOBODY CHOSE for this building, not a decision — it decides the panel length, the ` +
+        `roof area, the price and how far the inner ring stands above the outer one. A ring needs its own pitch ` +
+        `dial.`,
+    });
+    return entries;
+  }, [footprint, ringRoofTakeoff, deckPanelTakeoff]);
+
   const girtBraceDodgeReviewEntries = useMemo(() => {
     const groups = deckPanelTakeoff.groups.filter(
       (group) => group.girtDodge.shiftedCount > 0 || group.girtDodge.crossesBraceCount > 0,
@@ -15083,6 +15315,7 @@ export default function LayoutEditor() {
       /* And behind THAT, because it is what explains them: the figure those
          crossings come from, and what snapping it onto the seams cost. */
       ...roofBracingReviewEntries,
+      ...courtyardReviewEntries,
       ...girtBraceDodgeReviewEntries,
       /* Beside it again: this one reports a part that is RIGHT but not as good
          as it could be, which ranks just under one that cannot be built. */
@@ -15372,6 +15605,7 @@ export default function LayoutEditor() {
     memberOverlapReviewEntries,
     deckMemberOverlapReviewEntries,
     roofBracingReviewEntries,
+    courtyardReviewEntries,
     girtBraceDodgeReviewEntries,
     gableBevelRefusedReviewEntries,
     gableMitreRefusedReviewEntries,
@@ -16267,15 +16501,23 @@ export default function LayoutEditor() {
   // check on what might not be on this but should be") — the genuinely
   // missing rollups, each honestly omitted (not a fabricated 0) when not
   // applicable to the current design.
+  /* ⚠ **Spec, not a line item** — his 2026-11-29 answer, printed rather
+     than left implicit. A volume in a materials table reads like something
+     somebody is charging for, and nobody here is: see
+     `foundationConcreteInPrice`. Read from the catalog rather than typed, so
+     the sentence cannot outlive the decision. */
+  const foundationSpecOnlyNote = foundationConcreteInPrice.value
+    ? ""
+    : " Spec only — not in the price; Building Integrity does not pour the foundation.";
   const foundationConcreteNote =
     foundationTypeId === "concrete-pier"
-      ? `${concretePierVolumeFt3.toFixed(1)} ft3 (${pierGrid.length} piers @ ${concretePierDimensions.diameterIn}in dia. x ${concretePierDimensions.depthFt}ft deep) → ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e embodied`
+      ? `${concretePierVolumeFt3.toFixed(1)} ft3 (${pierGrid.length} piers @ ${concretePierDimensions.diameterIn}in dia. x ${concretePierDimensions.depthFt}ft deep) → ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e embodied.${foundationSpecOnlyNote}`
       : /* ⚠ Itemised rather than given as one lump, because the slab is
            usually about half of it and the footer and stem wall together are
            the other half — a reader who only sees the total has no way to
            tell which assumption to argue with. */
         foundationTypeId === "slab" && slabBreakdownFt3
-        ? `${slabConcreteVolumeFt3.toFixed(1)} ft3 (${slabBreakdownFt3.slabFt3.toFixed(1)} slab at ${slabFoundationDimensions.slabThicknessIn}in + ${slabBreakdownFt3.footerFt3.toFixed(1)} footer ${slabFoundationDimensions.footerDepthIn}in x ${slabFoundationDimensions.footerWidthIn}in + ${slabBreakdownFt3.stemWallFt3.toFixed(1)} stem wall ${slabFoundationDimensions.stemWallThicknessIn}in x ${slabFoundationDimensions.stemWallHeightIn}in) → ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e embodied. Slab thickness and stem wall height are assumed placeholders; no interior footings, reinforcement or waste factor.`
+        ? `${slabConcreteVolumeFt3.toFixed(1)} ft3 (${slabBreakdownFt3.slabFt3.toFixed(1)} slab at ${slabFoundationDimensions.slabThicknessIn}in + ${slabBreakdownFt3.footerFt3.toFixed(1)} footer ${slabFoundationDimensions.footerDepthIn}in x ${slabFoundationDimensions.footerWidthIn}in + ${slabBreakdownFt3.stemWallFt3.toFixed(1)} stem wall ${slabFoundationDimensions.stemWallThicknessIn}in x ${slabFoundationDimensions.stemWallHeightIn}in) → ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e embodied. Slab thickness and stem wall height are assumed placeholders; no interior footings, reinforcement or waste factor.${foundationSpecOnlyNote}`
         : null;
   const floorJoistNote = floorJoistType
     ? `${joistLayout?.joists.length ?? 0} joists (${floorJoistType.label})`
@@ -17564,11 +17806,20 @@ export default function LayoutEditor() {
         )}
         {roofEnabled && footprint && ringRoofGableBlockReason(footprint) !== null && (
           <p className={styles.note}>
-            This courtyard ring&apos;s roof is tiled with tapered panels fanning across each facet — every one
-            reaching from the inner wall to the outer, so every joist bears at both ends and the roof needs no
-            hips. ⚠ It is drawn at the default {DEFAULT_ROOF_PITCH_IN12}/12; a ring roof has no pitch control of
-            its own yet.
+            This courtyard ring&apos;s roof is tiled with {ringRoofTakeoff.instances.length} tapered panels fanning
+            across its {ringRoofTakeoff.facets.length} facets — every one reaching from the inner wall to the outer,
+            so every joist bears at both ends and the roof needs no hips. They are counted, weighed, priced and given
+            their own Shop Fabrication sheets like any other panel, over{" "}
+            {ringRoofTakeoff.coverageSqFt.toFixed(0)} sq ft measured up the real slope.{" "}
+            {ringRoofTakeoff.facets[0]?.effectivelyIdentical
+              ? "Every panel on a facet is the same width to within 1/8in, so one jig and one press block cover the ring."
+              : null}{" "}
+            ⚠ It is drawn at the default {DEFAULT_ROOF_PITCH_IN12}/12; a ring roof has no pitch control of its own
+            yet, and the Review Log says what that decides.
           </p>
+        )}
+        {roofEnabled && ringRoofTakeoff.refusal !== null && (
+          <p className={styles.disclaimer}>⚠ {ringRoofTakeoff.refusal}</p>
         )}
         {roofEnabled && crossTiltTakeoff.instances.length > 0 && (
           <p className={styles.note}>
@@ -20901,7 +21152,23 @@ export default function LayoutEditor() {
               triggerCondition="Every thermally-broken-slab design — the footer/stem-wall/lip/foam/slab thermal-break detail."
               diagram={<SlabFoundationDiagram />}
               fastenerSchedule={[]}
-              notes={[foundationType.vaporNote, slabFoundationDimensions.note]}
+              /* ⚠ **The derived spec, on the page that details the slab.**
+                 Somebody else pours this, and the volumes are the reason the
+                 numbers exist at all — so they belong on the Detail Guide
+                 and not only in Material Totals. Built from
+                 `slabBreakdownFt3`, which is the same arithmetic the carbon
+                 debit uses, so the guide and the totals cannot disagree. */
+              notes={[
+                foundationType.vaporNote,
+                slabFoundationDimensions.note,
+                ...(slabBreakdownFt3
+                  ? [
+                      `Concrete volume at the current footprint: ${slabBreakdownFt3.totalFt3.toFixed(1)} ft3 total — ${slabBreakdownFt3.slabFt3.toFixed(1)} ft3 of slab (${slabFoundationDimensions.slabThicknessIn}in over the footprint), ${slabBreakdownFt3.footerFt3.toFixed(1)} ft3 of footer (${slabFoundationDimensions.footerDepthIn}in x ${slabFoundationDimensions.footerWidthIn}in) and ${slabBreakdownFt3.stemWallFt3.toFixed(1)} ft3 of stem wall (${slabFoundationDimensions.stemWallThicknessIn}in x ${slabFoundationDimensions.stemWallHeightIn}in). About ${(slabBreakdownFt3.totalFt3 / 27).toFixed(1)} cubic yards to order.`,
+                      `Embodied carbon: ${embodiedCarbon.concreteCO2eKg.toFixed(1)} kg CO2e emitted (debit). Running net for the whole build: ${embodiedCarbon.netCO2eKg >= 0 ? "+" : ""}${embodiedCarbon.netCO2eKg.toFixed(1)} kg CO2e.`,
+                      `Measured from the drawn footprint, not a bounding box. The slab is taken over the whole footprint (it really stops on the ${slabFoundationDimensions.lipShelfWidthIn}in lip shelf, so this runs a few percent high), the footer and stem wall run the full perimeter with no corner deduction, and there are no interior footings, no reinforcement and no waste factor.${foundationSpecOnlyNote}`,
+                    ]
+                  : [])
+              ]}
               role={role}
             />
           ) : foundationType.id === "rubble-trench-beam" ? (
@@ -22225,6 +22492,100 @@ export default function LayoutEditor() {
                 `renderDeckPanelSheet`. The floor half of this same array is
                 rendered at the top of this section, ahead of the walls. */}
             {floorRoofPanelFabricationGroups.filter((g) => g.kind === "roof").map(renderDeckPanelSheet)}
+
+            {/* ⚠ **A COURTYARD RING'S ROOF — its first sheet ever**, in the
+                roof's place in the packet. Before 2026-11-29 this roof existed
+                only inside a 3D memo, so there was nothing to print. */}
+            {ringRoofFabricationGroups.map((group) => {
+              const noteId = `shop-fab-${group.key}`;
+              return (
+                <StickyNote
+                  key={group.key}
+                  id={noteId}
+                  label={`Panel Fabrication: Ring Roof Panel ${formatLengthIn(group.innerWidthIn, unitSystem)} to ${formatLengthIn(group.outerWidthIn, unitSystem)} (${group.instances.length})`}
+                  isOpen={openNoteIds.has(noteId)}
+                  isFullscreen={fullscreenNoteId === noteId}
+                  cascadeIndex={noteOpenOrder.indexOf(noteId)}
+                  onClose={() => handleToggleNote(noteId)}
+                  onToggleFullscreen={() => handleToggleNoteFullscreen(noteId)}
+                  onPrint={() => handlePrintNote(noteId)}
+                >
+                  <p className={`${styles.note} print-hidden-chrome`}>
+                    Fabricator/detailer document — one sheet per unique tapered ring panel, with the same to-scale
+                    lettered view and cut list every other panel gets. These are the panels the 3D view builds, from
+                    one takeoff, so this sheet and the model cannot describe different panels.
+                  </p>
+                  <PanelFabricationPage
+                    panelNumbers={panelNumberContext}
+                    /* His roof colour, 2026-11-04 — a ring roof is a roof. */
+                    typeLabel="Ring Roof Panel"
+                    accentColor={panelSheetAccentColor("roof")}
+                    title={`Panel Fabrication — Ring Roof Panel (${formatLengthIn(group.innerWidthIn, unitSystem)} to ${formatLengthIn(group.outerWidthIn, unitSystem)})`}
+                    panelDescription={
+                      <>
+                        A roof panel for a courtyard ring, which is a <strong>trapezoid</strong> rather than a
+                        rectangle: it is{" "}
+                        <strong>{formatLengthIn(group.innerWidthIn, unitSystem)}</strong> wide at the courtyard end
+                        and <strong>{formatLengthIn(group.outerWidthIn, unitSystem)}</strong>{" "}
+                        at the outer eave, because a ring&apos;s outer edge is longer than its inner one.{" "}
+                        <strong>
+                          Its two side joists are therefore NOT parallel — each leans{" "}
+                          {group.rakeDeg.toFixed(2)}&deg; off square and is cut{" "}
+                          {formatLengthIn(group.joistLengthIn, unitSystem)}{" "}
+                          long, which is longer than the panel&apos;s own{" "}
+                          {formatLengthIn(group.lengthIn, unitSystem)}.
+                        </strong>{" "}
+                        Every anti-twist girt is cut to the panel&apos;s width <em>at its own station</em>, which
+                        changes all the way down — one cut length for all of them would be right in at most one
+                        place. Both lids are structural, as on every deck panel: a plywood skin faced with 2x4s laid
+                        edge to edge, the last ripped to fit.{" "}
+                        <strong>
+                          It spans the full width of the building, inner wall to outer wall, so both of its joists
+                          bear at both ends
+                        </strong>{" "}
+                        — Tommy&apos;s <em>&quot;they need their joists to all bear on the panel below it&quot;</em>,
+                        which is why a ring roof has no hip panels at all. It is panel{" "}
+                        {group.instances.map((i) => i.name).join(", ")} of {ringRoofTakeoff.instances.length} on this
+                        roof, on the {group.facet.facing} facet, whose {formatLengthIn(group.facet.innerEdgeIn, unitSystem)}{" "}
+                        inner edge the panels sum to exactly.
+                      </>
+                    }
+                    widthIn={group.meanWidthIn}
+                    heightIn={group.lengthIn}
+                    members={group.members}
+                    instances={withPanelTags(
+                      "Ring roof",
+                      group.instances.map((i) => ({
+                        name: i.name,
+                        note: `${formatLengthIn(i.innerAtIn, unitSystem)} along the ${i.facing} facet's inner edge`,
+                      })),
+                    )}
+                    weightBreakdown={group.weightBreakdown}
+                    loadBearingCapacity={{
+                      status: "pending-BI-confirmation",
+                      note: "No load-bearing figure exists for a tapered ring panel. It is a roof panel: it carries roof load onto the two walls it bears on and nothing stands on it.",
+                    }}
+                    shearValue={{
+                      status: "pending-BI-confirmation",
+                      note: "No shear figure either, and no diagonal bracing — the roof bracing figure is refused on a ring, for the same reason it is refused on an octagon. Whatever diaphragm value this panel has would come from its two plywood lids and their nailing.",
+                    }}
+                    role={role}
+                  />
+                  <p className={styles.note}>
+                    Draft — and two things on this sheet are worth a fabricator&apos;s eye.{" "}
+                    <strong>
+                      The fastener counts are the roof panel&apos;s seam schedule read onto this panel&apos;s mean
+                      width
+                    </strong>{" "}
+                    (Tommy, 2026-11-20: GRKs at 18in o.c. on all the seams plus a truss screw at each), which is the
+                    schedule a roof panel has rather than one written for a trapezoid. And the whole ring is drawn at
+                    the default {DEFAULT_ROOF_PITCH_IN12}/12 pitch, because a ring roof has no pitch control of its
+                    own yet — that number sets this panel&apos;s {formatLengthIn(group.lengthIn, unitSystem)}
+                    length. See the Review Log.
+                  </p>
+                </StickyNote>
+              );
+            })}
 
             {/* ⚠ **TRUSS PLATE AND BOX BEAM LAST — his call, 2026-11-04.**
 

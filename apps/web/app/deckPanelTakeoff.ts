@@ -8,6 +8,7 @@ import {
   roofBandCutPlanAreaSqFt,
   roofBandCutToMitre,
   roofBearingBands,
+  ringRoofGableBlockReason,
   roofNeedsRidgeBeam,
   simpleRoofPlanes,
   type CompassDirection,
@@ -601,7 +602,21 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
   // --- Roof ----------------------------------------------------------------
   let roofRefusal: string | null = null;
   let roofCoverageSqFt = 0;
-  if (roofPitchIn12 === undefined || roofEaveHeightFt === undefined) {
+  /* ⚠ **A RING'S ROOF IS NOT THIS ROOF, and it used to be built anyway.**
+     `simpleRoofPlanes` lays its planes over the BOUNDING BOX, so a courtyard
+     ring got a full gable roof across the whole square — over the courtyard
+     that is open to the sky, on a building with no pair of opposite walls for
+     a roof-catcher beam to span between. Measured on the Square Courtyard
+     tile 2026-11-29: **40 rectangular roof panels and 1,577.6 sq ft of
+     priced coverage**, none of which the 3D view would draw, while the
+     tapered ring panels it DID draw were free.
+     `computeRingRoofTakeoff` answers for a ring's roof now. The floor is
+     untouched — a ring does have a floor, although it still spans the
+     courtyard; see the Review Log. */
+  const ringReason = ringRoofGableBlockReason(footprint);
+  if (ringReason !== null) {
+    roofRefusal = `${ringReason} So this deck roof is not built; the ring roof's own takeoff builds it instead.`;
+  } else if (roofPitchIn12 === undefined || roofEaveHeightFt === undefined) {
     /* Not a refusal in the sense of something going wrong: with no resolved
        pitch there is no plane to lay a panel on, and a guessed one cut
        through his gable panels the last time it was tried. */

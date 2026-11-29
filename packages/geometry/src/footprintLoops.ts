@@ -185,6 +185,26 @@ export function footprintAreaWithHolesSqFt(footprint: Footprint): number {
 }
 
 /**
+ * The area of the COURTYARDS alone — the holes, not the building.
+ *
+ * ⚠ **Do not reach for `computeFootprintAreaSqFt(fp) - footprintAreaWithHolesSqFt(fp)`
+ * instead.** It looks like the same number and is not, because the first of
+ * those two shoelaces the interleaved corner array and, as its neighbour's
+ * doc comment above says, gives nonsense as soon as there is a second loop. On
+ * the Square Courtyard tile that subtraction reads **368 sq ft** where the
+ * court is **256**: the difference is not a convention, it is one good number
+ * minus one meaningless one. Measured 2026-11-29, after it had already been
+ * printed in the Review Log.
+ */
+export function footprintHoleAreaSqFt(footprint: Footprint): number {
+  let area = 0;
+  for (const loop of footprintLoops(footprint)) {
+    if (!loop.isOuter) area += Math.abs(loop.signedDoubleArea) / 2;
+  }
+  return area;
+}
+
+/**
  * Add a courtyard: a second loop, inset from the outer one by `insetFt`, wound
  * the other way.
  *

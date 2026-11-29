@@ -17,7 +17,6 @@ import {
   isSlotBoxBeamCovered,
   builtWallSpan,
   simpleRoofPlanes,
-  ringRoofPlanes,
   defaultTransparentRoofFacing,
   panelSlotBoxes3D,
   wallAxis,
@@ -35,6 +34,7 @@ import { NAMED_PANEL_TYPE_COLORS } from "./panelColors";
 import { resolveBracedStyle } from "./bracedStyle";
 import { gableTileRoofTopLiftIn, gableWindowCapHeightsIn, gableWindowFit } from "./gableProfilePoints";
 import { computeCrossTiltTakeoff } from "./crossTiltTakeoff";
+import { computeRingRoofTakeoff } from "./ringRoofTakeoff";
 import { standardPanelMembersFor } from "./standardPanelMembers";
 import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import PanelLabel from "./PanelLabel";
@@ -55,8 +55,6 @@ import {
   ridgeBeamLayout,
   ridgeBeamUndersideFt,
   columnStorySegments,
-  divideRingFacet,
-  buildTaperedPanelMembers,
   STEEL_MESH_THICKNESS_IN,
   SUBFLOOR_DEPTH_DEFAULT_IN,
   BOX_BEAM_SIZE_DEFAULT,
@@ -2604,64 +2602,33 @@ export default function Building3DView({
 
   /* A COURTYARD RING's roof: tapered panels fanning across each facet.
      Scheme B — no hips, every panel reaching from the inner wall to the
-     outer one, which is what makes every joist bear at both ends. */
+     outer one, which is what makes every joist bear at both ends.
+
+     ⚠ **This memo used to BE the ring roof**, geometry and all, and that is
+     why the roof reached the picture and no document: no count, no materials,
+     no weight, no screws, no price, no shop sheet. One takeoff now answers
+     for the view and the paperwork alike — see `ringRoofTakeoff.ts`, which
+     also fixes the panel length this memo had wrong (it passed the horizontal
+     SPAN and then tilted the panel, leaving every one of them 7.4in short of
+     the outer wall at 4/12). */
   const ringRoofRenderData = useMemo(() => {
-    if (!footprint || !showRoofPanels || roofPitchIn12 === undefined || roofEaveHeightFt === undefined) return [];
-    const planes = ringRoofPlanes(footprint);
-    if (!planes) return [];
-
-    const out: {
-      id: string;
-      anchorX: number;
-      anchorZ: number;
-      anchorYFt: number;
-      rotationRad: number;
-      tiltRad: number;
-      members: PanelMember[];
-    }[] = [];
-    const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-
-    for (const [planeIndex, plane] of planes.entries()) {
-      const innerEdgeIn = dist(plane.innerStart, plane.innerEnd) * IN_PER_FT;
-      const outerEdgeIn = dist(plane.outerStart, plane.outerEnd) * IN_PER_FT;
-      const spanIn = plane.spanFt * IN_PER_FT;
-      const division = divideRingFacet({ innerEdgeIn, outerEdgeIn, spanIn });
-      if (division.refusal !== null) continue;
-
-      /* The facet's inner edge is the datum: panels repeat along it and span
-         outward. ⚠ A ring roof is HIGH AT THE COURTYARD and falls outward
-         (his 2026-10-22 answer), so the panel descends as it goes, which is
-         the opposite sign from a gable's climb to the ridge. */
-      const innerLenFt = dist(plane.innerStart, plane.innerEnd);
-      if (innerLenFt <= 0) continue;
-      const ux = (plane.innerEnd.x - plane.innerStart.x) / innerLenFt;
-      const uy = (plane.innerEnd.y - plane.innerStart.y) / innerLenFt;
-      const rotationRad = Math.atan2(uy, ux);
-      const tiltRad = -Math.atan2(roofPitchIn12, 12);
-      const innerHeightFt = roofEaveHeightFt + (plane.spanFt * roofPitchIn12) / 12;
-
-      for (const panel of division.panels) {
-        const built = buildTaperedPanelMembers({
-          kind: "roof",
-          innerWidthIn: panel.innerWidthIn,
-          outerWidthIn: panel.outerWidthIn,
-          depthIn: thicknessIn,
-          lengthIn: spanIn,
-        });
-        if (built.refusal !== null) continue;
-        const alongFt = panel.innerAtIn / IN_PER_FT;
-        out.push({
-          id: `ring-${planeIndex}-${panel.index}`,
-          anchorX: plane.innerStart.x + ux * alongFt,
-          anchorZ: plane.innerStart.y + uy * alongFt,
-          anchorYFt: innerHeightFt,
-          rotationRad,
-          tiltRad,
-          members: built.members,
-        });
-      }
-    }
-    return out;
+    if (!showRoofPanels) return [];
+    const takeoff = computeRingRoofTakeoff({
+      footprint,
+      depthIn: thicknessIn,
+      roofPitchIn12,
+      outerEaveHeightFt: roofEaveHeightFt,
+    });
+    const membersByGroup = new Map(takeoff.groups.map((g) => [g.key, g.members]));
+    return takeoff.instances.map((instance) => ({
+      id: instance.id,
+      anchorX: instance.world.anchorX,
+      anchorZ: instance.world.anchorZ,
+      anchorYFt: instance.world.anchorYFt,
+      rotationRad: instance.world.rotationRad,
+      tiltRad: instance.world.tiltRad,
+      members: membersByGroup.get(instance.groupKey) ?? [],
+    }));
   }, [footprint, showRoofPanels, roofPitchIn12, roofEaveHeightFt, thicknessIn]);
 
   const ridgeRenderData = useMemo(() => {

@@ -182,6 +182,79 @@
   | 6144 | FATAL crash at 5.4GB, then bail, then bail — **0 of 3** |
   | 12288 | full, full, bail, bail, bail, bail, bail, full — **3 of 8** |
   | 20480 | bail — **0 of 1** |
+  | 24576 | bail — **0 of 1** |
+
+  ⚠⚠ **LATER THE SAME DAY, THE BEST EVIDENCE YET, AND IT IS NOT A COIN
+  TOSS: THE FILE'S SIZE IS THE VARIABLE.** On the ring-roof stride, `page.tsx`
+  bailed **four times running** — three at 12288 and one at 24576 — and then
+  **HEAD's own copy of the same file, at the same cap, in the same minutes,
+  returned the full family on the FIRST TRY** (130 / pmm 83 / refs 2 /
+  purity 1 / immutability 1).
+
+  | file | bytes | runs |
+  |---|---|---|
+  | HEAD `page.tsx` | 1,239,965 | full family, **1 of 1** |
+  | the edited `page.tsx` | 1,262,441 | **0 of 4** (12288 x3, 24576 x1) |
+
+  **+22,476 bytes, +1.8%, is the only thing that differs.** That does NOT
+  contradict the note above ruling size out: that one was measured across a
+  **692-byte, 0.06%** growth, which is thirty times smaller. A 0.06% growth did
+  not move it; a 1.8% growth appears to.
+
+  ⚠ **So raising the cap is finished as a strategy** — 6144, 12288, 20480 and
+  24576 have all now bailed on a file this size, and 24576 is three times the
+  machine's physical memory. Nothing you can pass to node fixes this.
+
+  ⚠ **WHAT TO DO INSTEAD, and do this FIRST rather than re-rolling:** lint
+  HEAD's copy of the file beside yours.
+
+  ```
+  git show HEAD:apps/web/app/page.tsx > apps/web/app/__tmp_head.tsx
+  (cd apps/web && node --max-old-space-size=12288 ../../node_modules/eslint/bin/eslint.js app/__tmp_head.tsx -f json)
+  rm apps/web/app/__tmp_head.tsx
+  ```
+
+  It costs one run and it tells you which of two very different situations you
+  are in. **HEAD bails too** → the environment is degraded on both sides, the
+  gate is unverified, re-roll. **HEAD gets the family and yours does not** →
+  your own diff pushed the file past the threshold, and no number of re-rolls
+  will change that. Say so, and report the four non-compiler rules (which DO
+  report on a bailed run) as what was measured.
+
+  ⚠ **DELETE THE PROBE, and check with `git status` rather than by eye.** The
+  `rm` on this stride ran from the wrong working directory and left
+  `__tmp_head3d.tsx` sitting in `apps/web/app`; `git status --porcelain` found
+  it. A leftover probe has already once inflated both the lint count and the
+  test count (see the 2026-11-22 note).
+
+  ⚠ **THE REAL FIX IS THAT `page.tsx` IS 22,400 LINES AND 1.26MB.** Every
+  one of the 83 `preserve-manual-memoization` findings is in this one file, so
+  the gate's whole correctness half rides on a file that has now grown past
+  what the React Compiler will finish analysing. Splitting it is queued — see
+  `docs/queue-2026-11-26-template-readiness.md`. Until then, expect any stride
+  that adds a thousand lines here to cost you the compiler family.
+
+- ⚠ **`computeFootprintAreaSqFt` RETURNS A MEANINGLESS NUMBER ON A
+  COURTYARD, and it will not tell you.** It shoelaces the interleaved corner
+  array, so with two loops it traces a shape nobody drew — **1,712 sq ft for a
+  Square Courtyard whose floor is 1,344**. Its neighbour's doc comment has said
+  so since the ring was built; three live call sites in `page.tsx` were reading
+  it anyway (2026-11-29): the slab's concrete volume, the roof membrane
+  fallback and the floor underside's plaster. Use `footprintAreaWithHolesSqFt`,
+  or `footprintHoleAreaSqFt` for the court alone.
+
+  ⚠ **And do NOT get the court by subtracting one from the other.** That
+  reads **368** for a 256 sq ft court — one good number minus one meaningless
+  one is not a convention difference. It shipped into the Review Log for one
+  build and was caught by reading the rendered sentence against a hand check
+  (40ft square, 12ft ring → 16 x 16).
+
+- ⚠ **A half-written `.next/dev/types/*.d.ts` fails `tsc --noEmit` in
+  apps/web and NONE of it is your code.** Stopping the dev server mid-write
+  leaves a truncated generated file (seen 2026-11-29: `routes.d.ts` cut off
+  inside a string, 8 syntax errors in `routes.d.ts` and `validator.ts`). Every
+  error path starts with `.next/`, which is the tell. `rm -rf .next/dev/types`
+  and re-run; Next regenerates it. Do not go looking in `app/` for it.
 
   ⚠ **20480 BAILS TOO, so headroom is not the answer at any size.** It was
   tried precisely because 12288 had just failed three times running; it
