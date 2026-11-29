@@ -2395,6 +2395,65 @@ export const limePlasterBinder: CatalogValue<LimePlasterBinder> = {
     "does not need a code change or a new decision — it needs one dropdown, and the quote follows.",
 };
 
+/**
+ * **How much pozzolan, and which one.** Tommy, 2026-11-29:
+ *
+ * > *"For any amount of lime that is in the plaster mix, There is a 15% of
+ * > binder volume addition of pozzolon. This is primarily metakaolin. So
+ * > 2.5:1 sand/lime where we are mixing 5 gal of lime with 12.5 gal of sand
+ * > there's something in the range of like ... 1.5 quarts of pozzolon."*
+ *
+ * ⚠⚠ **HIS RULE AND HIS WORKED EXAMPLE DISAGREE BY A FACTOR OF TWO,
+ * which is why this is `pending-BI-confirmation` and not `confirmed`.** 15% of
+ * a 5 gal binder is 0.75 gal, i.e. **3 quarts**. 1.5 quarts is **7.5%**. The
+ * rule is stated flatly and the quarts are hedged (*"something in the range of
+ * like ..."*), so the rule is what is encoded here — but a factor of two on
+ * a binder addition is not a rounding, and nothing should price a real job off
+ * this until he says which is right.
+ *
+ * ⚠ **The denominator is the LIME ALONE, not the whole batch.** *"For any
+ * amount of lime that is in the plaster mix"* — lime is the binder, sand is
+ * aggregate, chopped straw is fibre. On his 2.5:1 exterior finish that is 15%
+ * of 1 part in 3.5, about **4.3% of the wet mix**. Reading it against total
+ * volume would put in roughly 3.5x too much pozzolan.
+ *
+ * ⚠ **NOTHING CONSUMES THIS YET.** The Plaster Master mixes sand, clay,
+ * lime and chopped straw, so the pozzolan is still absent from every quote,
+ * materials list and cut list. The value exists so the figure sits where a
+ * price can reach it instead of in prose — the explicit lesson of the
+ * 2026-11-26 lime-price defect — and so the build that wires it in has a
+ * traceable number waiting. See docs/queue-2026-11-26-template-readiness.md
+ * Addendum 11.
+ */
+export const plasterPozzolanFractionOfBinderVolume: CatalogValue<number> = {
+  value: 0.15,
+  status: "pending-BI-confirmation" as const,
+  note:
+    "15% of BINDER (lime) volume, Tommy 2026-11-29: \"For any amount of lime that is in the plaster mix, There " +
+    "is a 15% of binder volume addition of pozzolon. This is primarily metakaolin.\" " +
+    "⚠ HIS RULE AND HIS OWN WORKED EXAMPLE DISAGREE BY A FACTOR OF TWO: 5 gal of lime at 15% is 0.75 gal = 3 quarts, " +
+    "and he estimated \"something in the range of like ... 1.5 quarts\", which is 7.5%. The rule is stated flatly " +
+    "and the quarts are hedged, so the rule is encoded and the example is the thing to confirm. A factor of two on " +
+    "a binder addition is not a rounding. " +
+    "⚠ THE DENOMINATOR IS THE LIME, NOT THE BATCH — on his 2.5:1 sand:lime finish coat that is ~4.3% of wet " +
+    "volume, and reading it against the whole mix would be ~3.5x too much pozzolan. " +
+    "⚠ NOT YET CONSUMED BY ANYTHING: the Plaster Master mixes sand, clay, lime and chopped straw only.",
+};
+
+/** Which pozzolan. Tommy: *"This is primarily metakaolin."* ⚠ *Primarily*
+ *  is his word and it is load-bearing: it leaves room for another pozzolan on
+ *  some mixes, and metakaolin, fly ash, brick dust and volcanic ash differ in
+ *  price by an order of magnitude. Pricing needs the rest of that sentence. */
+export const plasterPozzolanMaterial: CatalogValue<string> = {
+  value: "metakaolin",
+  status: "pending-BI-confirmation" as const,
+  note:
+    "Metakaolin, Tommy 2026-11-29: \"This is primarily metakaolin.\" ⚠ PRIMARILY is his word and is kept — " +
+    "it is not a claim that every batch is metakaolin, and no second pozzolan has been named. Unpriced, like the " +
+    "fraction above. See plasterPozzolanFractionOfBinderVolume.",
+};
+
+
 /** Default coat thicknesses, matching the spreadsheet's own worked example
  * ("Copy of TEMPLATE" sheet: Base 0.75in, Finish 0.25in). Editable per
  * side/coat. */

@@ -1133,7 +1133,7 @@ const CATALOG_SUPERSESSIONS = [
       "lime. Nothing depends on the answer; each of the five other reasons is sufficient alone.",
   },
   {
-    label: "⚠ The pozzolan in Building Integrity's lime plaster is in no mix ratio, no materials list and no price",
+    label: "⚠ The pozzolan is metakaolin at 15% of lime volume, and still reaches no mix ratio or price",
     status: "confirmed" as const,
     note:
       "Tommy, 2026-11-29: \"I mix pozzalon into type S so I believe that it in a way is supposed to set " +
@@ -1143,12 +1143,18 @@ const CATALOG_SUPERSESSIONS = [
       "them. So a lime-plastered project is quoted, and its materials listed, without an ingredient that goes into " +
       "every batch. ⚠ THIS IS THE SAME SHAPE AS THE 2026-11-26 LIME PRICE DEFECT, and it is logged rather than " +
       "guessed at for the same reason: the fix is not a plausible number, it is the right one. TWO THINGS ARE " +
-      "NEEDED, and both are in his own E15 film rather than in writing: WHICH POZZOLAN (metakaolin, fly ash, brick " +
-      "dust and volcanic ash behave differently and differ in price by an order of magnitude) and HOW MUCH, per " +
-      "coat. ASTM C1707 bounds it from one side — at least 25% Type S by binder weight, so at most three parts " +
-      "pozzolan to one of lime — but that is a standard's limit, not his recipe. Until both are known the lime " +
-      "line is right and the batch is incomplete, which is why the lime bag price was NOT inflated to cover it: a " +
-      "wrong line item is harder to find than a missing one.",
+      "NEEDED: which pozzolan, and how much. ✅ BOTH ANSWERED THE SAME DAY, and the build is queued rather " +
+      "than done on his own instruction (\"Let's finish the tank and put these other items and questions in the " +
+      "queue list\"). It is METAKAOLIN — \"primarily\" is his word and is kept, since no second pozzolan has " +
+      "been named — at 15% OF BINDER (LIME) VOLUME, not of the batch: on the 2.5:1 finish coat that is about " +
+      "4.3% of the wet mix, and reading it against total volume would be ~3.5x too much. See " +
+      "plasterPozzolanFractionOfBinderVolume and plasterPozzolanMaterial, which hold the figures so a price can " +
+      "reach them. ⚠⚠ ONE THING TO CONFIRM BEFORE ANY REAL QUOTE, AND IT IS A FACTOR OF TWO: his rule and " +
+      "his own worked example disagree. 15% of 5 gal of lime is 0.75 gal = 3 quarts; he estimated " +
+      "\"something in the range of like ... 1.5 quarts\", which is 7.5%. The rule is stated flatly and the quarts " +
+      "are hedged, so 15% is encoded and the example is what wants checking. ⚠ STILL TRUE MEANWHILE: nothing " +
+      "consumes either value, so the pozzolan remains absent from every quote, materials list and cut list, and " +
+      "the lime bag price was NOT inflated to cover it — a wrong line item is harder to find than a missing one.",
   },
   {
     label: "Panel and sill minimum width is the PANEL DEPTH as of 2026-11-28, no longer 2ft",

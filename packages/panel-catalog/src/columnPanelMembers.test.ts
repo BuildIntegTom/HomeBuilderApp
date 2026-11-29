@@ -6,6 +6,7 @@ import {
   DEFAULT_GABLE_COLUMN_HEIGHT_OFFSET_IN,
   buildColumnPanelMembers,
   buildColumnPanelSchema,
+  columnBlockingRowZIn,
   computeColumnBlockingRowCount,
   computeGableColumnHeightIn,
 } from "./columnPanelMembers";
@@ -209,5 +210,83 @@ describe("⚠ column blocking fits under the top plate at every height", () => {
       "114-118in: 7 → 6",
       "130-134in: 8 → 7",
     ]);
+  });
+});
+
+
+/**
+ * ⚠ **THE BLOCKING DODGES THE GIRT** — 2026-11-29.
+ *
+ * A Column Panel runs two independent ladders of cross-members: girt rows at
+ * even fractions of the stud span, and 2x4 blocking at a fixed 16in pitch
+ * off the bottom skin (*"2x4 blocking every 16in, both sides, in addition to
+ * girts"*). Nothing coordinated them, so wherever the ladders met, a girt bar
+ * sat 1/4in inside a blocking row. Found by reading The Tank's gable row.
+ *
+ * ⚠ **The sweep here starts at 24in, NOT at the 32in `memberOverlap`
+ * sweeps from.** One of the six fault bands was 24.5in–31.75in, which that
+ * file's lower bound would have walked straight past — and a column panel
+ * can be built that short now that the minimum width is the panel depth.
+ */
+describe("blocking dodges the girt rows", () => {
+  const band = (bottomZIn: number, topZIn: number) => ({ bottomZIn, topZIn });
+  const limits = { minZIn: 0.75, maxZIn: 200 };
+
+  it("leaves a row alone when no girt is near it", () => {
+    expect(columnBlockingRowZIn(16.75, [band(40, 43)], limits)).toBe(16.75);
+  });
+
+  it("slides to whichever side of the girt is nearer", () => {
+    // Girt band 15.5..18.0; the row wants 16.75 and is 3.5 tall, so it must
+    // clear to 18.0 (up 1.25) or to 12.0 (down 4.75). Up is nearer.
+    expect(columnBlockingRowZIn(16.75, [band(15.5, 18)], limits)).toBe(18);
+    // Same band, a row that wants to sit lower: down is nearer now.
+    expect(columnBlockingRowZIn(13.5, [band(15.5, 18)], limits)).toBe(12);
+  });
+
+  it("will not slide past the window it is allowed to occupy", () => {
+    // Up is nearer, but the panel ends before it — so the row goes down.
+    expect(columnBlockingRowZIn(16.75, [band(15.5, 18)], { minZIn: 0.75, maxZIn: 17 })).toBe(12);
+  });
+
+  it("drops the row rather than drawing it inside a girt", () => {
+    expect(columnBlockingRowZIn(16.75, [band(2, 40)], { minZIn: 0.75, maxZIn: 20 })).toBeNull();
+  });
+
+  it("⚠ a dodged row says so on its own note, with the distance", () => {
+    const members = buildColumnPanelMembers(DEPTH_IN, 48, false);
+    const slid = members.filter((m) => /^blocking_/.test(m.memberId) && /Slid /.test(m.notes ?? ""));
+    expect(slid.length).toBeGreaterThan(0);
+    // The shop reads the note, so it must carry a direction and a number.
+    expect(slid[0].notes).toMatch(/Slid (up|down) \d+\.\d+in off its 16in station to clear the girt row\./);
+  });
+
+  it("⚠ builds solid at EVERY height from 24in to 144in, in 1/8in steps", () => {
+    // 421 of these 961 heights overlapped before the dodge, in six bands:
+    // 24.5-31.75, 47.375-62.125, 72.5-79.75, 95.375-110.125, 120.5-127.75,
+    // 143.375-144. A single-height pin could never have shown that.
+    const faulty: number[] = [];
+    for (let eighths = 24 * 8; eighths <= 144 * 8; eighths++) {
+      const heightIn = eighths / 8;
+      if (overlappingMemberPairs(buildColumnPanelMembers(DEPTH_IN, heightIn, false)).length > 0) {
+        faulty.push(heightIn);
+      }
+    }
+    expect(faulty).toEqual([]);
+  });
+
+  it("⚠ does not quietly lose blocking rows to pay for it", () => {
+    // The dodge is allowed to DROP a row, but only where a girt genuinely
+    // fills its travel. If that started happening on ordinary heights the
+    // panel would be losing restraint, so the count is held to the formula.
+    for (let eighths = 24 * 8; eighths <= 144 * 8; eighths++) {
+      const heightIn = eighths / 8;
+      const members = buildColumnPanelMembers(DEPTH_IN, heightIn, false);
+      const rows = new Set(
+        members.filter((m) => /^blocking_\d+_/.test(m.memberId)).map((m) => m.memberId.split("_")[1]),
+      );
+      const expected = computeColumnBlockingRowCount(heightIn - 2 * 0.75);
+      expect({ heightIn, rows: rows.size }).toEqual({ heightIn, rows: expected });
+    }
   });
 });

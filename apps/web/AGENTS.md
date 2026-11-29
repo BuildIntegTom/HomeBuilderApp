@@ -171,6 +171,34 @@
   rest when it does. Still read the pmm count: a bigger cap makes the full
   family likely, not certain, and the file will keep growing.
 
+  ⚠⚠ **CORRECTION, LATER THE SAME DAY: 12288 IS NOT THE LEVER EITHER.
+  It is 2 for 5.** The paragraph above was written off two consecutive
+  successes; three runs on the very next stride **all bailed at 12288**, at
+  3.9GB free, one file, dev server and browser stopped. Running tally for
+  2026-11-29:
+
+  | cap | result |
+  |---|---|
+  | 6144 | FATAL crash at 5.4GB, then bail, then bail — **0 of 3** |
+  | 12288 | full family, full family, bail, bail, bail — **2 of 5** |
+
+  So raising the cap is still worth doing (6144 has never once worked since
+  `page.tsx` passed ~1.2MB) but **it does not buy a reliable gate, and nothing
+  found so far does.** Ruled out as causes on the three failures: free memory
+  (3.9–4.0GB, same as both successes), file count (one), a competing dev
+  server (stopped), and the file crossing a size threshold — `page.tsx` grew
+  **692 bytes, 0.06%**, between the last good run and the first bad one.
+
+  ⚠ **When it will not run, reason about the DIFF instead of re-rolling.**
+  The four non-compiler rules (`no-unescaped-entities`, `no-unused-vars`,
+  `exhaustive-deps`, `set-state-in-effect`) report on a bailed run too, and
+  they are byte-comparable. If those are identical AND the diff cannot reach a
+  component body — a module-scope constant, a string literal, a comment —
+  then the compiler rules provably cannot have moved, because they only
+  analyse components and hooks. **Say in the commit that the gate was met by
+  argument and not by measurement.** Do not claim a clean lint you did not
+  get, and do not treat 43/pmm-0 as a pass.
+
   ⚠ **ONE MORE TRAP, measured on the 4.11GB run: a tuple diff of
   `(rule, message)` reported 92 added and 92 removed on a verified ZERO delta.**
   The 2026-11-16 note above says the message body carries the file's own path;

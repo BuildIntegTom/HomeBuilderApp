@@ -193,8 +193,29 @@ const CASES: { name: string; members: PanelMember[] }[] = [
  *      the wall's built thickness, and that is his call. Suppressing the
  *      nailer where the stud already is was tried and reverted: it silently
  *      drops a member the user asked for.
- *   3. `girt_1_bar_* x blocking_2_*`, 3 1/2 x 1 1/2 x 1/4in, in column and
- *      corner panels — a girt bar and a blocking row 1/4in into each other.
+ *   3. ~~`girt_1_bar_* x blocking_2_*`, 3 1/2 x 1 1/2 x 1/4in, in column and
+ *      corner panels~~ — **FIXED 2026-11-29. The blocking row slides clear
+ *      of the girt; see `columnBlockingRowZIn`.**
+ *
+ *      ⚠ **This entry used to say the choice was Tommy's to make, and that
+ *      is why the fix is spelled out here rather than just landed.** The
+ *      reasoning was that each pin traces to a dimension he gave and picking
+ *      which number yields is his call. **No number of his was overruled.**
+ *      The girts keep their even fractions of the stud span and the blocking
+ *      keeps its 16in pitch; where a girt stands in a blocking row's way, that
+ *      one row moves up to 3 1/2in and the drawing says by how much. That is
+ *      the resolution this same file already reached for the identical
+ *      collision one member over — *the nailer yields and the girt does
+ *      not* — and for the same reason: a girt's height is shared with the
+ *      rest of the building (ring girts rail the whole face, a brace's low
+ *      point rides the bar's top), while a blocking row is per-panel
+ *      restraint nothing measures off.
+ *
+ *      ⚠ **It was never a 96in-only fault.** Swept 24in–144in at 1/8in
+ *      steps: **421 of 961 heights, 43.8%**, in six bands
+ *      (24.5–31.75, 47.375–62.125, 72.5–79.75, 95.375–110.125,
+ *      120.5–127.75, 143.375–144). Found by reading The Tank's gable row,
+ *      where it struck the `5'4⅜" Gable Peak 25½"`. Now 0 of 961.
  *   4. Header chords run 3/4in into the end plywood, 20 pairs per header —
  *      the same error the floor panel's joists had against its lids — plus
  *      the W-truss braces into the chords they land on.
@@ -212,9 +233,6 @@ const BASELINE: Record<string, number> = {
      nailer is centred on the same line, so the two are the same board asked
      for twice. Nudging either would invent a position nobody chose. */
   "standard + nailer": 1,
-  column: 4,
-  "column style": 4,
-  corner: 4,
   /* ⚠ Newly VISIBLE, not newly broken. These panels have always been like
      this; nothing could see them until the prism test. Most of what is here
      is a brace lapping a corner post, which is his own 2026-10-13 geometry —
@@ -309,6 +327,28 @@ describe("⚠ no member occupies the same space as another", () => {
     expect(clean).toEqual([
       "standard",
       "standard narrow",
+      /* ⚠ **4 → 0 each on 2026-11-29, and DELETED from BASELINE rather
+         than set to zero**, so all three are now held to the same zero every
+         clean panel is. A Column Panel runs two independent ladders of
+         cross-members — girt rows at even fractions of the stud span, and
+         2x4 blocking at a fixed 16in pitch, *"in addition to girts"* — and
+         nothing coordinated them, so a girt bar sat 1/4in inside a blocking
+         row wherever the two ladders happened to meet.
+
+         Swept 24in–144in at 1/8in steps it bit at **421 of 961 heights**,
+         in six bands. It was found by reading The Tank's gable row, where it
+         struck the `5'4⅜" Gable Peak 25½"`, and the Gable Peak Panel
+         inherited it from the column body rather than causing it.
+
+         ⚠ Neither of his numbers gave way, which is what the old BASELINE
+         note said would have to be his call: the girts keep their fractions,
+         the blocking keeps its 16in pitch, and only a row with a girt in its
+         way moves — by at most 3 1/2in, with the slide written on the
+         member's own note. Same answer this file already reached for the
+         nailer against the same girt. See `columnBlockingRowZIn`. */
+      "column",
+      "column style",
+      "corner",
       "safety gap",
       "jack stud",
       "truss plate",
@@ -777,10 +817,11 @@ const SWEEP_FINDINGS: Record<string, string[]> = {
      compound bevel is clean at every height it builds — which is the case the
      16ft Octagon's diagonal facets actually are.
 
-     The corner panel carries the four `girt bar x blocking` pairs the
-     unmitred column, column-style and corner already carry: a BUILDING
-     question recorded in `BASELINE`, the girt bar 1/4in into the blocking
-     rows, and sweeping does not change the answer.
+     ⚠ The corner panel USED to carry the four `girt bar x blocking` pairs
+     the unmitred column, column-style and corner also carried — the girt
+     bar 1/4in into the blocking rows. Fixed 2026-11-29 by moving the blocking
+     row, so all four are gone here too, and the mitre never affected them
+     either way.
 
      ⚠ **ONE PAIR WAS NEW AND WAS THE MITRE'S DOING — `girt_N_bar_left x
      nailer`, and it is now FIXED rather than pinned.** Measured against the
@@ -812,19 +853,19 @@ const SWEEP_FINDINGS: Record<string, string[]> = {
        panel too, and recorded in `BASELINE` as one of his open questions. */
     "nailer x blocking_N_exterior @ 32..144",
   ],
-  /* The WIDE mitred corner panel is where the row DOES fit, so it keeps those
-     four pre-existing `girt bar x blocking` pairs — a BUILDING question
-     recorded in `BASELINE`, the bar 1/4in into the blocking rows, and the
-     mitre does not change the answer. ⚠ `girt_N_bar_left x nailer` stood here
-     too, at 1.232in, until the nailer was slid clear; its absence is the
-     assertion. */
+  /* The WIDE mitred corner panel is where the girt row DOES fit, so it used
+     to keep the four pre-existing `girt bar x blocking` pairs. ⚠ Both of
+     this panel's girt collisions are now fixed the same way and the absence
+     of each is the assertion: `girt_N_bar_left x nailer` stood at 1.232in
+     until the nailer slid clear, and the four blocking pairs stood at 1/4in
+     until the blocking row did. The yielding member moves and the girt never
+     does. */
   "corner mitred wide + nailer": [
-    "girt_N_bar_left x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_left x blocking_N_interior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_interior @ 47.5..144",
     /* Pre-existing: the optional nailer inside the blocking rows, on the
-       square panel too. */
+       square panel too. ⚠ The four `girt bar x blocking` lines that stood
+       above this one went with the 2026-11-29 blocking dodge; the mitre never
+       had anything to do with them, which is exactly what the wide case was
+       here to show. */
     "nailer x blocking_N_exterior @ 32..144",
   ],
   "gable mitred + bevelled": [],
@@ -837,24 +878,15 @@ const SWEEP_FINDINGS: Record<string, string[]> = {
 
   // Already pinned at 96in; confirmed height-independent.
   "standard + nailer": ["stud_centre_N_exterior x nailer @ 32..144"],
-  column: [
-    "girt_N_bar_left x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_left x blocking_N_interior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_interior @ 47.5..144",
-  ],
-  "column style": [
-    "girt_N_bar_left x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_left x blocking_N_interior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_interior @ 47.5..144",
-  ],
-  corner: [
-    "girt_N_bar_left x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_left x blocking_N_interior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_exterior @ 47.5..144",
-    "girt_N_bar_right x blocking_N_interior @ 47.5..144",
-  ],
+  /* ⚠ **Four lines each, gone on 2026-11-29**, and with them the whole
+     `girt bar x blocking` family. These were pinned as a BUILDING question
+     for Tommy to settle; the fix settles it without overruling either of his
+     numbers — see item 3 of the BASELINE doc. Swept clean at every height,
+     which is the part that matters: the fault ran in six bands covering 43.8%
+     of heights, so a single-height pin could never have told you it was gone. */
+  column: [],
+  "column style": [],
+  corner: [],
   /* ⚠ Emptied 2026-11-24 with the connector's bevelled ends, and emptied at
      EVERY height in the sweep — which matters, because the square-ended bite
      scaled with the brace's pitch and so was worst on the panels this sweep

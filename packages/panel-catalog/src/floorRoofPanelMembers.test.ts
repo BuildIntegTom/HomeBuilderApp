@@ -862,6 +862,43 @@ describe("⚠ the extra girts a column needs from the floor under it", () => {
     expect(web.position.zIn).toBe(100);
   });
 
+  /**
+   * ⚠ **AND THE CLAMP THAT DOES THAT CAN PUT TWO COLUMNS ON ONE GIRT.**
+   *
+   * Found 2026-11-29 reading The Tank, whose F7 floor panel reported all
+   * three members of a structural girt doubled in place:
+   * `structural-girt-column_0-web x structural-girt-column_1-web`, and the
+   * same for the left and right 2x4s. Two columns whose girts both fall
+   * outside the legal band both clamp onto `firstFaceIn`, and two columns
+   * closer together than a girt is thick collide with no clamping at all.
+   *
+   * Two girts in one place is one girt, and the column that lost its own
+   * still bears on the one standing there — so the duplicate is dropped,
+   * not nudged. Nudging would move a girt off the column it was asked for.
+   */
+  it("⚠ does not build two girts in the same place when the clamp collides them", () => {
+    const members = buildFloorRoofPanelMembers({ ...base, structuralGirtEnds: [], extraStructuralGirtsAtIn: [-50, -40] });
+    const webs = members.filter((m) => m.memberId.startsWith("structural-girt-column_") && m.memberId.endsWith("-web"));
+    expect(webs).toHaveLength(1);
+    // And the id stays contiguous rather than carrying a hole.
+    expect(webs[0].memberId).toBe("structural-girt-column_0-web");
+    expect(overlappingMemberPairs(members)).toEqual([]);
+  });
+
+  it("⚠ drops a second girt that lands inside an END girt, not just a column one", () => {
+    // `firstFaceIn` is where an end bearing girt already stands, so a column
+    // clamped to it is the same board a third time.
+    const members = buildFloorRoofPanelMembers({ ...base, structuralGirtEnds: ["start"], extraStructuralGirtsAtIn: [-50] });
+    expect(overlappingMemberPairs(members)).toEqual([]);
+  });
+
+  it("two columns far enough apart still get a girt each", () => {
+    // The dedupe must not cost a column its bearing when there is room.
+    const members = buildFloorRoofPanelMembers({ ...base, structuralGirtEnds: [], extraStructuralGirtsAtIn: [100, 140] });
+    const webs = members.filter((m) => m.memberId.startsWith("structural-girt-column_") && m.memberId.endsWith("-web"));
+    expect(webs.map((w) => w.position.zIn)).toEqual([100, 140]);
+  });
+
   it("⚠ a column near the end cannot push a girt out through the lid", () => {
     const members = buildFloorRoofPanelMembers({ ...base, structuralGirtEnds: [], extraStructuralGirtsAtIn: [-50, 9999] });
     const webs = members.filter((m) => m.memberId.startsWith("structural-girt-column_") && m.memberId.endsWith("-web"));

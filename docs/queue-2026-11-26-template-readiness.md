@@ -50,8 +50,9 @@ gaps. All three families are present and priced.
 24 x 48 ft, peaked at 4:12. Measured 2026-11-26: 141 panels — 38 wall + 19
 gable + 25 floor + 48 roof + 4 window header/sill pairs + 3 door headers.
 
-- [ ] The gable end is the thing on show here, so the gable row is what to
-      read: joints, the ridge column, the peak, the window seeding.
+- [x] ~~The gable end is the thing on show here, so the gable row is what to
+      read: joints, the ridge column, the peak, the window seeding.~~ → READ
+      2026-11-29. See Addendum 12.
 
 ## Tier 3 — The Cindy: trusses, slab, and the bump in/out shape
 
@@ -774,3 +775,118 @@ looser because a binder changed.
       the Miracle Lime sheet found is dated May 2003).
 - [ ] **The three-coat schedule is still not built.** It and the pozzolan
       ratios come from the same source and should be one stride.
+
+---
+
+## Addendum 11 — the pozzolan ratio, answered; the build, QUEUED (2026-11-29)
+
+> *"For any amount of lime that is in the plaster mix, There is a 15% of binder
+> volume addition of pozzolon. This is primarily metakaolin. So 2.5:1 sand/lime
+> where we are mixing 5 gal of lime with 12.5 gal of sand there's something in
+> the range of like ... 1.5 quarts of pozzolon."*
+>
+> *"Let's finish the tank and put these other items and questions in the queue
+> list"* — Tommy, 2026-11-29
+
+Recorded now, built later, on his instruction. `plasterPozzolanFractionOfBinderVolume`
+(0.15) and `plasterPozzolanMaterial` ("metakaolin") are in the catalog so the
+figures sit where a price can reach them rather than in prose — the explicit
+lesson of the 2026-11-26 lime-price defect. **Nothing consumes them yet.**
+
+### ⚠ THE OPEN QUESTION, AND IT IS A FACTOR OF TWO
+
+**His rule and his worked example disagree.** 15% of a 5 gal binder is 0.75
+gal = **3 quarts**. He estimated **1.5 quarts**, which is **7.5%**.
+
+The rule is stated flatly; the quarts are hedged (*"something in the range of
+like ..."*), so **15% is what is encoded** and the status is
+`pending-BI-confirmation`. A factor of two on a binder addition is not a
+rounding, and no real job should be priced off it until he says which is right.
+
+- [ ] **Confirm: 15% of lime volume, or 7.5%?** One sentence from Tommy closes
+      it. 3 quarts per 5 gal of lime, or 1.5?
+
+### What is settled and should not be re-litigated
+
+- **The denominator is the LIME ALONE** — *"for any amount of lime that is
+  in the plaster mix."* Sand is aggregate, chopped straw is fibre. On the 2.5:1
+  exterior finish, 15% of lime is ~4.3% of the wet mix; reading it against
+  total batch volume would be ~3.5x too much pozzolan.
+- **Metakaolin**, and ⚠ *primarily* is his word — kept, because it
+  leaves room for another pozzolan on some mixes and they differ in price by an
+  order of magnitude.
+
+### The build, when it comes up
+
+- [ ] **Pozzolan as a real mix component.** `PlasterCoatInputs.parts` has
+      sand / clay / lime / straw; add pozzolan, derived from the lime part at
+      the confirmed fraction rather than typed in free-hand (it is a *rule*,
+      not an independent ratio — typing it separately would let the two
+      drift, which is the defect family this whole thread keeps hitting).
+      Then a $/unit price, a Plaster Master row, and the cu-ft/bag conversion.
+- [ ] **A metakaolin price.** None researched yet.
+- [ ] **The 3:1 / 2.5:1 / 2:1 three-coat schedule**, still unbuilt — same
+      source, same stride.
+
+---
+
+## Addendum 12 — The Tank read, two overlaps fixed (2026-11-29)
+
+> *"Let's finish the tank"* — Tommy, 2026-11-29
+
+### The gable row itself is CORRECT
+
+Read on the 24ft gable end at 4:12 over 10ft walls, against the four things
+he named:
+
+- **Joints line up.** Every gable tile sits on the wall panel beneath it:
+  45.875in wall → 48in rake, 33.5 → 35, 48 → 51. ⚠ **The gable row
+  is labelled in RAKE LENGTH and the wall row in horizontal width**, which
+  reads at a glance like a mismatch and is not: 48 / cos 18.43° = 50.6.
+  Worth knowing before filing the next bug against it — a 51in label is not
+  a panel over the 48in `panelWidthInRange.maxIn`.
+- **The peak is centred** and the halves balance: 132in of gable each side of
+  a 24in ridge station = 288in = 24ft exactly.
+- **The ridge column** stands under the peak at 25.5in, with a 0.75in safety
+  gap beside it taking up the rounding.
+- **No gable windows seeded**, which is what `gableWindowSeed.test.ts`
+  already asserts for this template at this pitch and wall height.
+
+### ⚠ Two real overlaps, both fixed, and NEITHER was a gable bug
+
+**1. `girt bar x blocking`, in every column-style panel.** A Column Panel runs
+two independent ladders of cross-members — girt rows at even fractions of
+the stud span, 2x4 blocking at a fixed 16in pitch, *"in addition to girts"*
+— and nothing coordinated them, so a girt bar sat 1/4in inside a blocking
+row wherever they met. The Tank's `5'4⅜" Gable Peak 25½"` was one case;
+the Gable Peak Panel inherited it from its column body rather than causing it.
+
+Swept 24in–144in at 1/8in steps: **421 of 961 heights, 43.8%**, in six bands.
+Now 0. The blocking yields and the girt never does — a girt's height is
+shared with the whole building (ring girts rail the face, a brace's low point
+rides the bar's top) while a blocking row is per-panel restraint nothing
+measures off. The slide is written on the member's own note.
+
+⚠ **This pin used to say the choice was Tommy's to make.** It is fixed
+without overruling either of his numbers: the girts keep their fractions, the
+blocking keeps its 16in pitch, and only a row with a girt in its way moves, by
+at most 3 1/2in. Same resolution this code already used for the nailer against
+the same girt. **Say so if you disagree and it can be reversed.**
+
+**2. `structural-girt-column_0 x structural-girt-column_1` in floor panel F7.**
+The clamp that stops *a column near an end pushing a girt out through the lid*
+put two columns on the same girt station, and the girt was then built twice in
+the same place — web, left 2x4 and right 2x4 all doubled. Two girts in one
+place is one girt, and the column that lost its own still bears on the one
+standing there, so the duplicate is dropped rather than nudged.
+
+### Still open on this template
+
+- [ ] ⚠ **A Gable Peak Panel 15.5in wide still overlaps itself** — the
+      furring box and its stud packs against the corner studs and the girts.
+      Swept: clean at 19.5, 24, 25.5, 32 and 48in wide, faulty at 15.5. The
+      Tank's is 25.5 so it does not hit this, but the panel minimum is the
+      panel depth now, so a 15.5in one is reachable. Probably wants a refusal
+      rather than a fix: at 15.5in wide there is no room for a box between the
+      corner studs.
+- [ ] The three task chips spawned from earlier Tank work are still pending.

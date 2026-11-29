@@ -5,6 +5,8 @@ import {
   columnMinWidthIn,
   limePlasterBinder,
   limePricePerBagByBinder,
+  plasterPozzolanFractionOfBinderVolume,
+  plasterPozzolanMaterial,
   plasterPriceDefaults,
   fabricationMinPanelWidthIn,
   cornerPanelWidthIn,
@@ -449,6 +451,28 @@ describe("limePricePerBagByBinder", () => {
       "type-s-with-pozzolan",
     ]);
     expect(limePricePerBagByBinder[limePlasterBinder.value]).toBeDefined();
+  });
+
+  it("⚠ does not let the pozzolan figures look settled while they are not", () => {
+    // Tommy gave both the rule and a worked example on 2026-11-29 and they
+    // disagree by 2x: 15% of 5 gal is 3 quarts, he said about 1.5. The rule
+    // is encoded because he stated it flatly and hedged the quarts — but
+    // the status must stay provisional until he picks one, and the note must
+    // keep saying which is which. Do not promote these to "confirmed" on the
+    // strength of the sentence alone.
+    expect(plasterPozzolanFractionOfBinderVolume.value).toBe(0.15);
+    expect(plasterPozzolanFractionOfBinderVolume.status).toBe("pending-BI-confirmation");
+    expect(plasterPozzolanFractionOfBinderVolume.note).toContain("FACTOR OF TWO");
+    expect(plasterPozzolanMaterial.value).toBe("metakaolin");
+    expect(plasterPozzolanMaterial.status).toBe("pending-BI-confirmation");
+    // His word, and it is load-bearing: not every batch is metakaolin.
+    expect(plasterPozzolanMaterial.note).toContain("PRIMARILY");
+  });
+
+  it("⚠ keeps saying the denominator is the LIME, not the batch", () => {
+    // The one reading that would be quietly catastrophic: 15% of total volume
+    // instead of 15% of the lime is ~3.5x too much pozzolan on a 2.5:1 mix.
+    expect(plasterPozzolanFractionOfBinderVolume.note).toContain("NOT THE BATCH");
   });
 
   it("⚠ prices the pozzolan blend as the SAME Type S bag, and says why", () => {

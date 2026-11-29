@@ -20,6 +20,8 @@ import {
   buildCornerStuds,
   LEGACY_GIRT_STYLE,
   buildGirtRows,
+  girtRowCentreZsIn,
+  girtRowTopAboveCentreIn,
   type GirtStyle,
   buildNailer,
   nailerSlideClearOfGirtRowIn,
@@ -159,6 +161,59 @@ export function computeColumnBlockingRowCount(studSpanIn: number): number {
  * exactly on the studs' own inner faces ("same distance between the studs
  * horizontally") — flagged here so an independent future change to either
  * constant doesn't silently break that framing unnoticed. */
+
+/**
+ * ⚠ **Where a blocking row actually goes, once the girts are in the way.**
+ *
+ * A Column Panel carries TWO independent ladders of cross-members. Girt rows
+ * are spread evenly across the stud span (`girtRowCentreZsIn`); blocking rows
+ * sit at a fixed 16in pitch off the bottom skin (*"2x4 blocking every 16in,
+ * both sides, in addition to girts"*). Nothing coordinated them, so whenever
+ * a girt landed within a board's depth of a blocking station the two shared
+ * wood. Measured 2026-11-29 over a 24in-144in height sweep at 1/8in steps:
+ * **421 of 961 heights — 43.8% — produced at least one overlapping pair**,
+ * in six bands. The Tank's `5'4⅜" Gable Peak 25½"` is one of them, which
+ * is how it surfaced.
+ *
+ * ⚠ **THE BLOCKING YIELDS, NEVER THE GIRT**, and that is not arbitrary. A
+ * girt row's height is shared with the rest of the building: ring girts run a
+ * rail across the whole face, braces take their low point off the girt bar's
+ * top (his 2026-10-13 rule), and the gable row is placed against a feature.
+ * Move a girt and those all move with it. A blocking row is per-panel
+ * restraint on a 16in pitch, and nothing measures off it. Same resolution as
+ * the deck girts that move back to clear a brace.
+ *
+ * The row slides to whichever side of the girt band is nearer its nominal
+ * station and still fits between the bottom skin and the top plate. It is
+ * **dropped** only when neither side fits, which takes a girt band sitting
+ * across the row's whole remaining travel.
+ *
+ * @param nominalZIn  the row's bottom face at the plain 16in station
+ * @param girtBands   each built girt row's full vertical extent, bottom-first
+ * @param limits      the clear window this row's bottom face may occupy
+ * @returns the row's bottom face, or `null` to drop the row
+ */
+export function columnBlockingRowZIn(
+  nominalZIn: number,
+  girtBands: { bottomZIn: number; topZIn: number }[],
+  limits: { minZIn: number; maxZIn: number },
+): number | null {
+  const heightIn = PLATE_2X4_WIDTH_IN; // on edge, so the 3 1/2in face is vertical
+  const clashes = (zIn: number) =>
+    girtBands.some((b) => zIn < b.topZIn && b.bottomZIn < zIn + heightIn);
+  const fits = (zIn: number) =>
+    zIn >= limits.minZIn - 1e-9 && zIn <= limits.maxZIn + 1e-9 && !clashes(zIn);
+  if (fits(nominalZIn)) return nominalZIn;
+  /* Both ways out of every band it touches, nearest first. A row can clash
+     with at most one band in practice, but a panel short enough to crowd two
+     is not a reason to return a still-overlapping answer. */
+  const candidates = girtBands
+    .flatMap((b) => [b.topZIn, b.bottomZIn - heightIn])
+    .sort((a, b) => Math.abs(a - nominalZIn) - Math.abs(b - nominalZIn));
+  for (const zIn of candidates) if (fits(zIn)) return zIn;
+  return null;
+}
+
 function buildColumnBlocking(
   depthIn: number,
   studSpanIn: number,
@@ -176,11 +231,26 @@ function buildColumnBlocking(
    * out different lengths — which is new for this part.
    */
   runByFace?: { exterior: { fromXIn: number; toXIn: number }; interior: { fromXIn: number; toXIn: number } },
+  /** ⚠ Every built girt row's full vertical extent, so the blocking can
+   *  get out of its way — see `columnBlockingRowZIn`. Omitted means the
+   *  panel has no girt row to dodge, NOT that the dodge is optional. */
+  girtBands: { bottomZIn: number; topZIn: number }[] = [],
 ): PanelMember[] {
   const rowCount = computeColumnBlockingRowCount(studSpanIn);
   const members: PanelMember[] = [];
+  /* The window a row's own bottom face may sit in: clear of the bottom skin,
+     and clear of the top plate's underside. Mirrors
+     `computeColumnBlockingRowCount`'s own reasoning about what fits. */
+  const limits = {
+    minZIn: SKIN_THICKNESS_IN,
+    maxZIn: SKIN_THICKNESS_IN + studSpanIn - PLATE_2X4_THICKNESS_IN - PLATE_2X4_WIDTH_IN,
+  };
   for (let row = 1; row <= rowCount; row++) {
-    const zIn = SKIN_THICKNESS_IN + COLUMN_BLOCKING_SPACING_IN * row;
+    const nominalZIn = SKIN_THICKNESS_IN + COLUMN_BLOCKING_SPACING_IN * row;
+    const zIn = columnBlockingRowZIn(nominalZIn, girtBands, limits);
+    /* Dropped rather than drawn inside a girt — see the helper. */
+    if (zIn === null) continue;
+    const dodgedIn = zIn - nominalZIn;
     for (const [face, yIn] of [
       ["exterior", 0],
       ["interior", depthIn - PLATE_2X4_THICKNESS_IN],
@@ -201,7 +271,12 @@ function buildColumnBlocking(
         position: { xIn: run.fromXIn, yIn, zIn, rotationDeg: 0 },
         role: "blocking",
         qty: 1,
-        notes: `Blocking row ${row} of ${rowCount}, ${face} face — between the corner studs, on edge, matching the plate runners' own length.`,
+        notes:
+          `Blocking row ${row} of ${rowCount}, ${face} face — between the corner studs, on edge, matching the ` +
+          `plate runners' own length.` +
+          (dodgedIn === 0
+            ? ""
+            : ` ⚠ Slid ${dodgedIn > 0 ? "up" : "down"} ${Math.abs(dodgedIn).toFixed(3)}in off its 16in station to clear the girt row.`),
       });
     }
   }
@@ -605,10 +680,25 @@ export function buildColumnStyleMembers(
     [
       ...shiftMembersX(core, COLUMN_SIDE_PLY_THICKNESS_IN),
       ...shiftMembersX(
-        buildColumnBlocking(depthIn, studSpanIn, coreWidthIn, {
-          exterior: { fromXIn: extPosts.runFromXIn, toXIn: extPosts.runToXIn },
-          interior: { fromXIn: intPosts.runFromXIn, toXIn: intPosts.runToXIn },
-        }),
+        buildColumnBlocking(
+          depthIn,
+          studSpanIn,
+          coreWidthIn,
+          {
+            exterior: { fromXIn: extPosts.runFromXIn, toXIn: extPosts.runToXIn },
+            interior: { fromXIn: intPosts.runFromXIn, toXIn: intPosts.runToXIn },
+          },
+          /* ⚠ Only the rows that were actually BUILT. Asking for the bands
+             of a girt row this panel dropped would push the blocking off its
+             16in station to dodge a member that is not there — the same
+             trap `nailerSlideIfKeptIn` records two screens up. */
+          girtRowFitsIn
+            ? girtRowCentreZsIn(COLUMN_GIRT_ROW_COUNT, studSpanIn).map((centreZIn) => ({
+                bottomZIn: centreZIn - PLATE_2X4_THICKNESS_IN / 2,
+                topZIn: centreZIn + girtRowTopAboveCentreIn(girtStyle),
+              }))
+            : [],
+        ),
         COLUMN_SIDE_PLY_THICKNESS_IN,
       ),
     ],

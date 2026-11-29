@@ -2198,7 +2198,12 @@ export function buildFloorRoofPanelMembers(options: FloorRoofPanelOptions): Pane
   const girtEnds = o.kind === "roof" ? [] : (o.structuralGirtEnds ?? []);
   /* ⚠ A PAIR per wall-bearing end since B23 — one girt under each toe-up
      board. `wallBearingGirtStationsIn` owns where they go and why. */
+  /* ⚠ Every structural girt already standing, as z bands. A column girt
+     that lands in one of these is the same board asked for twice — see the
+     dedupe below. */
+  const girtBandsIn: { fromZIn: number; toZIn: number }[] = [];
   for (const station of wallBearingGirtStationsIn(o)) {
+    girtBandsIn.push({ fromZIn: station.zIn, toZIn: station.zIn + STRUCTURAL_GIRT_TOTAL_THICKNESS_IN });
     members.push(
       ...buildStructuralGirt(
         o,
@@ -2218,10 +2223,33 @@ export function buildFloorRoofPanelMembers(options: FloorRoofPanelOptions): Pane
      through the lid. */
   const firstFaceIn = SKIN_THICKNESS_IN + PLATE_2X4_THICKNESS_IN;
   const lastFaceIn = o.lengthIn - SKIN_THICKNESS_IN - PLATE_2X4_THICKNESS_IN - STRUCTURAL_GIRT_TOTAL_THICKNESS_IN;
-  for (const [i, atIn] of (o.extraStructuralGirtsAtIn ?? []).entries()) {
-    const zIn = Math.min(Math.max(atIn, firstFaceIn), lastFaceIn);
+  /* ⚠ **THE CLAMP ABOVE CAN PUT TWO COLUMNS ON ONE GIRT, and until
+     2026-11-29 it built the girt twice in the same place.** The clamp exists
+     so *a column near an end cannot push a girt out through the lid* — but
+     two columns that both want a girt outside the legal band both land on
+     `firstFaceIn` (or both on `lastFaceIn`), and two columns closer together
+     than a girt is thick collide without any clamping at all. The Tank's F7
+     floor panel reported all three members doubled:
+     `structural-girt-column_0-web x structural-girt-column_1-web`, and the
+     same for the left and right 2x4s.
+
+     Two girts in one place is ONE girt, and the column that lost its own
+     still bears on the one that is there — so the duplicate is dropped
+     rather than nudged. Nudging would move a girt off the column it was
+     requested for, which is the opposite of what it is for.
+
+     ⚠ The index counts girts REALLY BUILT, so the ids a shop reads stay
+     contiguous instead of carrying a hole — the same rule the anti-twist
+     girts below already follow. */
+  let columnGirtIndex = 0;
+  for (const atIn of o.extraStructuralGirtsAtIn ?? []) {
     if (lastFaceIn < firstFaceIn) break;
-    members.push(...buildStructuralGirt(o, zIn, `column_${i}`));
+    const zIn = Math.min(Math.max(atIn, firstFaceIn), lastFaceIn);
+    const toZIn = zIn + STRUCTURAL_GIRT_TOTAL_THICKNESS_IN;
+    if (girtBandsIn.some((b) => zIn < b.toZIn - 1e-9 && b.fromZIn < toZIn - 1e-9)) continue;
+    girtBandsIn.push({ fromZIn: zIn, toZIn });
+    members.push(...buildStructuralGirt(o, zIn, `column_${columnGirtIndex}`));
+    columnGirtIndex += 1;
   }
 
   const girtPlans = floorRoofGirtStationPlans(o);
