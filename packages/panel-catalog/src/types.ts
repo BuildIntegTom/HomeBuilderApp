@@ -12,6 +12,13 @@ export interface CatalogValue<T> {
 
 export type ConstructionMethod = "square-bale-reference" | "loose-dense-pack";
 
+/** Which lime binds Building Integrity's lime plaster. Not a cosmetic
+ *  distinction: IRC Appendix S gates its STRUCTURAL lime-plaster shear rows
+ *  on a "hydraulic or natural hydraulic" binder, so the choice decides
+ *  whether Table 106.16's C1/C2 rows can be cited at all. See
+ *  limePlasterBinder in data.ts for the decision and its history. */
+export type LimePlasterBinder = "type-s-hydrated" | "natural-hydraulic";
+
 /** A min/max bound in inches — same traceability shape as `CatalogValue`,
  * just for a range instead of a single number (e.g. a manufacturer's
  * possible-panel-size spec sheet). */

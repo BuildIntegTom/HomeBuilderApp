@@ -353,6 +353,7 @@ import {
   pierSpacingDefaultFt,
   pierSpacingOptionsFt,
   pierSpacingStatus,
+  limePlasterBinder,
   plasterCoatThicknessInDefaults,
   plasterLaborRatesRef,
   plasterMixPartsDefaults,
@@ -1088,6 +1089,28 @@ const CATALOG_SUPERSESSIONS = [
       "member's WIDTH, so changing where a truss bore also changed what the plate was made of. Those are untied now " +
       "— the roof bears on the whole plate (see the eave cap), and the inset means only what it says for the gable " +
       "row and the heel seat.",
+  },
+  {
+    label: "Lime plaster binder is Type S hydrated lime, not NHL, as of 2026-11-28",
+    status: "confirmed" as const,
+    note:
+      "The binder was Type S for the life of this app, became NHL 3.5/5 on 2026-11-26, and is Type S again two days " +
+      "later. Both moves are Tommy's and both are recorded because the middle one was RIGHT about the code: IRC " +
+      "Appendix S §104.4.6.2 requires \"a binder comprised of hydraulic or natural hydraulic lime\" for lime " +
+      "plaster on a STRUCTURAL strawbale wall, so a Type S render forfeits rows C1 (330 plf) and C2 (450 plf) of " +
+      "Table 106.16. His reason for going back: \"The shear value should be within the wooden frame, I don't think " +
+      "it really matters if the lime is a little bit less structural because it's just a finish coat.\" That is " +
+      "correct here — §104.4.6.1 permits Type N/S as lime plaster generally, the forfeited rows were never " +
+      "claimed (the plaster shear comparison on the engineer-only Assembly Performance note has returned " +
+      "applicable: false on every call since the day it was built), and lime plaster is not even the default " +
+      "exterior. The forfeit is now stated as a sixth reason on " +
+      "that comparison rather than silently dropping the number. ⚠ ONE THING THE FIRST MOVE BROKE AND THIS ONE " +
+      "FIXES: limePricePerBag was never changed off its Type S figure, so for two days a project with a lime " +
+      "exterior was quoted Type S lime for an NHL render — about 5x under on that line. A material decision that " +
+      "lives only in prose does not reach the price, which is why the binder is a catalog value now. ⚠ AND ONE " +
+      "THING STILL OPEN: the argument against Type S is weathering, not strength. It sets by carbonation alone, and " +
+      "practitioner sources are cautious about hydrated lime on exteriors in humid climates. Nobody has decided what " +
+      "that means for a wet-climate project.",
   },
   {
     label: "Panel and sill minimum width is the PANEL DEPTH as of 2026-11-28, no longer 2ft",
@@ -13598,6 +13621,12 @@ export default function LayoutEditor() {
           wallLengthFt: footprint.walls.reduce((sum, w) => sum + w.lengthFt, 0),
           wallHeightFt,
           binder: plasterShearBinder,
+          // §104.4.6.2 gates the two lime rows on a hydraulic binder, and
+          // BI's is Type S — a sixth reason this figure is not designable,
+          // on top of the five that hold whatever the binder is. Read inside
+          // the component, never at module scope (see AGENTS.md on Turbopack
+          // load order for catalog reads).
+          limeBinder: limePlasterBinder.value,
         });
 
   // Reported, never refused, and never at load: a stored design containing a
@@ -20513,6 +20542,16 @@ export default function LayoutEditor() {
                           {plasterShearComparison.row!.binder} plaster at{" "}
                           {plasterShearComparison.row!.thicknessEachSideIn}in each side with{" "}
                           {plasterShearComparison.row!.mesh} mesh.
+                          {plasterShearComparison.rowForfeitedByBinder ? (
+                            <>
+                              {" "}
+                              <strong>
+                                And that row is not claimable at all with this binder: it needs
+                                hydraulic or natural hydraulic lime (&sect;104.4.6.2) and Building
+                                Integrity&apos;s is Type S hydrated.
+                              </strong>
+                            </>
+                          ) : null}
                           <br />
                           <span className={styles.note}>
                             <strong>Your wall is not that wall, and nothing here uses this
@@ -21470,6 +21509,7 @@ export default function LayoutEditor() {
               "Labor hours: each rough opening gets a 15 sqft \"edge\" (trim/cutting-in) allowance carved out of the total area, billed at 0.04 hr/sqft (2x the 0.02 hr/sqft open \"field\" rate) — straight from the spreadsheet's own \"Time\" table, collapsed from a per-room breakdown into one whole-project estimate.",
               "The source spreadsheet has no pricing at all (materials/quantities only) — every $ default here (sand, clay, lime, straw, labor rate) is this app's own researched industry-typical placeholder, not a Building-Integrity-confirmed figure. All editable.",
               "Sand priced by the cu yd, clay/lime by the 50lb bag, chopped straw by the cu ft directly (the spreadsheet never gives chopped straw its own bag/bale purchase unit).",
+              "The lime is Type S hydrated lime — Western Lime's Miracle Lime or equivalent, ASTM C206 / C207 Type S — and the $/bag above is priced for it. That is Tommy's own long-standing spec, restored 2026-11-28 after two days on NHL: NHL is only required where lime plaster is the STRUCTURAL skin of a strawbale wall (IRC Appendix S §104.4.6.2), which is a claim this app never makes, and it costs 2-6x as much per pound of binder in the US. ⚠ The open question is durability rather than strength — Type S sets by carbonation alone and wants long moist curing, and practitioner sources are cautious about hydrated lime on exteriors in humid climates — so a wet-climate project is worth a conversation. See limePlasterBinder in the catalog for the sources.",
               ...(hasSteelClaySkin
                 ? [
                     "Floor Bottom uses the footprint's own plan-view area (the floor's underside), not a wall-perimeter area — same base/finish coat math, just a different area source. The steel mesh backing it (real 3D member, rodent/pest barrier, 10mm max opening) is priced separately by the sqft; the clay coat over it isn't modeled as a 3D member, same as every other plaster coating in this app.",

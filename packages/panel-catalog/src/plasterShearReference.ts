@@ -15,6 +15,16 @@ import type { CatalogStatus } from "./types";
  * bracing, its screws and its plywood, and whose plaster (where there is any)
  * goes on over paper and lath. **None of these rows applies to it.**
  *
+ * ⚠ **AND THE TWO LIME ROWS CARRY A BINDER GATE ON TOP OF ALL THAT.**
+ * §104.4.6.2 requires *"a binder comprised of hydraulic or natural
+ * hydraulic lime"* for lime plaster on a STRUCTURAL strawbale wall, so rows
+ * C1 and C2 below are citable only with an NHL or hydraulic binder. Building
+ * Integrity's binder is Type S hydrated lime (`limePlasterBinder`), which
+ * §104.4.6.1 permits as lime plaster generally but not as a structural
+ * one — Tommy's own call, on the grounds that nothing here claims those
+ * rows anyway. `plasterShearIndicator` states that as a reason rather than
+ * quietly withholding the number.
+ *
  * It is here because Tommy asked for it in those terms — *"additional sheer
  * value indicators that most certainly do not need to be used/somewhat
  * separate calculation estimate"* — so that a reader can see what plaster is

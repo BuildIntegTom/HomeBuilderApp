@@ -116,6 +116,48 @@
   14-minute run that measured nothing. That is a pattern across four points,
   not a mechanism anybody has confirmed — check the count regardless.
 
+  ⚠ **A FIFTH AND SIXTH POINT, later the same day, AND THE FIFTH FALSIFIES
+  THE PARAGRAPH ABOVE.** A **single-file** run on `page.tsx` with the dev server
+  and browser pane stopped and **3.00GB free** came back with 43 problems,
+  `preserve-manual-memoization` **0**, `refs` 0, `purity` 0, `immutability` 0 and
+  every other rule byte-identical — i.e. it **bailed**, under the same
+  conditions as the two good single-file runs recorded above. Re-running the
+  identical command at **4.11GB free** gave the full family: 130 problems, pmm
+  83. Nothing changed between the two runs but the clock.
+
+  | free | files in the run | result |
+  |---|---|---|
+  | 4.11GB | 1 | full family |
+  | 3.00GB | 1 | **bailed** |
+  | 2.77GB | 1 | full family |
+  | 2.1GB | — | **bailed** |
+  | 1.92GB | 1 | full family |
+  | 1.65GB | 4 | **bailed** |
+
+  ⚠ **So the "check the COUNT, not the memory" prescription above is wrong,
+  or at least not sufficient** — it was written off four points and the fifth
+  breaks it: one file, more free memory than either good run below it, and it
+  bailed anyway. **Neither free memory nor file count predicts the outcome.**
+  Both still look worth doing (nothing here argues for a four-file run), but
+  neither buys a trustworthy gate.
+
+  ⚠ **What DOES work is the cheap thing: re-run it.** A bailout and a good
+  run are the same command minutes apart, so budget for two runs rather than
+  trying to pick conditions that guarantee one. And **read the pmm count before
+  deciding whether the gate counted** — that is the only part of this entry
+  that has never misled.
+
+  ⚠ **ONE MORE TRAP, measured on the 4.11GB run: a tuple diff of
+  `(rule, message)` reported 92 added and 92 removed on a verified ZERO delta.**
+  The 2026-11-16 note above says the message body carries the file's own path;
+  it also carries **the ESLint code frame**, whose gutter is padded to the width
+  of the line NUMBER. A change that adds 40 lines pushes line numbers from 4
+  digits to 5 and **re-pads every frame below it**, so identical messages differ
+  by one space. Stripping digits out of the message
+  (`re.sub(r"\d+", "#", msg)`) took the diff to +2/−2, and those two were
+  the same whitespace artifact one column over. **Compare the per-rule counts
+  first; use the message diff only to attribute a count that actually moved.**
+
   **The only reliable tell remains the one already written above: does
   `page.tsx` report ~83 `preserve-manual-memoization`?** 83 means the family
   ran and a zero delta is real; a handful means it bailed and the correctness

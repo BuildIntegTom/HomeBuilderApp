@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   bigHeaderBeamWidthInRange,
   columnMinWidthIn,
+  limePlasterBinder,
+  plasterPriceDefaults,
   fabricationMinPanelWidthIn,
   cornerPanelWidthIn,
   interiorBearingWallOnePanelPeakLimitIn,
@@ -353,5 +355,47 @@ describe("safetyGapNarrowMaxRunLengthIn — the number he DID NOT state", () => 
 
   it("does not claim an engineering rationale for 12ft that nobody gave", () => {
     expect(safetyGapNarrowMaxRunLengthIn.note).toContain("no engineering rationale");
+  });
+});
+
+/**
+ * The lime binder, and the one thing that went wrong the LAST time it moved.
+ *
+ * On 2026-11-26 the binder changed from Type S to NHL in prose — the spec doc,
+ * the research doc and the perm note — and `limePricePerBag` was left on its
+ * Type S figure, so a lime-exterior project was quoted about 5x under on that
+ * line for two days. The binder is a catalog value now, and the second test
+ * here is the guard: the two must agree or the suite fails.
+ */
+describe("limePlasterBinder", () => {
+  it("is Type S hydrated lime, Tommy's own 2026-11-28 decision", () => {
+    expect(limePlasterBinder.value).toBe("type-s-hydrated");
+    expect(limePlasterBinder.status).toBe("confirmed");
+    // His reason, which is what makes the forfeited shear rows irrelevant.
+    expect(limePlasterBinder.note).toContain("just a finish coat");
+    // And the superseded decision is kept rather than deleted.
+    expect(limePlasterBinder.note).toContain("we have to go with NHL");
+  });
+
+  it("⚠ agrees with limePricePerBag, which is the defect that shipped last time", () => {
+    const priceNote = plasterPriceDefaults.limePricePerBag.note;
+    if (limePlasterBinder.value === "type-s-hydrated") {
+      // ~$8-20 for a 50lb bag of Type S mason's lime.
+      expect(priceNote).toContain("mason's hydrated lime");
+      expect(plasterPriceDefaults.limePricePerBag.value).toBeGreaterThanOrEqual(8);
+      expect(plasterPriceDefaults.limePricePerBag.value).toBeLessThanOrEqual(20);
+    } else {
+      // US retail NHL 3.5 is ~$42-65 per 50lb-equivalent bag. If the binder
+      // ever moves back, this fails until the price moves with it — on
+      // purpose. Do not relax it; change the price.
+      expect(priceNote.toUpperCase()).toContain("NHL");
+      expect(plasterPriceDefaults.limePricePerBag.value).toBeGreaterThanOrEqual(35);
+    }
+  });
+
+  it("does not pretend the durability question is settled", () => {
+    // The argument against Type S is weathering, not strength, and nobody has
+    // answered it for a wet climate. The note must keep saying so.
+    expect(limePlasterBinder.note).toContain("DURABILITY, NOT STRENGTH");
   });
 });

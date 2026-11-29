@@ -124,3 +124,75 @@ describe("plasterShearIndicator", () => {
     expect(r.indicativeTotalLb).toBeNull();
   });
 });
+
+/**
+ * The binder gate, added 2026-11-28 when Tommy moved the binder back to Type S
+ * hydrated lime. IRC Appendix S §104.4.6.2 allows only a hydraulic or natural
+ * hydraulic binder to claim rows C1/C2, so Type S forfeits them.
+ *
+ * ⚠ The point of these tests is that the forfeit changes the REASONS and not
+ * the NUMBER. This module's whole job is to print what the table says and why
+ * it is not your wall; blanking the figure when a sixth reason appears would
+ * delete the comparison Tommy asked for instead of qualifying it.
+ */
+describe("plasterShearIndicator — the §104.4.6.2 binder gate", () => {
+  const wall = { wallLengthFt: 24, wallHeightFt: 8 } as const;
+
+  it("forfeits the lime rows for Type S, and says so as a SIXTH reason", () => {
+    const r = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "type-s-hydrated" });
+    expect(r.rowForfeitedByBinder).toBe(true);
+    expect(r.inapplicabilityReasons).toHaveLength(6);
+    expect(r.inapplicabilityReasons.join(" ")).toContain("§104.4.6.2");
+    expect(r.inapplicabilityReasons.join(" ")).toContain("Type S hydrated lime");
+  });
+
+  it("DEFAULTS to Type S, so a caller who forgets gets the stricter answer", () => {
+    // Building Integrity's own binder. A default of "natural-hydraulic" would
+    // have been the flattering one — it drops a caveat off a figure that is
+    // already engineer-only — so the default is deliberately the other way.
+    const explicit = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "type-s-hydrated" });
+    const defaulted = plasterShearIndicator({ ...wall, binder: "lime" });
+    expect(defaulted.rowForfeitedByBinder).toBe(true);
+    expect(defaulted.inapplicabilityReasons).toEqual(explicit.inapplicabilityReasons);
+  });
+
+  it("drops the sixth reason for NHL, and the other five still each stand alone", () => {
+    const r = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "natural-hydraulic" });
+    expect(r.rowForfeitedByBinder).toBe(false);
+    expect(r.inapplicabilityReasons).toHaveLength(5);
+    expect(r.inapplicabilityReasons.join(" ")).not.toContain("§104.4.6.2");
+    expect(r.applicable).toBe(false);
+  });
+
+  it("⚠ changes the REASONS and not the NUMBER — 450 plf either way", () => {
+    const typeS = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "type-s-hydrated" });
+    const nhl = plasterShearIndicator({ ...wall, binder: "lime", limeBinder: "natural-hydraulic" });
+    expect(typeS.row?.designation).toBe("C2");
+    expect(nhl.row?.designation).toBe("C2");
+    expect(typeS.indicativePlf).toBeCloseTo(450, 6);
+    expect(typeS.indicativePlf).toBeCloseTo(nhl.indicativePlf!, 6);
+    expect(typeS.indicativeTotalLb).toBeCloseTo(nhl.indicativeTotalLb!, 6);
+  });
+
+  it("leaves every other binder alone — the gate is on lime plaster only", () => {
+    for (const binder of ["clay", "cement", "cement-lime", "soil-cement"] as const) {
+      const r = plasterShearIndicator({ ...wall, binder, limeBinder: "type-s-hydrated" });
+      expect(r.rowForfeitedByBinder, binder).toBe(false);
+      expect(r.inapplicabilityReasons, binder).toHaveLength(5);
+    }
+  });
+
+  it("does not stack the forfeit onto a binder that has no row at all", () => {
+    // @ts-expect-error — deliberately off-schema, same reasoning as above.
+    const r = plasterShearIndicator({ ...wall, binder: "gypsum" });
+    expect(r.row).toBeNull();
+    expect(r.rowForfeitedByBinder).toBe(false);
+    expect(r.inapplicabilityReasons.join(" ")).not.toContain("§104.4.6.2");
+  });
+
+  it("is still never applicable, for either lime", () => {
+    for (const limeBinder of ["type-s-hydrated", "natural-hydraulic"] as const) {
+      expect(plasterShearIndicator({ ...wall, binder: "lime", limeBinder }).applicable).toBe(false);
+    }
+  });
+});

@@ -4,6 +4,7 @@ import type {
   CatalogValue,
   FastenerSpacingRow,
   FoundationLoadPathStep,
+  LimePlasterBinder,
   PanelTypeDef,
   WallAssemblyLayer,
 } from "./types";
@@ -1520,7 +1521,7 @@ export const panelTypes: PanelTypeDef[] = [
       "the site's least-accessible side. Applies to roof panels too. ⚠ A gap is its OWN slot and nothing " +
       "merges into it (Tommy, 2026-11-02: \"I don't want to see any of the panels combined with safety gaps. " +
       "Safety gaps should be treated as their own slot as they are already measured out with our thresholds\") " +
-      "\u2014 until then a gap next to a corner grew to standard width + 3/4\" and took the corner brace's role " +
+      "— until then a gap next to a corner grew to standard width + 3/4\" and took the corner brace's role " +
       "as well, which is why a stored project may still show one until it is loaded once. The Material Totals " +
       "page carries its plywood contribution on whichever of the two rows matches its thickness.",
     loadBearingCapacity: { status: "pending-BI-confirmation", note: STRUCTURAL_PENDING_NOTE },
@@ -1774,7 +1775,7 @@ export const wallAssemblyLayers: WallAssemblyLayer[] = [
     permWinter: 7.8,
     permSummer: 7.8,
     status: "pending-BI-confirmation",
-    note: "7.8 US perms at 1.5in thickness. ⚠ **MEASURED RANGE IS 7.8–14.0 US perms**, low end taken as the conservative choice. Low end: Minke's lime plaster, 445 ng/(Pa·s·m²) at 38mm = 11.6 US perm-inch (Straube CMHC/EBNet Table 2.4). High end: that report's own test of a **1:3 lime:sand** mix, 804 ng = 14.0 US perms at 38mm (Table 4.1, average of triplicates). ⚠ **That 1:3 mix IS Tommy's own base coat** — his exterior recipe is Sand 3 : Lime 1, the same thing, and the Plaster Master already defaults to it. His float (2.5:1) and finish (2:1) are richer in lime, and the report's Figure 2.2 shows rising lime content RAISING permeance (\"Pure lime:sand stuccos were the most permeable tested\"), so the built-up 3-coat system should sit at or above 14.0, not below. Code floor is 3 US perms, so lime clears it 2.6–4.7×. ⚠ **Lime measures LESS permeable than clay in both sources** (445 vs 612 in Minke; 804 vs 1,073–1,259 in EBNet's own tests) — consistently 40–55% tighter. That is a real material fact, and it means the app's default clay-interior + lime-exterior pairing has a tighter exterior than interior, which `validateVaporOpenness` flags. See that function's own note on why a blunt pass/fail is the wrong test when BOTH layers are far above vapor-retarder territory. ⚠ **BINDER DECIDED 2026-11-26: NHL, not Type S.** Tommy, shown that IRC Appendix S §104.4.6.2 requires \"a binder comprised of hydraulic or natural hydraulic lime\" for lime plaster on structural walls: *\"Yeah I guess we have to go with NHL.\"* His previous 3-coat exterior spec used Type S slaked lime, which is permitted as lime plaster generally (§104.4.6.1) but forfeits the 330/450 plf shear rows of Table 106.16. ⚠ The perm values above were measured on NON-hydraulic lime:sand mixes, so they are the best available figure for an NHL render and not a measurement of one — NHL cures harder and denser, which generally means SOMEWHAT TIGHTER, so treat 7.8 as the right end of the range to be standing on. ⚠ The sand:lime ratios are unchanged by this: 3:1 base, 2.5:1 float, 2:1 finish, now with an NHL binder (NHL 3.5 or 5). See docs/plaster-perm-and-shear-research-2026-11-26.md. ⚠ **NOT the exterior default any more, as of 2026-11-28** — the wall exterior default is now `mento` (see its note), because Tommy specified the envelope surface by surface and his own install guide publishes a membrane-and-rainscreen exterior. Lime stays a first-class option on his explicit instruction: *\"I'm most certainly want lime plaster to be an option for the exterior walls.\"* Tick it and the Plaster Master, the 3-coat schedule and the engineer-only plaster shear comparison all return unchanged. ⚠ **His own how-to is on film and is NOT yet written down**: \"E15: Lime Plaster\", https://youtu.be/meYTVdRf-cU — the authority on how BI actually executes this, where the sources above are the authority on what was measured. It predates the NHL decision, so it shows a Type S mix. See §6 of docs/plaster-perm-and-shear-research-2026-11-26.md before drafting any plastering how-to.",
+    note: "7.8 US perms at 1.5in thickness. ⚠ **MEASURED RANGE IS 7.8–14.0 US perms**, low end taken as the conservative choice. Low end: Minke's lime plaster, 445 ng/(Pa·s·m²) at 38mm = 11.6 US perm-inch (Straube CMHC/EBNet Table 2.4). High end: that report's own test of a **1:3 lime:sand** mix, 804 ng = 14.0 US perms at 38mm (Table 4.1, average of triplicates). ⚠ **That 1:3 mix IS Tommy's own base coat** — his exterior recipe is Sand 3 : Lime 1, the same thing, and the Plaster Master already defaults to it. His float (2.5:1) and finish (2:1) are richer in lime, and the report's Figure 2.2 shows rising lime content RAISING permeance (\"Pure lime:sand stuccos were the most permeable tested\"), so the built-up 3-coat system should sit at or above 14.0, not below. Code floor is 3 US perms, so lime clears it 2.6–4.7×. ⚠ **Lime measures LESS permeable than clay in both sources** (445 vs 612 in Minke; 804 vs 1,073–1,259 in EBNet's own tests) — consistently 40–55% tighter. That is a real material fact, and it means the app's default clay-interior + lime-exterior pairing has a tighter exterior than interior, which `validateVaporOpenness` flags. See that function's own note on why a blunt pass/fail is the wrong test when BOTH layers are far above vapor-retarder territory. ⚠ **BINDER IS TYPE S HYDRATED LIME AGAIN AS OF 2026-11-28** — see limePlasterBinder for the decision, the supplier, the cost research and the durability caveat. It was NHL for two days (2026-11-26, Tommy: *\"Yeah I guess we have to go with NHL.\"*, on IRC Appendix S §104.4.6.2's requirement of \"a binder comprised of hydraulic or natural hydraulic lime\" for lime plaster on STRUCTURAL strawbale walls). He reversed it because that requirement gates only the Table 106.16 shear rows, which this app has never claimed: *\"The shear value should be within the wooden frame, I don't think it really matters if the lime is a little bit less structural because it's just a finish coat.\"* ⚠ **The perm figures above are now measurements of the RIGHT MATERIAL rather than a proxy for it.** Every source behind them tested a NON-hydraulic lime:sand mix, which is exactly what Type S is, so the 7.8-14.0 range describes this render directly instead of standing in for an NHL one. The note that used to sit here said to stand on 7.8 because NHL cures denser and tighter; that caution is void, and 14.0 is what the 1:3 mix actually measured. **The catalog keeps 7.8 anyway, deliberately** — a vapor-openness check should not get looser because a binder changed, and the conservative end is still 2.6x the 3-perm code floor. ⚠ The sand:lime ratios are unchanged by this and were unchanged by the NHL decision too: 3:1 base, 2.5:1 float, 2:1 finish. See docs/plaster-perm-and-shear-research-2026-11-26.md. ⚠ **NOT the exterior default any more, as of 2026-11-28** — the wall exterior default is now `mento` (see its note), because Tommy specified the envelope surface by surface and his own install guide publishes a membrane-and-rainscreen exterior. Lime stays a first-class option on his explicit instruction: *\"I'm most certainly want lime plaster to be an option for the exterior walls.\"* Tick it and the Plaster Master, the 3-coat schedule and the engineer-only plaster shear comparison all return unchanged. ⚠ **His own how-to is on film and is NOT yet written down**: \"E15: Lime Plaster\", https://youtu.be/meYTVdRf-cU — the authority on how BI actually executes this, where the sources above are the authority on what was measured. It shows a Type S mix and Type S timing, which as of 2026-11-28 is the binder again — so the film and the spec agree, and the conflict the two-day NHL decision opened is closed. See §6 of docs/plaster-perm-and-shear-research-2026-11-26.md before drafting any plastering how-to.",
   },
   {
     id: "mento",
@@ -2307,6 +2308,60 @@ export const plasterMixPartsDefaults = {
   },
 };
 
+/**
+ * **Which lime.** Type S hydrated lime, which is what Tommy has always
+ * specified and what his own how-to film shows, restored 2026-11-28 after two
+ * days on NHL.
+ *
+ * The sand:lime RATIOS above are not affected by this and were not affected by
+ * the NHL decision either. Only the binder moved, both times.
+ */
+export const limePlasterBinder: CatalogValue<LimePlasterBinder> = {
+  value: "type-s-hydrated",
+  status: "confirmed",
+  note:
+    "Type S hydrated lime. Tommy, 2026-11-28, reversing his own decision of two days earlier: \"I would like to " +
+    "also default to switching back to type S Western lime recipe and structural values. The shear value should be " +
+    "within the wooden frame, I don't think it really matters if the lime is a little bit less structural because " +
+    "it's just a finish coat.\" " +
+    "⚠ SUPERSEDES the 2026-11-26 decision (\"Yeah I guess we have to go with NHL.\"), kept here rather than " +
+    "deleted because that decision was RIGHT about the code and is the reason the engineer-only plaster shear " +
+    "comparison now carries a sixth caveat. " +
+    "WHY TYPE S COSTS HIM NOTHING HE WAS USING, which is his own argument and it checks out: IRC Appendix S " +
+    "§104.4.6.1 permits Type N or S hydrated lime as lime plaster generally; §104.4.6.2 requires \"a binder " +
+    "comprised of hydraulic or natural hydraulic lime\" ONLY for lime plaster on STRUCTURAL strawbale walls — " +
+    "i.e. only to claim rows C1 (330 plf) and C2 (450 plf) of Table 106.16. Building Integrity never claims them: " +
+    "plasterShearIndicator returns applicable: false on every call and did so before this change, and the B18 " +
+    "derivation sheet counts bracing, screws and plywood only. The forfeit is of a number nothing reads. " +
+    "THE SUPPLIER HE NAMED: \"Western lime\" is Western Lime Corporation's Miracle Lime, a Type S (Special) " +
+    "DOLOMITIC hydrated lime (calcium magnesium hydroxide) whose bag labelling claims both ASTM C206 (finishing " +
+    "lime) and ASTM C207 Type S (masonry). ⚠ The product sheet found is dated May 2003 and C207 has since " +
+    "reached its 2024 edition, so confirm the current spec before this goes in a submittal. " +
+    "COST, which is why he asked: US retail NHL 3.5 runs about $65 for a 55lb bag (Otterbein via Zoro) and " +
+    "LimeWorks' domestic Ecologic PHL 3.5 about $16.67 for 20lb (~$42 per 50lb), against $8-20 for a 50lb bag of " +
+    "Type S mason's lime — 2-6x per pound of binder, and the US premium is largely import and distribution " +
+    "(Saint-Astier NHL 3.5 is ~£15.91/25kg in the UK). On this app's own formulas that is about $63 of lime per " +
+    "1,000 sq ft of exterior wall at Type S against roughly $410 at US-retail NHL. ⚠ So he is right about the " +
+    "direction and it is worth having, but the honest size of it is a few hundred dollars on a house, not " +
+    "thousands: lime is a quarter of the finish coat by volume and a twenty-third of the base coat. " +
+    "⚠ THE REAL ARGUMENT AGAINST TYPE S IS DURABILITY, NOT STRENGTH, and nobody has answered it for his " +
+    "climates. Type S sets only by carbonation, slowly, and wants long moist curing; NHL also sets hydraulically. " +
+    "strawbale.com says it rarely recommends hydrated lime for exterior use \"especially in humid climates\", and " +
+    "The Last Straw says hydraulic performs better while cost and availability drive the substitution. ASTM C207 " +
+    "notes Type N/S carry no air-entraining additive and that air entrainment helps freeze-thaw, while " +
+    "air-entrained lime must NOT be used as a finishing lime — so there is no Type SA way out for a finish " +
+    "coat. Mitigating, and the reason this is a defensible default rather than a gamble: BI's published exterior is " +
+    "a membrane + wood-fibre board + rainscreen and is not plaster at all, finishes default OFF on a new project, " +
+    "and where lime IS chosen it goes over paper and lath rather than bonded directly to straw. " +
+    "⚠ A point in Type S's favour that the NHL research under-read: the 2003 plaster test program that measured " +
+    "about HALF the expected compressive strength used a NON-Type-S high-calcium hydrated lime. Type S is the " +
+    "pressure-hydrated, fully-slaked grade with a cap on unhydrated oxide, so that result is not evidence against " +
+    "this binder. " +
+    "⚠ And this closes a conflict the NHL decision opened: his own how-to film, \"E15: Lime Plaster\", " +
+    "https://youtu.be/meYTVdRf-cU, shows a Type S mix and Type S timing, and is the authority on how BI actually " +
+    "executes this. See docs/plaster-perm-and-shear-research-2026-11-26.md §2.2.",
+};
+
 /** Default coat thicknesses, matching the spreadsheet's own worked example
  * ("Copy of TEMPLATE" sheet: Base 0.75in, Finish 0.25in). Editable per
  * side/coat. */
@@ -2356,7 +2411,17 @@ export const plasterPriceDefaults = {
   limePricePerBag: {
     value: 10,
     status: "pending-BI-confirmation" as const,
-    note: "Type \"S\" mason's hydrated lime, 50lb bag (matches the spreadsheet's own \"Type 'S' Mason's Lime\" note) — ~$8-15/bag typical.",
+    note:
+      "Type \"S\" mason's hydrated lime, 50lb bag (matches the spreadsheet's own \"Type 'S' Mason's Lime\" note) — " +
+      "~$8-15/bag typical, and correct for the binder again as of 2026-11-28 (see limePlasterBinder). " +
+      "⚠ THIS VALUE NEVER MOVED WHEN THE BINDER DID, and for two days that was a live defect rather than a " +
+      "rounding: the 2026-11-26 NHL decision changed the spec prose, the research doc and the perm note, and left " +
+      "$10 a bag sitting here — so any project that ticked lime exterior was quoted TYPE S lime for an NHL " +
+      "render, under by roughly 5x on the lime line. The number is not what got fixed; the shape is. A MATERIAL " +
+      "DECISION THAT LIVES ONLY IN PROSE DOES NOT REACH THE PRICE, so the binder is a catalog value now and the two " +
+      "cannot drift apart silently again. For reference if it ever moves back: US retail NHL 3.5 is about $65 per " +
+      "55lb bag (Otterbein via Zoro) and LimeWorks' domestic Ecologic PHL 3.5 about $16.67 per 20lb, i.e. roughly " +
+      "$42-65 per 50lb-equivalent bag.",
   },
   strawPricePerCuFt: {
     value: 1.25,

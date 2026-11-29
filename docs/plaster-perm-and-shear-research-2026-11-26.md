@@ -168,18 +168,89 @@ Tommy's spec was **Type S slaked lime** — allowed as *lime plaster* generally
 permitted as a structural lime plaster**. To claim the 330/450 plf rows he
 would need **NHL** (NHL 3.5 or 5), not Type S hydrated.
 
-> ✅ **DECIDED 2026-11-26 — Tommy: *"Yeah I guess we have to go with NHL."***
-> The binder changes to **NHL 3.5 or 5**. The sand:lime ratios are unchanged:
-> **3:1 base, 2.5:1 float, 2:1 finish.**
+> ⛔ **DECIDED 2026-11-26 — Tommy: *"Yeah I guess we have to go with NHL."***
+> **REVERSED 2026-11-28, two days later. The binder is Type S again.** The
+> block below is kept as written because the code reading in it is correct and
+> because the reversal is only comprehensible next to it — see §2.2a.
 >
-> ⚠ Two consequences to carry forward. First, **every perm figure in §1 was
-> measured on non-hydraulic lime**, so they are the best available numbers for
-> an NHL render rather than measurements of one; NHL cures harder and denser,
-> which generally reads as somewhat *tighter*, so 7.8 is the end of the range
-> to stand on. Second, **NHL is a different material to work**, not a
-> drop-in — shorter working time, a real set rather than a slow carbonation,
-> and it is unforgiving about being retempered. That belongs in the how-to
-> section, not just the spec line.
+> > The binder changes to **NHL 3.5 or 5**. The sand:lime ratios are unchanged:
+> > **3:1 base, 2.5:1 float, 2:1 finish.**
+> >
+> > ⚠ Two consequences to carry forward. First, **every perm figure in §1 was
+> > measured on non-hydraulic lime**, so they are the best available numbers for
+> > an NHL render rather than measurements of one; NHL cures harder and denser,
+> > which generally reads as somewhat *tighter*, so 7.8 is the end of the range
+> > to stand on. Second, **NHL is a different material to work**, not a
+> > drop-in — shorter working time, a real set rather than a slow carbonation,
+> > and it is unforgiving about being retempered. That belongs in the how-to
+> > section, not just the spec line.
+
+### §2.2a — ✅ BINDER IS TYPE S HYDRATED LIME (DECIDED 2026-11-28)
+
+> **Tommy:** *"I would like to also default to switching back to type S
+> Western lime recipe and structural values. The shear value should be within
+> the wooden frame, I don't think it really matters if the lime is a little bit
+> less structural because it's just a finish coat."*
+
+**His reasoning checks out, and §104.4.6.2 is narrower than §2.2 made it
+sound.** It gates lime plaster *on a structural strawbale wall* — i.e. it is
+the condition for citing rows **C1 (330 plf)** and **C2 (450 plf)** of Table
+106.16, nothing else. §104.4.6.1 permits Type N/S hydrated lime as lime plaster
+generally, with no such condition. Building Integrity has never claimed C1 or
+C2: `plasterShearIndicator` has returned `applicable: false` on every call
+since the day it was built, and the B18 derivation sheet counts bracing, screws
+and plywood. **The forfeit is of a number nothing reads**, and the app now
+states it as a sixth inapplicability reason rather than withholding the figure.
+
+**Cost, which is why he asked.** US retail NHL 3.5 is about **$65 per 55lb
+bag** (Otterbein via Zoro); LimeWorks' domestic Ecologic PHL 3.5 is about
+**$16.67 per 20lb** (~$42 per 50lb). Type S mason's lime is **$8–20 per 50lb
+bag**. So **2–6× per pound of binder**, and most of the US premium is import
+and distribution — Saint-Astier NHL 3.5 is ~£15.91/25kg in the UK. On this
+app's own formulas that is about **$63 of lime per 1,000 sq ft of exterior
+wall** at Type S against roughly **$410** at US-retail NHL. ⚠ Real, and worth
+having — but the honest size of it is a few hundred dollars on a house, not
+thousands: lime is a quarter of the finish coat by volume and a twenty-third of
+the base coat.
+
+**The supplier he named.** *"Western lime"* is **Western Lime Corporation's
+Miracle Lime**, a Type S (Special) **dolomitic** hydrated lime (calcium
+magnesium hydroxide) whose bag labelling claims both **ASTM C206** (finishing
+lime) and **ASTM C207 Type S** (masonry). ⚠ The product sheet found is dated
+**May 2003** and C207 has since reached its 2024 edition — confirm the current
+spec before this goes in a submittal.
+
+**⚠ Two consequences, and one of them is the opposite of §2.2's.**
+
+1. **The §1 perm figures are now measurements of the right material.** Every
+   source behind them tested a **non-hydraulic** lime:sand mix, which is
+   exactly what Type S is. The "best available proxy" caveat is void, and
+   **14.0** is what the 1:3 mix actually measured. The catalog keeps **7.8**
+   anyway, deliberately: a vapor-openness check should not get looser because
+   a binder changed, and 7.8 is still 2.6× the 3-perm code floor.
+2. **The conflict with his own film is closed.** "E15: Lime Plaster" shows a
+   Type S mix and Type S timing, which is the binder again. See §6.
+
+**⚠ What is NOT settled, and it is the real argument against Type S:
+durability, not strength.** Type S sets only by carbonation — slowly, and it
+wants long moist curing — where NHL also sets hydraulically. strawbale.com
+says it rarely recommends hydrated lime for exterior use *"especially in humid
+climates"*; The Last Straw says hydraulic performs better and that cost and
+availability drive the substitution. ASTM C207 notes Type N/S carry no
+air-entraining additive and that air entrainment helps freeze–thaw, while
+air-entrained lime must **not** be used as a finishing lime — so there is no
+Type SA way out for a finish coat. **Mitigating**, and why this is a
+defensible default rather than a gamble: BI's published exterior is a membrane
++ wood-fibre board + rainscreen and is not plaster at all, finishes default
+OFF on a new project, and where lime *is* chosen it goes over paper and lath
+rather than bonded directly to straw. **Nobody has decided what this means for
+a wet-climate project.**
+
+**⚠ And one point in Type S's favour that §2.2 under-read.** The corroborating
+line below — the 2003 plaster test program that measured about half the
+expected compressive strength — used a **non-Type-S high-calcium** hydrated
+lime. Type S is the pressure-hydrated, fully-slaked grade with a cap on
+unhydrated oxide, so that result is **not** evidence against this binder.
 
 Corroborating why the binder matters: the 2003 plaster tests used a
 non-Type-S high-calcium hydrated lime and got about **half** the expected
@@ -396,7 +467,10 @@ yields concrete, citable, checkable instructions:
   2 in o.c. at the top plate, 4 in at the sill.
 - **Felt:** only as a galvanic separator between steel mesh and treated wood.
   Never as a sheet between straw and plaster.
-- **Binder:** NHL for structural lime plaster. Type S is a finish-grade choice.
+- **Binder:** NHL is required only for *structural* lime plaster (§104.4.6.2).
+  Type S is permitted as lime plaster generally (§104.4.6.1) and is **BI's
+  binder as of 2026-11-28** — see §2.2a. Choosing it forfeits rows C1/C2,
+  which this app has never claimed.
 - **Bottom edge:** continuous bearing. A weep screed alone is not support.
 - **Mixed plasters:** clay inside + lime outside means the lime does all the
   work and you take 50% of its row.
@@ -432,11 +506,12 @@ measured*; the how-to section needs both, and the two could disagree. So:
   how the fibermesh is bedded in practice, how a cold joint is treated, cure
   and misting schedule, what the float and finish coats are worked with, and
   what going wrong looks like.
-- ⚠ **One known conflict to resolve first.** The video predates the
-  2026-11-26 **NHL** decision, so it will show a **Type S** mix. The 3:1 /
-  2.5:1 / 2:1 ratios carry over unchanged, but NHL sets rather than
-  carbonates: shorter working time, no retempering. Any timing shown on film
-  is Type S timing. See `nhl_lime_binder` and §2.2.
+- ✅ **A conflict that existed for two days and no longer does.** The video
+  shows a **Type S** mix and Type S timing. That was wrong against the
+  2026-11-26 NHL decision and is right again after the 2026-11-28 reversal
+  (§2.2a), so **the film can be transcribed as filmed** — mix, timing, cure
+  and all. The 3:1 / 2.5:1 / 2:1 ratios were never in question either way.
+  See §2.2a and `nhl_lime_binder` (whose slug is now historical).
 
 **Transcribing it is a real task and it has not been done.** Doing it needs
 either Tommy's own notes or someone watching all of it; no tool in this repo

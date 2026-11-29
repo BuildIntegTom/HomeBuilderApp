@@ -249,6 +249,16 @@ layers or nudges a measured number to make it green.
    is worse than a pending one, because nobody re-examines it.
 2. **Lime binder = NHL, CONFIRMED.** *"Yeah I guess we have to go with NHL."*
    NHL 3.5 or 5; sand:lime ratios unchanged at 3:1 / 2.5:1 / 2:1.
+   ⛔ **REVERSED 2026-11-28 — the binder is Type S hydrated lime again**
+   (*"2ft no longer"*-style supersession of his own call, two days later):
+   *"The shear value should be within the wooden frame, I don't think it
+   really matters if the lime is a little bit less structural because it's
+   just a finish coat."* §104.4.6.2 gates only the C1/C2 shear rows, which
+   this app has never claimed, and Type S is 2–6× cheaper per pound of
+   binder. The ratios were never affected either way. See addendum 8 and
+   §2.2a of the research doc. ⚠ **The durability question is open**, not
+   answered: Type S carbonates rather than setting hydraulically, and no
+   wet-climate call has been made.
 3. **The four untracked .docx files stay untracked.** *"You can leave them if
    you do not think they're useful."* They are superseded Claude outputs; the
    live guide is the PDF he supplied. Not committed, not gitignored, not
@@ -335,8 +345,10 @@ is on film — *"E15: Lime Plaster"*, <https://youtu.be/meYTVdRf-cU> — and is 
 cited as §6 of `docs/plaster-perm-and-shear-research-2026-11-26.md`. ⚠ **It is
 cited, not transcribed.** Nobody has watched it. The how-to section should be
 drafted from the video and checked against §5's code minimums, not assembled
-out of §5 alone, and the video predates the NHL decision so anything it shows
-about timing is Type S timing.
+out of §5 alone. ✅ **The timing caveat that used to sit here is gone** — it
+said the video predates the NHL decision and so shows Type S timing. The
+binder is Type S again as of 2026-11-28, so the film can be transcribed as
+filmed.
 
 ---
 
@@ -548,3 +560,95 @@ smoothed over.
       locks the wall and deck joint pitch together. The two move together or
       not at all.
 - [ ] `absorbedCornerWalls`' note-dedupe defect, unchanged from Addendum 6.
+
+---
+
+## Addendum 8 — the lime binder goes back to Type S, two days after it left (2026-11-28)
+
+> **Tommy:** *"I would like to also default to switching back to type S Western
+> lime recipe and structural values. The shear value should be within the wooden
+> frame, I don't think it really matters if the lime is a little bit less
+> structural because it's just a finish coat. Perhaps do a little bit of
+> research into this if you think it's a good idea to default a type S because
+> I think that would be much much cheaper for the client."*
+
+**He asked to be checked, so: he is right, and §104.4.6.2 is narrower than
+decision 2 made it sound.** It is the condition for citing rows C1 (330 plf)
+and C2 (450 plf) of Table 106.16 — lime plaster as the *structural* skin of a
+strawbale wall. §104.4.6.1 permits Type N/S hydrated lime as lime plaster with
+no such condition. This app has never claimed C1 or C2: `plasterShearIndicator`
+has returned `applicable: false` on every call since it was built, and the B18
+derivation sheet counts bracing, screws and plywood. **The forfeit is of a
+number nothing reads.**
+
+### Built
+
+- `limePlasterBinder` — **a new catalog value**, `"type-s-hydrated"`,
+  `confirmed`, carrying his quote, the superseded NHL decision, the supplier,
+  the cost research and the durability caveat.
+- `plasterShearIndicator` takes a `limeBinder` and returns
+  `rowForfeitedByBinder`, adding a **sixth** inapplicability reason for a Type S
+  lime render. ⚠ **It changes the reasons and not the number** — 450 plf either
+  way. This module's job is to print what the table says and why it is not your
+  wall; blanking the figure would delete the comparison rather than qualify it.
+  The default is `"type-s-hydrated"`, deliberately the stricter one, so a caller
+  that forgets gets the caveat.
+- The engineer's Assembly Performance row now says the row is not claimable
+  with this binder, inline, not only inside the wall of reasons.
+- A superseded-value Review Log entry, the Plaster Master's own note, the
+  `lime-plaster` layer note, and §2.2a of the research doc.
+
+### ⚠ The defect the first move shipped, and the lesson
+
+`limePricePerBag` **was never changed off its Type S figure.** The 2026-11-26
+NHL decision moved the spec prose, the research doc and the perm note, and left
+$10 a bag in the catalog — so for two days any project with a lime exterior was
+quoted **Type S lime for an NHL render**, roughly 5× under on that line. US
+retail NHL 3.5 is ~$65/55lb bag against $8–20 for a 50lb bag of Type S.
+
+**A material decision that lives only in prose does not reach the price.** The
+binder is a catalog value now, and `data.test.ts` fails if the two disagree in
+either direction.
+
+### The cost answer, measured rather than asserted
+
+| | Type S | US-retail NHL 3.5 |
+|---|---|---|
+| per bag | $8–20 / 50lb | ~$65 / 55lb (Otterbein); ~$42 / 50lb-equiv (LimeWorks PHL) |
+| lime per 1,000 sq ft of exterior wall | **~$63** | **~$410** |
+
+So 2–6× per pound of binder, and most of the US premium is import and
+distribution (Saint-Astier NHL 3.5 is ~£15.91/25kg in the UK). ⚠ Worth having,
+but the honest size of it is **a few hundred dollars on a house, not
+thousands**: lime is a quarter of the finish coat by volume and a twenty-third
+of the base coat.
+
+### An unexpected improvement
+
+**The §1 perm figures are now measurements of the right material.** Every
+source behind them tested a non-hydraulic lime:sand mix, which is exactly what
+Type S is — so the "best available proxy for an NHL render" caveat is void and
+14.0 is what the 1:3 mix actually measured. The catalog keeps 7.8 anyway, on
+purpose: a vapor-openness check should not get looser because a binder changed.
+
+### Still open
+
+- [ ] **The durability question, which is the real argument against Type S and
+      is not a structural one.** Type S sets only by carbonation, slowly, and
+      wants long moist curing; NHL also sets hydraulically. strawbale.com says
+      it rarely recommends hydrated lime for exterior use *"especially in humid
+      climates"*; The Last Straw says hydraulic performs better and that cost
+      and availability drive the substitution. ASTM C207 notes Type N/S carry no
+      air-entraining additive and that air entrainment helps freeze–thaw, while
+      air-entrained lime must **not** be used as a finishing lime — so there is
+      no Type SA way out for a finish coat. Mitigating: BI's published exterior
+      is membrane + wood-fibre board + rainscreen and is not plaster at all,
+      finishes default OFF, and where lime *is* chosen it goes over paper and
+      lath rather than bonded to straw. **No wet-climate call has been made.**
+- [ ] **Confirm the current Western Lime spec.** The Miracle Lime sheet found is
+      dated May 2003 and claims ASTM C206 + C207 Type S; C207 is now at its 2024
+      edition. Needed before it goes in a submittal, not before it goes in a
+      quote.
+- [ ] **The 3:1 / 2.5:1 / 2:1 three-coat schedule is still not built** — the app
+      has two coats and a clay base on both sides. Unchanged by this addendum
+      and unaffected by either binder decision.
