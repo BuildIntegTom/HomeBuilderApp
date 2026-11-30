@@ -16,6 +16,7 @@ import {
   wallFabricationLengthIn,
   tileInteriorWalls,
   ringRoofGableBlockReason,
+  ringRoofUniformSpanFt,
   roofBearingBands,
   ROOF_BRACE_MAX_ANGLE_DEG,
   ROOF_BRACE_MIN_ANGLE_DEG,
@@ -9385,8 +9386,28 @@ export default function LayoutEditor() {
       roofEaveHeightFt: deckPanelTakeoffInput.roofEaveHeightFt,
       /* The ROOF's own gable-end holdback, read straight off the deck's input
          rather than recomputed, so this row cannot end anywhere but where the
-         roof does. */
-      roofGableEndInsetIn: deckPanelTakeoffInput.roofGableEndInsetIn,
+         roof does.
+
+         ⚠ **Nothing on a RING**: it has no gable ends at all, so no band at
+         the ends of a wall belongs to one, and holding the row back would
+         leave the ring roof's corners unsupported. */
+      roofGableEndInsetIn:
+        footprint && ringRoofGableBlockReason(footprint) !== null
+          ? 0
+          : deckPanelTakeoffInput.roofGableEndInsetIn,
+      /* ⚠⚠ **A RING'S ROW RISES ACROSS THE RING, NOT ACROSS THE BUILDING.**
+         `crossTiltRowHeightsIn` reads a shed plane, and a shed laid over a
+         courtyard's BOUNDING BOX rises across the whole 40ft square where
+         the real roof rises across its 12ft ring — more than three times too
+         tall. `ringRoofUniformSpanFt` is the ring's own width, and it
+         returns null the moment the two loops stop being parallel, which is
+         exactly when there is no single answer. */
+      rowRiseAboveEaveIn:
+        footprint &&
+        ringRoofGableBlockReason(footprint) !== null &&
+        deckPanelTakeoffInput.roofPitchIn12 !== undefined
+          ? ((ringRoofUniformSpanFt(footprint) ?? 0) * 12 * deckPanelTakeoffInput.roofPitchIn12) / 12
+          : undefined,
       wallHeightFt,
       /* ⚠ The project's girt style, so this row's girts are the same part
          every other panel on the building gets. Added 2026-11-12 with the
@@ -9397,8 +9418,49 @@ export default function LayoutEditor() {
          because that is the wall this row sits on, the same choice
          `gableWallJointSpansFor` makes for the gable row. */
       wallSlotsByWallId: stories[stories.length - 1]?.wallSlots ?? {},
+      /* ⚠ **AND WHERE THAT WALL'S RUN ACTUALLY STARTS AND ENDS.** The row
+         derived it from the wall's geometric length less an inset, which is
+         exactly right on a box and wrong at every REFLEX corner — a
+         courtyard's inner ring. Handed the same `wallGeometryFor` the plan,
+         the canvas and the elevation all measure from, the row cannot land
+         anywhere but on the wall it stands on. */
+      /* ⚠ `wallGeometryForPure` rather than the `wallGeometryFor` closure
+         beside it, so this memo's dependencies are the VALUES it really
+         reads. The closure is rebuilt every render, so listing it would make
+         this memo recompute every render, and omitting it would leave the
+         memo stale whenever a run stop or the thickness changed — the kind
+         of dependency hole that only shows up as a row in the wrong place
+         three edits later. */
+      wallRunGeometryByWallId: Object.fromEntries(
+        footprint
+          ? [...crossTiltWallIds].flatMap((wallId) => {
+              const geometry = wallGeometryForPure(
+                footprint,
+                wallId,
+                primaryCornerIds,
+                leastAccessibleCorner,
+                thicknessIn,
+                wallRunStopsByWallId,
+              );
+              return geometry
+                ? [[wallId, { runStartOffsetIn: geometry.runStartOffsetIn, lengthIn: geometry.lengthIn }] as const]
+                : [];
+            })
+          : [],
+      ),
     }),
-    [footprint, crossTiltWallIds, thicknessIn, deckPanelTakeoffInput, wallHeightFt, girtStyle, stories],
+    [
+      footprint,
+      crossTiltWallIds,
+      thicknessIn,
+      deckPanelTakeoffInput,
+      wallHeightFt,
+      girtStyle,
+      stories,
+      primaryCornerIds,
+      leastAccessibleCorner,
+      wallRunStopsByWallId,
+    ],
   );
 
   const crossTiltTakeoff = useMemo(() => computeCrossTiltTakeoff(crossTiltTakeoffInput), [crossTiltTakeoffInput]);
@@ -14572,6 +14634,30 @@ export default function LayoutEditor() {
           `court's corner and the wall's is at least one panel wide.`,
       });
     }
+    /* ⚠⚠ **WHAT A RING ROOF PANEL IS NOT, measured against the deck roof
+       panel beside it.** The ring's geometry was tidied on 2026-11-29 — the
+       panels tile their facets, carry their own skew, and bear on both walls
+       — and these three are what the tidy-up did NOT reach. They are
+       fabrication parts, not geometry, so each is its own build. */
+    if (ringRoofTakeoff.instances.length > 0) {
+      entries.push({
+        label: "A ring roof panel is cut square at both ends, where a deck roof panel is not",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `Every one of this roof's ${ringRoofTakeoff.instances.length} panels ends SQUARE to its own slope, so its end ` +
+          `face stands ${(90 - (Math.atan2(DEFAULT_ROOF_PITCH_IN12, 12) * 180) / Math.PI).toFixed(1)}° off plumb and ` +
+          `the panel bears on a line rather than across the wall under it. A deck roof panel has carried three ` +
+          `parts for exactly this since 2026-10-29: a PLUMB cut at its tall end so it meets the full wall depth, ` +
+          `a LEVEL bearing seat at its eave so it sits flat on the plate, and the L-shaped eave CAP that fills ` +
+          `the void the seat leaves. A ring roof panel has none of the three. ` +
+          `⚠ THE HEIGHTS ARE RIGHT: the panel's underside lands exactly on the inner wall's tilted row at one end ` +
+          `and on the outer wall's plate at the other. What is missing is the shape of the two cuts, which is a ` +
+          `fabrication detail and not a placement error. ` +
+          `⚠ AND IT CARRIES NO BRACING. A deck roof plane gets the zigzag figure (2026-11-22) and its panels get ` +
+          `the girt dodge that goes with it; a ring roof panel gets its joists, its lids and its anti-twist girts ` +
+          `and nothing diagonal at all, so nothing resists racking in the plane of the roof.`,
+      });
+    }
     entries.push({
       label: "A ring roof is drawn at the default pitch, because it has no pitch control of its own",
       status: "pending-BI-confirmation" as const,
@@ -17920,9 +18006,16 @@ export default function LayoutEditor() {
             so every joist bears at both ends and the roof needs no hips. They are counted, weighed, priced and given
             their own Shop Fabrication sheets like any other panel, over{" "}
             {ringRoofTakeoff.coverageSqFt.toFixed(0)} sq ft measured up the real slope.{" "}
+            {/* ⚠ **THIS SENTENCE USED TO CLAIM ONE JIG, AND THAT WAS NOT TRUE.**
+                A facet that tapers cannot be tiled by congruent panels: the
+                widths match all the way along while the SKEW runs from the
+                hip angle at each end to square in the middle, and a skewed
+                panel is a different part. It is read off the group count
+                now, which is the number of sheets actually printed, so the
+                claim cannot drift from the drawings again. */}
             {ringRoofTakeoff.facets[0]?.effectivelyIdentical
-              ? "Every panel on a facet is the same width to within 1/8in, so one jig and one press block cover the ring."
-              : null}{" "}
+              ? `Every panel on a facet is the same width to within 1/8in, so one press block and one pair of cut widths cover the ring. They are ${ringRoofTakeoff.groups.length} different PARTS, not one: a panel leans more the further it sits from the middle of its facet, and the two at each end carry the hip.`
+              : `These panels come in ${ringRoofTakeoff.groups.length} different widths and skews, so each needs its own jig.`}{" "}
             ⚠ It is drawn at the default {DEFAULT_ROOF_PITCH_IN12}/12; a ring roof has no pitch control of its own
             yet, and the Review Log says what that decides.
           </p>
@@ -22629,7 +22722,14 @@ export default function LayoutEditor() {
                     /* His roof colour, 2026-11-04 — a ring roof is a roof. */
                     typeLabel="Ring Roof Panel"
                     accentColor={panelSheetAccentColor("roof")}
-                    title={`Panel Fabrication — Ring Roof Panel (${formatLengthIn(group.innerWidthIn, unitSystem)} to ${formatLengthIn(group.outerWidthIn, unitSystem)})`}
+                    /* ⚠ **THE SKEW IS IN THE TITLE, because the widths alone do not
+                        tell two of these apart.** Ten of a square courtyard's ring
+                        panels share both end widths and the same length and are ten
+                        different parts; titled by width alone, a fabricator got ten
+                        sheets reading `Ring Roof Panel (19¼" to 48")` and no way to
+                        know which was which. His B25 rule: a sheet needs a name that
+                        is its own. */
+                    title={`Panel Fabrication — Ring Roof Panel (${formatLengthIn(group.innerWidthIn, unitSystem)} to ${formatLengthIn(group.outerWidthIn, unitSystem)}, leaning ${group.startRakeDeg.toFixed(1)}° / ${group.endRakeDeg.toFixed(1)}°)`}
                     panelDescription={
                       <>
                         A roof panel for a courtyard ring, which is a <strong>trapezoid</strong> rather than a
@@ -22638,12 +22738,26 @@ export default function LayoutEditor() {
                         and <strong>{formatLengthIn(group.outerWidthIn, unitSystem)}</strong>{" "}
                         at the outer eave, because a ring&apos;s outer edge is longer than its inner one.{" "}
                         <strong>
-                          Its two side joists are therefore NOT parallel — each leans{" "}
-                          {group.rakeDeg.toFixed(2)}&deg; off square and is cut{" "}
-                          {formatLengthIn(group.joistLengthIn, unitSystem)}{" "}
-                          long, which is longer than the panel&apos;s own{" "}
+                          Its two side joists are therefore NOT parallel, and they do not lean the same amount:
+                          the start edge leans {group.startRakeDeg.toFixed(2)}&deg; off square and is cut{" "}
+                          {formatLengthIn(group.startJoistLengthIn, unitSystem)} long, the end edge{" "}
+                          {group.endRakeDeg.toFixed(2)}&deg; and{" "}
+                          {formatLengthIn(group.endJoistLengthIn, unitSystem)}, against the panel&apos;s own{" "}
                           {formatLengthIn(group.lengthIn, unitSystem)}.
                         </strong>{" "}
+                        {Math.sign(group.startRakeDeg) === Math.sign(group.endRakeDeg) &&
+                        Math.abs(group.startRakeDeg) > 0.01 ? (
+                          <>
+                            <strong>
+                              Both edges lean the SAME way, so this panel is a skewed quadrilateral rather than a
+                              symmetric trapezoid
+                            </strong>{" "}
+                            — it sits off the centre of its facet, and the further off it sits the harder it
+                            leans. The two panels at a facet&apos;s ends carry the hip, where the lean is steepest;
+                            the ones at its centre are nearly square.{" "}
+                            <strong>It is NOT interchangeable with its mirror image at the other end.</strong>{" "}
+                          </>
+                        ) : null}
                         Every anti-twist girt is cut to the panel&apos;s width <em>at its own station</em>, which
                         changes all the way down — one cut length for all of them would be right in at most one
                         place. Both lids are structural, as on every deck panel: a plywood skin faced with 2x4s laid

@@ -59,20 +59,70 @@ describe("dividing a ring facet into tapered panels", () => {
     expect(effectivelyIdentical).toBe(true);
   });
 
+  /**
+   * ⚠⚠ **THIS TEST'S OWN DESCRIPTION WAS RIGHT AND ITS ASSERTIONS WERE THE
+   * BUG.** It said the end panels carry the hip rake, then asserted the
+   * first panel's start edge was square and the last panel's end edge
+   * carried the WHOLE splay — the fan shifted by half the taper, with the
+   * true hip angle landing in the middle of the facet where the panel is
+   * actually square. Both edges are measured from the facet's centreline
+   * now, so the description and the numbers agree.
+   */
   it("the end panels carry the hip rake and the rest share the splay", () => {
-    /* The facet splays 22.5 degrees at each end. The first panel's start edge
-       and the last panel's end edge ARE the hip lines, so they carry the full
-       rake; the edges between lean less. */
+    /* A facet 99.25in inside and 198.75in outside over a 120in run splays by
+       half the difference at each end: atan(49.75 / 120) = 22.5deg. */
     const { panels } = divideRingFacet({ innerEdgeIn: 99.25, outerEdgeIn: 198.75, spanIn: 120 });
-    expect(panels[0]!.startRakeDeg).toBeCloseTo(0, 9);
-    expect(panels[panels.length - 1]!.endRakeDeg).toBeCloseTo(
-      (Math.atan2(198.75 - 99.25, 120) * 180) / Math.PI,
-      6,
-    );
+    const hipDeg = (Math.atan2((198.75 - 99.25) / 2, 120) * 180) / Math.PI;
+    expect(hipDeg).toBeCloseTo(22.5, 1);
+    expect(panels[0]!.startRakeDeg).toBeCloseTo(-hipDeg, 6);
+    expect(panels[panels.length - 1]!.endRakeDeg).toBeCloseTo(hipDeg, 6);
+    /* ⚠ And the MIDDLE of the facet is square, which is the half the old
+       numbers put at the hip. Five panels, so panel 2 straddles the centre. */
+    expect(panels[2]!.startRakeDeg).toBeLessThan(0);
+    expect(panels[2]!.endRakeDeg).toBeGreaterThan(0);
+    expect(Math.abs(panels[2]!.startRakeDeg + panels[2]!.endRakeDeg)).toBeLessThan(0.2);
     // Each interior edge leans more than the one before it, monotonically.
     for (let i = 1; i < panels.length; i++) {
       expect({ i, grows: panels[i]!.startRakeDeg > panels[i - 1]!.startRakeDeg }).toEqual({ i, grows: true });
     }
+  });
+
+  /**
+   * ⚠⚠ **THE PANELS HAVE TO TILE THE FACET, and nothing checked that they
+   * did.** Built isosceles and anchored at their inner offsets, the ten
+   * panels of a 480in facet covered 220.8in of its outer edge and overlapped
+   * each other by 28 3/4in apiece. `outerOffsetIn` is what places each one.
+   */
+  it("⚠⚠ the panels tile the facet: no gap, no overlap, both edges exactly", () => {
+    for (const [innerEdgeIn, outerEdgeIn, spanIn] of [
+      [192, 480, 151.79],
+      [99.25, 198.75, 120],
+      [79.5, 198.75, 144],
+    ] as [number, number, number][]) {
+      const { panels } = divideRingFacet({ innerEdgeIn, outerEdgeIn, spanIn });
+      const half = (outerEdgeIn - innerEdgeIn) / 2;
+      let expectedOuterLeft = -half;
+      let expectedInnerLeft = 0;
+      for (const p of panels) {
+        /* Each panel's outer end picks up exactly where the last one left
+           off, in the facet's own frame. */
+        expect(p.outerOffsetIn + expectedInnerLeft).toBeCloseTo(expectedOuterLeft, 9);
+        expectedInnerLeft += p.innerWidthIn;
+        expectedOuterLeft += p.outerWidthIn;
+      }
+      /* And together they land exactly on the far hip at both edges. */
+      expect(expectedInnerLeft).toBeCloseTo(innerEdgeIn, 9);
+      expect(expectedOuterLeft).toBeCloseTo(outerEdgeIn - half, 9);
+    }
+  });
+
+  it("⚠ takes a measured offset when a ring is not concentric", () => {
+    /* The default is the isosceles assumption; a caller with the real plan
+       geometry overrides it rather than letting the assumption skew every
+       panel on the facet. */
+    const flush = divideRingFacet({ innerEdgeIn: 99.25, outerEdgeIn: 198.75, spanIn: 120, outerStartOffsetIn: 0 });
+    expect(flush.panels[0]!.startRakeDeg).toBeCloseTo(0, 9);
+    expect(flush.panels[0]!.outerOffsetIn).toBeCloseTo(0, 9);
   });
 
   it("positions follow the widths along both edges", () => {

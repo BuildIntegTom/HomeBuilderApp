@@ -1552,3 +1552,119 @@ error, and every browser check after it was reading the last good build — so
 a change that was correct looked like it had not fired. `preview_logs` with
 `level: "error"` said so immediately once asked. **Ask it before doubting the
 code.**
+
+---
+
+## Addendum 20 — the hard look at both courtyard roofs (2026-11-29)
+
+> *"I was aware that there was two roofs spawning on the courtyards. We need
+> to do a big hard look at both courtyard roofs and get those nice and
+> tidied up."* — Tommy, 2026-11-29
+
+The second roof was gone (Addendum 17). What the hard look found is that the
+roof that remained was in the **wrong place**, and that the paperwork had been
+right about it the whole time — the inverse of the usual fault here.
+
+### ⚠⚠ 1. The panels overlapped each other and left the ring open
+
+`divideRingFacet` returns each panel's position along BOTH edges. The takeoff
+read only the inner one, and `buildTaperedPanelMembers` built every panel as a
+SYMMETRIC trapezoid. A facet that tapers cannot be tiled by symmetric panels:
+anchored at their inner offsets, the ten panels of the Square Courtyard's
+480in facet overlapped each other by **28 3/4in apiece** and their outer ends
+spanned **220.8in of 480in**. Measured and seen: the roof was a narrow band
+hugging the courtyard with the ring's four corners open to the sky.
+
+⚠ **And the price was right the whole time.** Coverage sums each panel's own
+trapezoid and never asks where it sits, so 1,416.7 sq ft and $127,400 were
+correct while a third of the building had no roof. A number agreeing is not a
+roof being there.
+
+Fixed: `TaperedRingPanel` carries `outerOffsetIn`, `buildTaperedPanelMembers`
+takes it, and the takeoff measures it off the plane rather than assuming.
+Panels tile both edges exactly, on both templates, with tests to say so.
+
+### ⚠⚠ 2. The rakes were shifted by half the taper, and nothing read them
+
+`startRakeDeg`/`endRakeDeg` measured both edges from offset zero, so a facet's
+fan ran 0{DEG} at one hip to 62{DEG} at the other instead of ±43.5{DEG} — the true
+hip angle landing in the MIDDLE of the facet, where the panel is square. The
+test covering it was titled *"the end panels carry the hip rake"* and asserted
+the opposite; its description was right and its numbers were the bug.
+
+### ⚠ 3. "One jig covers the ring" was not true
+
+A facet that tapers cannot be tiled by congruent panels at all: the widths
+match while the SKEW runs from the hip angle to square. The Square Courtyard's
+40 panels are **10 parts**, not 2 — one per position, shared across its four
+identical facets. The 3D view, the group keys, the sheet count and the note on
+screen all say 10 now, and each sheet's title carries its own two lean angles
+because ten sheets reading *"Ring Roof Panel (19 1/4in to 48in)"* told a
+fabricator nothing.
+
+### ⚠⚠ 4. The roof hung a panel depth below both walls
+
+The anchor is the panel's TOP, so it has to clear the roofline by the panel's
+PLUMB thickness for the underside to land on it — **16 3/8in** on a 15 1/2in
+panel at 4:12. The deck roof has read `roofTopAboveRooflineIn` for that since
+2026-10-29; the ring roof did not. Its underside buried into the inner wall at
+one end and the outer wall at the other instead of bearing on either.
+
+### ⚠⚠ 5. The courtyard walls stopped 4ft short of their own roof
+
+> *"I like the ring shed where the inner walls are taller and the outer walls
+> are the lower slope of the shed roof. This building in a general sense
+> should look like a cinder cone volcano."* — Tommy, 2026-11-26
+
+The inner ring is the TALL wall of a ring shed and it was built at the same
+10ft as the outer one, so a **4ft band of open air** ran above 64ft of
+courtyard wall. It gets the cross-tilted row now, the same part a shed's tall
+wall gets, and the building reads as the cinder cone he described.
+
+Two things had to be taught to that row:
+
+- **The rise is across the RING, not the building.** `crossTiltRowHeightsIn`
+  reads a shed plane and `simpleRoofPlanes` lays one over the BOUNDING BOX —
+  40ft against the ring's real 12ft, more than three times too tall. The
+  caller hands the rise over now.
+- **A REFLEX corner makes a wall LONGER, not shorter.** The row took the
+  wall's geometric length less an inset, which is exactly right on a box: the
+  inset IS the wall thickness and the neighbour's corner panel is the same
+  15.5in. At a courtyard's inner corners the wall GAINS the corner square, so
+  a 192in court wall tiles **207.5in** and starts 15.5in before its own
+  corner. The row refused on three of four walls, in words, and built a
+  lopsided row on the fourth. It takes `wallGeometryFor`'s own
+  `runStartOffsetIn` and `lengthIn` now.
+
+| Square Courtyard | before | after |
+|---|---|---|
+| ring roof drawings | 2 (wrong) | **10** |
+| outer edge covered | 220.8in of 480in | **480.00 of 480.00** |
+| tilted gable panels | 0 | **27** |
+| priced coverage | 5,096 sq ft | **5,358 sq ft** |
+| at $25/sq ft | $127,400 | **$133,950** |
+
+Octagon Courtyard: 32 ring panels in **9** drawings, **32** tilted gable
+panels, 4,062 sq ft / $101,550, no refusals.
+
+### ⚠ STILL OPEN on a ring roof, and now SAID in the Review Log
+
+- [ ] **A ring roof panel is cut SQUARE at both ends.** A deck roof panel has
+      carried three parts for this since 2026-10-29 — a plumb cut at the tall
+      end, a level bearing seat at the eave, and the L-shaped eave cap that
+      fills the void the seat leaves. A ring roof panel has none of the three,
+      so it bears on a line rather than across the wall. The HEIGHTS are right;
+      it is the shape of the two cuts that is missing.
+- [ ] **A ring roof panel carries no bracing at all.** A deck roof plane gets
+      the zigzag figure (2026-11-22) and the girt dodge that goes with it.
+      Nothing resists racking in the plane of a ring roof.
+- [ ] **A ring roof still has no pitch control of its own** (Addendum 17),
+      so all of the above is drawn at the catalog default 4/12.
+
+### Gates
+
+282 files / 5,599 tests (up 17). tsc clean in all four packages.
+`ringRoofTakeoff.ts`, `crossTiltTakeoff.ts` and both their tests lint at zero.
+`page.tsx`'s four non-compiler rules are back at the baseline 15 / 11 / 4 / 3
+— the new memo raised `exhaustive-deps` to 12 by reading a closure, and reads
+the values directly now.

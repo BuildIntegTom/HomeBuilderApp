@@ -1,5 +1,7 @@
 import {
+  footprintLoops,
   gableEndWallIdsFor,
+  isCourtyardFootprint,
   shedTallWallId,
   simpleRoofPlanes,
   wallCompassDirection,
@@ -156,6 +158,42 @@ export interface CrossTiltTakeoffInput {
   roofEaveHeightFt: number | undefined;
   /** Fallback for the roofline when no roof resolves, and nothing else. */
   wallHeightFt: number;
+  /**
+   * ⚠⚠ **HOW FAR THIS ROW HAS TO REACH ABOVE THE ROOFLINE, when the caller
+   * knows and this function cannot work it out.**
+   *
+   * The row's height is normally read off a shed's own plane. On a COURTYARD
+   * RING there is no such plane: `simpleRoofPlanes` lays a shed over the
+   * BOUNDING BOX, so it would answer with the rise across the whole 40ft
+   * square where the ring's roof actually rises across its 12ft width — more
+   * than three times too tall.
+   *
+   * A ring's inner wall is the tall wall of a ring shed, which is Tommy's
+   * *"the ring shed where the inner walls are taller and the outer walls are
+   * the lower slope"*, so it wants exactly this row — just not that height.
+   * Passed in, it is used as given and no plane is consulted.
+   */
+  rowRiseAboveEaveIn?: number;
+  /**
+   * ⚠⚠ **WHERE EACH WALL'S PANEL RUN REALLY STARTS AND HOW LONG IT REALLY
+   * IS** — `wallGeometryFor`'s `runStartOffsetIn` and `lengthIn`, which are
+   * NOT the wall's geometric length nor an inset off it.
+   *
+   * The row used to take `wall.lengthFt x 12` less a gable-end inset, and
+   * the comment below explains why that lands exactly right on a box: the
+   * inset IS the wall thickness and the neighbour's corner panel is the same
+   * 15.5in. **It is wrong wherever a corner is REFLEX**, which is every
+   * corner of a courtyard's inner ring: there the wall GAINS its neighbour's
+   * corner square instead of losing it, so a 192in court wall tiles 207.5in
+   * and starts 15.5in before its own corner. Measured 2026-11-29: the row
+   * refused on three of the Square Courtyard's four inner walls, with
+   * *"the row ends at 192.000in, which is not a joint in the wall below — the
+   * nearest is 207.500in"*, and built a lopsided row on the fourth.
+   *
+   * Omitted per wall, the geometric length is used, which is what every
+   * caller got before.
+   */
+  wallRunGeometryByWallId?: Record<string, { runStartOffsetIn: number; lengthIn: number }>;
 }
 
 const EMPTY: CrossTiltTakeoff = { runs: [], instances: [], groups: [], faceAreaSqFt: 0, refusal: null };
@@ -258,7 +296,7 @@ function optionsKey(o: CrossTiltPanelOptions): string {
  * be wrong for the other.
  */
 export function computeCrossTiltTakeoff(input: CrossTiltTakeoffInput): CrossTiltTakeoff {
-  const { footprint, crossTiltWallIds, depthIn, roofPitchIn12, wallHeightFt, roofGableEndInsetIn, girtStyle, wallSlotsByWallId } = input;
+  const { footprint, crossTiltWallIds, depthIn, roofPitchIn12, wallHeightFt, roofGableEndInsetIn, girtStyle, wallSlotsByWallId, wallRunGeometryByWallId } = input;
   if (!footprint || !crossTiltWallIds || crossTiltWallIds.size === 0) return EMPTY;
   if (roofPitchIn12 === undefined) return EMPTY;
 
@@ -267,7 +305,18 @@ export function computeCrossTiltTakeoff(input: CrossTiltTakeoffInput): CrossTilt
      bare wall top until 2026-11-01, which put it 2 1/4in low and ran it
      straight through the truss plate that rings every wall. */
   const eaveHeightFt = input.roofEaveHeightFt ?? wallHeightFt;
-  const rowHeights = crossTiltRowHeightsIn(footprint, roofPitchIn12, eaveHeightFt, depthIn);
+  /* ⚠ A caller that knows the rise hands it over rather than letting this
+     derive one from a plane that does not describe its roof — see
+     `rowRiseAboveEaveIn`. The fall across the panel's own depth is the same
+     either way: it is the pitch. */
+  const rowHeights =
+    input.rowRiseAboveEaveIn !== undefined
+      ? {
+          exteriorIn: input.rowRiseAboveEaveIn,
+          interiorIn: input.rowRiseAboveEaveIn - depthIn * (roofPitchIn12 / 12),
+          refusal: null as string | null,
+        }
+      : crossTiltRowHeightsIn(footprint, roofPitchIn12, eaveHeightFt, depthIn);
   if (rowHeights.refusal !== null) return { ...EMPTY, refusal: rowHeights.refusal };
 
   const byId = new Map(footprint.corners.map((c) => [c.id, c.point]));
@@ -315,7 +364,14 @@ export function computeCrossTiltTakeoff(input: CrossTiltTakeoffInput): CrossTilt
        construction rather than by two constants that happen to match. */
     const startInsetIn = gableEndOwnsCorner(wall.id, wall.startCorner) ? roofGableEndInsetIn : 0;
     const endInsetIn = gableEndOwnsCorner(wall.id, wall.endCorner) ? roofGableEndInsetIn : 0;
-    const runIn = lengthIn - startInsetIn - endInsetIn;
+    /* ⚠ **THE WALL'S OWN RUN when the caller knows it** — see
+       `wallRunGeometryByWallId`. On a box it is the geometric length and
+       nothing moves; at a REFLEX corner the run starts BEFORE the corner and
+       is longer than the wall, which is every inner corner of a courtyard. */
+    const runGeometry = wallRunGeometryByWallId?.[wall.id];
+    const runBaseIn = runGeometry ? runGeometry.lengthIn : lengthIn;
+    const runOriginIn = runGeometry ? runGeometry.runStartOffsetIn : 0;
+    const runIn = runBaseIn - startInsetIn - endInsetIn;
     /**
      * ⚠ **THE ROW TAKES THE WALL'S OWN WIDTHS.**
      *
@@ -402,7 +458,7 @@ export function computeCrossTiltTakeoff(input: CrossTiltTakeoffInput): CrossTilt
       /* `atIn` stays RUN-relative — a panel's position in its own row — and
          the start inset is added once, here, where the row meets the world.
          The same split `roofBearingRenderData` makes for the same reason. */
-      const alongFt = (startInsetIn + atIn) / IN_PER_FT;
+      const alongFt = (runOriginIn + startInsetIn + atIn) / IN_PER_FT;
       const groupKey = optionsKey(options);
       const instance: CrossTiltTakeoffInstance = {
         id: `crosstilt-${wall.id}-${i}`,
@@ -466,6 +522,26 @@ export function crossTiltWallIdsFor(
   pitchIn12: number,
   eaveHeightFt: number,
 ): Set<string> {
+  /* ⚠⚠ **EVERY INNER WALL OF A COURTYARD RING IS A TALL WALL**, whatever
+     the roof form says — a ring is always a ring shed.
+
+     > *"I like the ring shed where the inner walls are taller and the outer
+     > walls are the lower slope of the shed roof. This building in a general
+     > sense should look like a cinder cone volcano."* — Tommy, 2026-11-26
+
+     Until 2026-11-29 a courtyard got no row at all, so the ring roof's high
+     edge floated over the courtyard walls with nothing under it. Measured on
+     the Square Courtyard: a **4ft** band of open air above 64ft of wall, all
+     the way round the court. The roof form on a ring is "peaked" by default
+     (nothing resolves a pitch for it), so the `roofForm !== "shed"` line
+     above would have refused the row even once the walls were named. */
+  if (isCourtyardFootprint(footprint)) {
+    return new Set(
+      footprintLoops(footprint)
+        .filter((loop) => !loop.isOuter)
+        .flatMap((loop) => loop.walls.map((w) => w.id)),
+    );
+  }
   if (roofForm !== "shed") return new Set();
   const tallWallId = shedTallWallId(footprint, { form: "shed", pitchIn12, eaveHeightFt });
   return tallWallId ? new Set([tallWallId]) : new Set();

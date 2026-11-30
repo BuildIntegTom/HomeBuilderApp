@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildRectangleFootprint, shedTallWallId, simpleRoofPlanes } from "@building-integrity/geometry";
+import {
+  addCourtyard,
+  buildRectangleFootprint,
+  footprintLoops,
+  isOffsetRefusal,
+  ringRoofUniformSpanFt,
+  shedTallWallId,
+  simpleRoofPlanes,
+  type Footprint,
+} from "@building-integrity/geometry";
 import { buildCrossTiltPanelMembers } from "@building-integrity/panel-catalog";
 import { crossTiltMinimumLowHeightIn } from "@building-integrity/panel-catalog";
 import { computeCrossTiltTakeoff, crossTiltWallIdsFor, type CrossTiltTakeoffInput } from "./crossTiltTakeoff";
@@ -390,5 +399,146 @@ describe("⚠ the tilted row meets the roof it carries", () => {
     );
     expect(takeoff.refusal).toContain("cannot hold this panel's own layers");
     expect(takeoff.groups).toHaveLength(0);
+  });
+});
+
+
+/**
+ * ⚠⚠ **A COURTYARD'S INNER WALLS ARE THE TALL WALLS OF A RING SHED, and
+ * they got no row at all.**
+ *
+ * > *"I like the ring shed where the inner walls are taller and the outer
+ * > walls are the lower slope of the shed roof. This building in a general
+ * > sense should look like a cinder cone volcano."* — Tommy, 2026-11-26
+ *
+ * Measured on the Square Courtyard 2026-11-29: the ring roof's high edge
+ * stood at 14ft over inner walls built to 10ft, so a **4ft** band of open air
+ * ran above 64ft of courtyard wall, all the way round.
+ */
+describe("⚠ a courtyard ring's inner walls carry the row", () => {
+  const ringFootprint = (widthFt: number, depthFt: number, insetFt: number): Footprint => {
+    const out = addCourtyard(buildRectangleFootprint(widthFt, depthFt), insetFt);
+    if (isOffsetRefusal(out)) throw new Error(`refused: $${out.reason}`);
+    return out;
+  };
+  /* A 40ft square with a 12ft ring: a 16ft court, and a 12ft rafter run. */
+  const square = () => ringFootprint(40, 40, 12);
+  const innerWallIds = (fp: Footprint) =>
+    new Set(
+      footprintLoops(fp)
+        .filter((l) => !l.isOuter)
+        .flatMap((l) => l.walls.map((w) => w.id)),
+    );
+
+  it("⚠⚠ names every inner wall, whatever the roof form says", () => {
+    const fp = square();
+    /* "peaked" is what a ring reports, because nothing resolves a pitch for
+       it — and the old `roofForm !== "shed"` line refused the row on that
+       alone, even once the walls were named. */
+    const ids = crossTiltWallIdsFor(fp, "peaked", 4, 10);
+    expect(ids).toEqual(innerWallIds(fp));
+    expect(ids.size).toBe(4);
+  });
+
+  it("leaves every building without a courtyard exactly as it was", () => {
+    expect(crossTiltWallIdsFor(footprint, "peaked", 4, 10).size).toBe(0);
+    expect(crossTiltWallIdsFor(footprint, "shed", 4, 10)).toEqual(new Set([tallWallId]));
+  });
+
+  /**
+   * ⚠⚠ **THE RISE IS ACROSS THE RING, NOT ACROSS THE BUILDING.**
+   * `crossTiltRowHeightsIn` reads a shed plane, and `simpleRoofPlanes` lays a
+   * shed over the BOUNDING BOX — 40ft here against the ring's real 12ft. Left
+   * to derive its own, the row would be more than three times too tall.
+   */
+  it("⚠⚠ rises by the RING's own run, not the bounding box's", () => {
+    const fp = square();
+    const riseIn = ((ringRoofUniformSpanFt(fp) ?? 0) * 12 * 4) / 12;
+    expect(riseIn).toBeCloseTo(48, 6);
+
+    const given = computeCrossTiltTakeoff({
+      footprint: fp,
+      crossTiltWallIds: innerWallIds(fp),
+      depthIn: DEPTH_IN,
+      roofGableEndInsetIn: 0,
+      roofPitchIn12: 4,
+      roofEaveHeightFt: 10,
+      wallHeightFt: 10,
+      rowRiseAboveEaveIn: riseIn,
+    });
+    expect(given.refusal).toBeNull();
+    expect(given.instances.length).toBeGreaterThan(0);
+    /* The panel's low side is the rise less the fall across its own depth. */
+    for (const group of given.groups) {
+      expect(group.lowHeightIn).toBeCloseTo(48 - DEPTH_IN * (4 / 12), 6);
+    }
+
+    /* And what it would have derived on its own, for the record. */
+    const derived = computeCrossTiltTakeoff({
+      footprint: fp,
+      crossTiltWallIds: innerWallIds(fp),
+      depthIn: DEPTH_IN,
+      roofGableEndInsetIn: 0,
+      roofPitchIn12: 4,
+      roofEaveHeightFt: 10,
+      wallHeightFt: 10,
+    });
+    const derivedLow = derived.groups[0]?.lowHeightIn ?? 0;
+    expect(derivedLow).toBeGreaterThan(3 * (48 - DEPTH_IN * (4 / 12)));
+  });
+
+  /**
+   * ⚠⚠ **A REFLEX CORNER MAKES THE WALL LONGER, NOT SHORTER.** The row used
+   * to take the wall's geometric length less an inset, which is exactly right
+   * on a box and wrong at every corner of a courtyard's inner ring: a 192in
+   * court wall tiles **207.5in** and starts 15.5in before its own corner. The
+   * row then refused on three of the four walls with *"the row ends at
+   * 192.000in, which is not a joint in the wall below"*.
+   */
+  it("⚠ takes the wall's own run when the caller hands it over", () => {
+    const fp = square();
+    const ids = [...innerWallIds(fp)];
+    const base = {
+      footprint: fp,
+      crossTiltWallIds: new Set(ids),
+      depthIn: DEPTH_IN,
+      roofGableEndInsetIn: 0,
+      roofPitchIn12: 4,
+      roofEaveHeightFt: 10,
+      wallHeightFt: 10,
+      rowRiseAboveEaveIn: 48,
+    } satisfies CrossTiltTakeoffInput;
+
+    const plain = computeCrossTiltTakeoff(base);
+    const withRun = computeCrossTiltTakeoff({
+      ...base,
+      wallRunGeometryByWallId: Object.fromEntries(
+        ids.map((id) => [id, { runStartOffsetIn: -15.5, lengthIn: 207.5 }]),
+      ),
+    });
+    /* Each run is a wall thickness longer, and starts a wall thickness
+       earlier along the wall. */
+    for (const run of withRun.runs) expect(run.runIn).toBeCloseTo(207.5, 6);
+    for (const run of plain.runs) expect(run.runIn).toBeCloseTo(192, 6);
+    expect(withRun.instances.length).toBeGreaterThan(0);
+  });
+
+  it("and a box is untouched by that, because its run IS its length", () => {
+    const base = {
+      footprint,
+      crossTiltWallIds: new Set([tallWallId]),
+      depthIn: DEPTH_IN,
+      roofGableEndInsetIn: DEPTH_IN,
+      roofPitchIn12: 4,
+      roofEaveHeightFt: 10,
+      wallHeightFt: 10,
+    } satisfies CrossTiltTakeoffInput;
+    const plain = computeCrossTiltTakeoff(base);
+    const withRun = computeCrossTiltTakeoff({
+      ...base,
+      wallRunGeometryByWallId: { [tallWallId]: { runStartOffsetIn: 0, lengthIn: WIDE_FT * IN_PER_FT } },
+    });
+    expect(withRun.instances.map((i) => i.atIn)).toEqual(plain.instances.map((i) => i.atIn));
+    expect(withRun.instances.map((i) => i.widthIn)).toEqual(plain.instances.map((i) => i.widthIn));
   });
 });

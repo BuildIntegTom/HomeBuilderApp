@@ -24,8 +24,31 @@ export interface TaperedRingPanel {
   innerAtIn: number;
   /** Offset from the facet's start along the outer edge. */
   outerAtIn: number;
-  /** How far each side edge leans off the span direction. The two end panels
-   * carry the hip rake; the ones between share the facet's splay evenly. */
+  /**
+   * ⚠⚠ **WHERE THE PANEL'S OUTER END SITS RELATIVE TO ITS OWN INNER END**,
+   * across the panel, in inches. Negative means the outer end hangs off to
+   * the left of the inner end, which is what every panel on the courtyard
+   * side of a facet's centre does.
+   *
+   * This is the number that makes a panel a REAL quadrilateral instead of an
+   * isosceles trapezoid, and leaving it out is what put the ring roof's
+   * panels in the wrong place until 2026-11-29: built symmetric and anchored
+   * at their inner offsets, the ten panels of a 480in facet overlapped each
+   * other by 28 3/4in apiece and covered **220.8in of the 480in outer edge**,
+   * leaving the ring's four corners open to the sky.
+   */
+  outerOffsetIn: number;
+  /**
+   * How far each side edge leans off the span direction. The two end panels
+   * carry the hip rake; the ones between share the facet's splay evenly, and
+   * the middle of a facet is square.
+   *
+   * ⚠ **Measured from the facet's CENTRELINE, which is what makes them
+   * symmetric.** Until 2026-11-29 both edges were measured from offset zero,
+   * so the fan came out 0° at one hip and 62° at the other instead of
+   * ±43° — the whole set shifted by half the taper, with the true hip angle
+   * sitting in the middle of the facet where the panel is actually square.
+   */
   startRakeDeg: number;
   endRakeDeg: number;
 }
@@ -34,8 +57,17 @@ export interface RingFacetDivision {
   panels: TaperedRingPanel[];
   /** Null when the facet divides; otherwise why it cannot, in words. */
   refusal: string | null;
-  /** True when every panel came out the same width to within 1/8in — the
-   * case that buys one jig and one press setup for the whole ring. */
+  /**
+   * True when every panel came out the same WIDTH at each edge, to within
+   * 1/8in.
+   *
+   * ⚠ **It does NOT mean one jig covers the facet, and it used to say so.**
+   * A facet that tapers cannot be tiled by congruent panels at all: panel
+   * widths can match while the SKEW runs from the hip angle at each end to
+   * square in the middle, and a skewed panel is a different part. What this
+   * buys is one press block and one set of cut widths; the number of
+   * drawings is the number of distinct skews, which mirror symmetry halves.
+   */
   effectivelyIdentical: boolean;
 }
 
@@ -45,6 +77,19 @@ export interface RingFacetDivisionOptions {
   spanIn: number;
   maxWidthIn?: number;
   minWidthIn?: number;
+  /**
+   * Where the outer edge STARTS relative to the inner edge's start, measured
+   * across the facet. Omitted, the facet is taken as an isosceles trapezoid
+   * and this is `-(outerEdgeIn - innerEdgeIn) / 2` — true of every ring the
+   * app can draw, because an inner ring is made by OFFSETTING the outer one
+   * and an offset keeps the two edges concentric.
+   *
+   * ⚠ A caller that has the real plan geometry should pass the measured
+   * value rather than lean on that: a ring whose two loops were edited apart
+   * is no longer concentric, and then the assumption silently skews every
+   * panel on the facet.
+   */
+  outerStartOffsetIn?: number;
 }
 
 /**
@@ -104,20 +149,32 @@ export function divideRingFacet(options: RingFacetDivisionOptions): RingFacetDiv
   const innerWidths = divideOnEighthGrid(innerEdgeIn, count);
   const outerWidths = divideOnEighthGrid(outerEdgeIn, count);
 
+  /* ⚠ **THE OUTER EDGE DOES NOT START WHERE THE INNER ONE DOES**, and
+     measuring both from zero is what shifted the whole fan by half the
+     taper. On an isosceles facet the outer edge overhangs by half the
+     difference at each end. */
+  const outerStartOffsetIn = options.outerStartOffsetIn ?? -(outerEdgeIn - innerEdgeIn) / 2;
+
   const panels: TaperedRingPanel[] = [];
   let innerAtIn = 0;
   let outerAtIn = 0;
   for (let index = 0; index < count; index++) {
     const innerWidthIn = innerWidths[index]!;
     const outerWidthIn = outerWidths[index]!;
+    /* Both ends in ONE frame — the facet's own, measured along the inner
+       edge from its start — so the lean of each side edge is the difference
+       between where it stands at the two ends. */
+    const outerLeftIn = outerStartOffsetIn + outerAtIn;
+    const outerOffsetIn = outerLeftIn - innerAtIn;
     panels.push({
       index,
       innerWidthIn,
       outerWidthIn,
       innerAtIn,
       outerAtIn,
-      startRakeDeg: (Math.atan2(outerAtIn - innerAtIn, spanIn) * 180) / Math.PI,
-      endRakeDeg: (Math.atan2(outerAtIn + outerWidthIn - (innerAtIn + innerWidthIn), spanIn) * 180) / Math.PI,
+      outerOffsetIn,
+      startRakeDeg: (Math.atan2(outerOffsetIn, spanIn) * 180) / Math.PI,
+      endRakeDeg: (Math.atan2(outerOffsetIn + outerWidthIn - innerWidthIn, spanIn) * 180) / Math.PI,
     });
     innerAtIn += innerWidthIn;
     outerAtIn += outerWidthIn;

@@ -32,21 +32,48 @@ export interface TaperedPanelOptions {
   depthIn: number;
   /** How far the panel reaches, inner wall to outer wall. */
   lengthIn: number;
+  /**
+   * ⚠⚠ **WHERE THE OUTER END SITS ACROSS THE PANEL, relative to its own
+   * inner end's left corner.** This is what lets a panel be the real
+   * quadrilateral its place on the facet asks for rather than a symmetric
+   * trapezoid.
+   *
+   * Omitted, the panel is ISOSCELES: the outer end overhangs equally at both
+   * sides, `-(outerWidthIn - innerWidthIn) / 2`. That is the shape only the
+   * panels at a facet's CENTRE really have.
+   *
+   * ⚠ **Leaving it out is what put a ring roof's panels in the wrong
+   * place.** Every panel was built isosceles and anchored at its own inner
+   * offset, so on a 480in facet divided ten ways the panels overlapped each
+   * other by 28 3/4in apiece and the drawn roof spanned **220.8in of 480in**
+   * — the ring's four corners open to the sky while the paperwork, which
+   * sums trapezoid areas and never asks where they sit, read exactly right.
+   * Measured in the browser 2026-11-29.
+   */
+  outerOffsetIn?: number;
 }
 
 export interface TaperedPanelResult {
   members: PanelMember[];
-  /** How far each side leans off square, in degrees. */
-  rakeDeg: number;
-  /** The real cut length of a side joist, which is longer than the span
-   * because it leans. */
-  joistLengthIn: number;
+  /**
+   * How far each side leans off square, in degrees — **two numbers, because
+   * a panel off the centre of a facet leans the SAME WAY at both sides.**
+   * Positive leans toward the panel's end (its right), negative toward its
+   * start. An isosceles panel reads `-r` and `+r`; a hip panel on a square
+   * ring's facet reads about -43° and -37°.
+   */
+  startRakeDeg: number;
+  endRakeDeg: number;
+  /** The real cut length of each side joist, longer than the panel because
+   *  it leans — and the two differ whenever the panel is not isosceles. */
+  startJoistLengthIn: number;
+  endJoistLengthIn: number;
   refusal: string | null;
 }
 
 export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedPanelResult {
   const { innerWidthIn, outerWidthIn, depthIn, lengthIn } = options;
-  const empty = { members: [], rakeDeg: 0, joistLengthIn: 0 };
+  const empty = { members: [], startRakeDeg: 0, endRakeDeg: 0, startJoistLengthIn: 0, endJoistLengthIn: 0 };
 
   if (!(innerWidthIn > 0) || !(outerWidthIn > 0)) {
     return { ...empty, refusal: "A tapered panel needs a width at both ends." };
@@ -63,10 +90,20 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
     };
   }
 
-  /* Each side moves out by half the difference over the panel's length. */
-  const halfSpreadIn = (outerWidthIn - innerWidthIn) / 2;
-  const rakeDeg = (Math.atan2(halfSpreadIn, lengthIn) * 180) / Math.PI;
-  const joistLengthIn = Math.hypot(lengthIn, halfSpreadIn);
+  /* ⚠ **THE PANEL IS A QUADRILATERAL, NOT NECESSARILY A SYMMETRIC ONE.**
+     Its inner end spans local x 0..innerWidthIn and its outer end spans
+     `outerOffsetIn` .. `outerOffsetIn + outerWidthIn`, so each side edge
+     leans by its own amount and they can lean the SAME way. */
+  const outerOffsetIn = options.outerOffsetIn ?? -(outerWidthIn - innerWidthIn) / 2;
+  const startSpreadIn = outerOffsetIn;
+  const endSpreadIn = outerOffsetIn + outerWidthIn - innerWidthIn;
+  const startRakeDeg = (Math.atan2(startSpreadIn, lengthIn) * 180) / Math.PI;
+  const endRakeDeg = (Math.atan2(endSpreadIn, lengthIn) * 180) / Math.PI;
+  const startJoistLengthIn = Math.hypot(lengthIn, startSpreadIn);
+  const endJoistLengthIn = Math.hypot(lengthIn, endSpreadIn);
+  /** Where each side edge stands at a fraction `t` down the panel. */
+  const leftAt = (t: number) => startSpreadIn * t;
+  const rightAt = (t: number) => innerWidthIn + endSpreadIn * t;
 
   const members: PanelMember[] = [];
 
@@ -77,8 +114,13 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
     ["left", -1],
     ["right", 1],
   ] as [string, number][]) {
-    const innerXIn = innerWidthIn / 2 + sign * (innerWidthIn / 2 - JOIST_2X6_THICKNESS_IN / 2);
-    const outerXIn = innerWidthIn / 2 + sign * (outerWidthIn / 2 - JOIST_2X6_THICKNESS_IN / 2);
+    const innerXIn = sign < 0 ? JOIST_2X6_THICKNESS_IN / 2 : innerWidthIn - JOIST_2X6_THICKNESS_IN / 2;
+    const outerXIn =
+      sign < 0
+        ? outerOffsetIn + JOIST_2X6_THICKNESS_IN / 2
+        : outerOffsetIn + outerWidthIn - JOIST_2X6_THICKNESS_IN / 2;
+    const rakeHereDeg = sign < 0 ? startRakeDeg : endRakeDeg;
+    const joistHereIn = sign < 0 ? startJoistLengthIn : endJoistLengthIn;
     for (const [face, yIn] of [
       ["bottom", 0],
       ["top", depthIn - JOIST_2X6_WIDTH_IN],
@@ -89,20 +131,22 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
         speciesGrade: LUMBER_SPECIES_GRADE,
         plySpec: null,
         nominalSize: "2x6",
-        actualDimsIn: { thicknessIn: JOIST_2X6_THICKNESS_IN, widthIn: JOIST_2X6_WIDTH_IN, lengthIn: joistLengthIn },
+        actualDimsIn: { thicknessIn: JOIST_2X6_THICKNESS_IN, widthIn: JOIST_2X6_WIDTH_IN, lengthIn: joistHereIn },
         orientation: "vertical",
         position: {
           xIn: (innerXIn + outerXIn) / 2,
           yIn,
           zIn: lengthIn / 2,
           rotationDeg: 0,
-          tiltDeg: sign * rakeDeg,
+          tiltDeg: rakeHereDeg,
         },
         role: "stud",
         qty: 1,
         notes:
-          side === "left" && face === "bottom"
-            ? `raked ${rakeDeg.toFixed(2)}deg off square — the panel splays from ${innerWidthIn}in to ${outerWidthIn}in`
+          face === "bottom"
+            ? `raked ${rakeHereDeg.toFixed(2)}deg off square — this side alone; the other leans ` +
+              `${(sign < 0 ? endRakeDeg : startRakeDeg).toFixed(2)}deg, and the panel goes from ` +
+              `${innerWidthIn}in to ${outerWidthIn}in`
             : undefined,
       });
     }
@@ -113,11 +157,11 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
      to fit. His spec, and it was missing here — a tapered panel came out
      with 7 members where the rectangular one has 23, which is why a ring
      roof looked thin next to everything else. */
-  for (const [atEnd, zBase, widthAtEndIn] of [
-    ["inner", 0, innerWidthIn],
-    ["outer", lengthIn - SKIN_THICKNESS_IN - PLATE_2X4_THICKNESS_IN, outerWidthIn],
-  ] as [string, number, number][]) {
-    const startXIn = innerWidthIn / 2 - widthAtEndIn / 2;
+  for (const [atEnd, zBase, widthAtEndIn, leftXIn] of [
+    ["inner", 0, innerWidthIn, 0],
+    ["outer", lengthIn - SKIN_THICKNESS_IN - PLATE_2X4_THICKNESS_IN, outerWidthIn, outerOffsetIn],
+  ] as [string, number, number, number][]) {
+    const startXIn = leftXIn;
     members.push({
       memberId: `tapered_lid_${atEnd}_skin`,
       material: "plywood",
@@ -169,10 +213,9 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
   let index = 0;
   for (let zIn = firstFaceIn + ANTI_TWIST_SPACING_IN; zIn < lengthIn - firstFaceIn; zIn += ANTI_TWIST_SPACING_IN) {
     const t = zIn / lengthIn;
-    const widthHereIn = innerWidthIn + (outerWidthIn - innerWidthIn) * t;
-    const clearIn = widthHereIn - 2 * JOIST_2X6_THICKNESS_IN;
+    const clearIn = rightAt(t) - leftAt(t) - 2 * JOIST_2X6_THICKNESS_IN;
     if (clearIn <= 0) continue;
-    const girtXIn = innerWidthIn / 2 - clearIn / 2;
+    const girtXIn = leftAt(t) + JOIST_2X6_THICKNESS_IN;
     members.push({
       memberId: `tapered_anti_twist_${index}_web`,
       material: "osb",
@@ -210,7 +253,7 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
     index++;
   }
 
-  return { members, rakeDeg, joistLengthIn, refusal: null };
+  return { members, startRakeDeg, endRakeDeg, startJoistLengthIn, endJoistLengthIn, refusal: null };
 }
 
 /** Re-exported so a caller sizing a tapered panel has the plate constants to

@@ -8,6 +8,7 @@ import {
 import {
   buildTaperedPanelMembers,
   divideRingFacet,
+  roofTopAboveRooflineIn,
   type PanelMember,
   type TaperedPanelOptions,
 } from "@building-integrity/panel-catalog";
@@ -82,9 +83,19 @@ export interface RingRoofTakeoffFacet {
    * panels — the two are asserted equal in `ringRoofTakeoff.test.ts`. */
   surfaceAreaSqFt: number;
   panelCount: number;
-  /** True when every panel on this facet came out the same width to within
-   * 1/8in — Tommy's *"identical tapered panels"*, one jig for the facet. */
+  /**
+   * True when every panel on this facet came out the same WIDTH at each edge
+   * to within 1/8in.
+   *
+   * ⚠ **It is not "one jig for the facet", and it was labelled that.** A
+   * facet that tapers cannot be tiled by congruent panels: the widths match
+   * while the SKEW runs from the hip angle at each end to square in the
+   * middle. What it buys is one press block and one pair of cut widths.
+   */
   effectivelyIdentical: boolean;
+  /** How many DISTINCT panels this facet needs drawn — the number that
+   *  answers "how many jigs". */
+  distinctPanelCount: number;
   /** Why this facet could not be divided, in words, or null. */
   refusal: string | null;
 }
@@ -115,11 +126,21 @@ export interface RingRoofTakeoffGroup {
   /** The average of the two end widths — the number a weight or an area has
    * to use, because neither end's width is the panel's width. */
   meanWidthIn: number;
-  /** How far each side leans off square. */
-  rakeDeg: number;
-  /** The real cut length of a side joist, longer than the panel because it
-   * leans. */
-  joistLengthIn: number;
+  /**
+   * Where this panel's outer end sits across the panel, relative to its own
+   * inner end — the number that makes it the real quadrilateral it has to
+   * be. Strongly negative at one hip, strongly positive at the other, near
+   * zero in the middle of a facet.
+   */
+  outerOffsetIn: number;
+  /** How far each side leans off square. TWO numbers: a panel off the centre
+   * of a facet leans the same way at both sides. */
+  startRakeDeg: number;
+  endRakeDeg: number;
+  /** The real cut length of each side joist, longer than the panel because
+   * it leans, and different from the other whenever the panel is skewed. */
+  startJoistLengthIn: number;
+  endJoistLengthIn: number;
   /** Exactly what built `members`, so a consumer can re-read it without
    * reconstructing the options and risking a different panel. */
   options: TaperedPanelOptions;
@@ -202,10 +223,28 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
     const rafterLengthIn = plane.rafterLengthFt * IN_PER_FT;
     const facing = facingOf(footprint, plane.outerWallId);
 
+    /* The facet's own frame: the origin at the inner edge's start, running
+       along it. Everything about where a panel sits is measured in it. */
+    const innerLenFt0 = innerEdgeIn / IN_PER_FT;
+    const ux0 = innerLenFt0 > 0 ? (plane.innerEnd.x - plane.innerStart.x) / innerLenFt0 : 1;
+    const uy0 = innerLenFt0 > 0 ? (plane.innerEnd.y - plane.innerStart.y) / innerLenFt0 : 0;
+    /* ⚠⚠ **WHERE THE OUTER EDGE STARTS, MEASURED rather than assumed.** On a
+       ring made by offsetting this is -(outer - inner)/2 and the facet is an
+       isosceles trapezoid; on a ring whose loops were edited apart it is
+       not, and assuming would skew every panel on the facet. */
+    const outerStartOffsetIn =
+      ((plane.outerStart.x - plane.innerStart.x) * ux0 + (plane.outerStart.y - plane.innerStart.y) * uy0) *
+      IN_PER_FT;
+
     /* ⚠ The facet is divided over its IN-PLANE run, not its horizontal span.
        The rake angles come out of this call and they are angles in the roof
        plane, where the two edges are `rafterLengthIn` apart. */
-    const division = divideRingFacet({ innerEdgeIn, outerEdgeIn, spanIn: rafterLengthIn });
+    const division = divideRingFacet({
+      innerEdgeIn,
+      outerEdgeIn,
+      spanIn: rafterLengthIn,
+      outerStartOffsetIn,
+    });
 
     const facet: RingRoofTakeoffFacet = {
       index: facetIndex,
@@ -221,6 +260,7 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
       surfaceAreaSqFt: plane.surfaceAreaSqFt,
       panelCount: 0,
       effectivelyIdentical: division.effectivelyIdentical,
+      distinctPanelCount: 0,
       refusal: division.refusal,
     };
     facets.push(facet);
@@ -233,8 +273,8 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
        outward and downward from it. */
     const innerLenFt = innerEdgeIn / IN_PER_FT;
     if (innerLenFt <= 0) continue;
-    const ux = (plane.innerEnd.x - plane.innerStart.x) / innerLenFt;
-    const uy = (plane.innerEnd.y - plane.innerStart.y) / innerLenFt;
+    const ux = ux0;
+    const uy = uy0;
     const rotationRad = Math.atan2(uy, ux);
     const tiltRad = -Math.atan2(roofPitchIn12, 12);
 
@@ -245,6 +285,11 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
         outerWidthIn: panel.outerWidthIn,
         depthIn,
         lengthIn: rafterLengthIn,
+        /* ⚠ **THE PANEL'S OWN SKEW.** Without it every panel is built
+           isosceles, and ten isosceles panels anchored along a 192in inner
+           edge cover 220.8in of a 480in outer edge while overlapping each
+           other by 28 3/4in apiece. */
+        outerOffsetIn: panel.outerOffsetIn,
       };
       const built = buildTaperedPanelMembers(options);
       if (built.refusal !== null) {
@@ -255,11 +300,20 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
       /* ⚠ Rounded into the key so two panels an eighth of an inch apart are
          two drawings, not one — `divideOnEighthGrid` makes near-identical
          panels, and "near" is a real cut difference. */
+      /* ⚠ **THE SKEW IS PART OF THE PANEL'S IDENTITY.** Two panels with the
+         same two widths are only the same part if they lean the same way:
+         the one at a facet's hip and the one at its centre share every
+         dimension and are different shapes. Leaving the offset out of this
+         key is what let 40 panels of ten different shapes collapse into two
+         drawings. Its MIRROR is a different part too, as it is for a mitred
+         floor panel — a left-hand hip cannot be fitted at the right-hand
+         one. */
       const key = [
         panel.innerWidthIn.toFixed(3),
         panel.outerWidthIn.toFixed(3),
         rafterLengthIn.toFixed(3),
         depthIn.toFixed(3),
+        panel.outerOffsetIn.toFixed(3),
       ].join("|");
       let group = groupByKey.get(key);
       if (!group) {
@@ -270,8 +324,15 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
           lengthIn: rafterLengthIn,
           depthIn,
           meanWidthIn: (panel.innerWidthIn + panel.outerWidthIn) / 2,
-          rakeDeg: built.rakeDeg,
-          joistLengthIn: built.joistLengthIn,
+          outerOffsetIn: panel.outerOffsetIn,
+          /* ⚠ A panel at the middle of a facet is square, and a hair of
+             floating-point either side of zero prints as "-0.0°" on its own
+             sheet title. Snapped here, at the one place the number is
+             published from, rather than at each reader. */
+          startRakeDeg: Math.abs(built.startRakeDeg) < 1e-6 ? 0 : built.startRakeDeg,
+          endRakeDeg: Math.abs(built.endRakeDeg) < 1e-6 ? 0 : built.endRakeDeg,
+          startJoistLengthIn: built.startJoistLengthIn,
+          endJoistLengthIn: built.endJoistLengthIn,
           options,
           members: built.members,
           instances: [],
@@ -290,7 +351,17 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
         world: {
           anchorX: plane.innerStart.x + ux * alongFt,
           anchorZ: plane.innerStart.y + uy * alongFt,
-          anchorYFt: plane.innerHeightFt,
+          /* ⚠⚠ **THE ANCHOR IS THE PANEL'S TOP, so it has to clear the
+             roofline by the panel's PLUMB thickness for the UNDERSIDE to
+             land on it** — 16 3/8in on a 15 1/2in panel at 4:12, because a
+             leaning panel is thicker measured vertically than it is deep.
+             The deck roof has read `roofTopAboveRooflineIn` for this since
+             2026-10-30 and the ring roof did not, so it hung a whole panel
+             depth low: its underside buried into the inner wall's top at one
+             end and into the outer wall's at the other, instead of bearing
+             on either. The gable end's own lift reads the same function, so
+             flush is true by construction rather than by coincidence. */
+          anchorYFt: plane.innerHeightFt + roofTopAboveRooflineIn(depthIn, roofPitchIn12) / IN_PER_FT,
           rotationRad,
           tiltRad,
         },
@@ -300,6 +371,14 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
       facet.panelCount++;
       coverageSqFt += ringRoofPanelCoverageSqFt(panel.innerWidthIn, panel.outerWidthIn, rafterLengthIn);
     }
+  }
+
+  /* ⚠ How many drawings each facet really needs — counted from the group
+     keys its panels landed in, so it cannot disagree with the sheets. */
+  for (const facet of facets) {
+    facet.distinctPanelCount = new Set(
+      instances.filter((i) => i.facetIndex === facet.index).map((i) => i.groupKey),
+    ).size;
   }
 
   return {

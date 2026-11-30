@@ -267,6 +267,43 @@
   build and was caught by reading the rendered sentence against a hand check
   (40ft square, 12ft ring → 16 x 16).
 
+- ⚠⚠ **A RIGHT AREA IS NOT A RIGHT ROOF.** The ring roof's coverage, price,
+  weight and carbon were all exactly correct for a month while the panels
+  themselves were drawn in the wrong place: built as symmetric trapezoids and
+  anchored along the inner edge, the ten panels of a 480in facet overlapped
+  each other by 28 3/4in apiece and spanned **220.8in of 480in**, leaving the
+  ring's four corners open to the sky. Coverage sums each panel's own
+  trapezoid and never asks where it sits.
+
+  ⚠ **So when a takeoff places parts, TEST THE TILING, not just the area.**
+  `ringRoofTakeoff.test.ts` and `ringFacetPanels.test.ts` both walk a facet
+  now and assert that each panel's outer end picks up exactly where the last
+  one left off, and that the run lands on the far hip at both edges. An area
+  assertion passes either way.
+
+  ⚠ **A facet that tapers CANNOT be tiled by congruent panels.** Widths can
+  match all the way along while the skew runs from the hip angle at each end
+  to square in the middle, and a skewed panel is a different part. "One jig
+  covers the ring" was printed on screen and was never true: a square
+  courtyard's 40 panels are **10 parts**. Anything that claims a part count
+  should read the GROUP count, which is what the sheets print.
+
+- ⚠⚠ **A ROOF PANEL'S ANCHOR IS ITS TOP, so it must clear the roofline by
+  the PLUMB thickness** — `roofTopAboveRooflineIn(depth, pitch)`, 16 3/8in on
+  a 15 1/2in panel at 4:12, not 15 1/2in. The deck roof has read it since
+  2026-10-30; the ring roof did not, and hung a whole panel depth below both
+  of its walls. If you add a third kind of roof panel, read that function.
+
+- ⚠⚠ **A REFLEX CORNER MAKES A WALL LONGER, NOT SHORTER**, and anything
+  deriving a wall's run from `wall.lengthFt x 12` less an inset is wrong at
+  one. On a box the inset IS the wall thickness and the neighbour's corner
+  panel is the same 15.5in, so the two cancel; at a courtyard's inner corners
+  the wall GAINS the corner square, so a 192in court wall tiles **207.5in**
+  and starts 15.5in BEFORE its own corner. `wallGeometryFor` already answers
+  this with `runStartOffsetIn` and `lengthIn` — take them rather than
+  deriving. The cross-tilt row derived, and refused on three of a courtyard's
+  four inner walls.
+
 - ⚠⚠ **A JOGGED PLAN IS NOT ITS OWN BOUNDING BOX, AND THE ROOF IS LAID ON
   THE BOX.** A bump in or a bump out is the only right-angled shape the app
   can draw that is not a rectangle, and on 2026-11-29 it was wrong three

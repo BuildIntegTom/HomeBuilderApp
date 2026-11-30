@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { footprintAreaWithHolesSqFt, footprintHoleAreaSqFt } from "@building-integrity/geometry";
+import { roofTopAboveRooflineIn } from "@building-integrity/panel-catalog";
 import { computeRingRoofTakeoff, ringRoofPanelCoverageSqFt } from "./ringRoofTakeoff";
 import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import { footprintForPlan, STARTER_TEMPLATES, type StarterTemplateId } from "./starterTemplates";
@@ -40,9 +41,15 @@ describe("computeRingRoofTakeoff", () => {
     expect(takeoff.refusal).toBeNull();
     expect(takeoff.facets).toHaveLength(4);
     expect(takeoff.instances).toHaveLength(40);
-    /* Four identical facets of a square, so every panel dedupes into a very
-       small number of drawings — the point of Scheme B. */
-    expect(takeoff.groups.length).toBeLessThanOrEqual(4);
+    /* ⚠⚠ **TEN DRAWINGS FOR FORTY PANELS, and this assertion used to say
+       four.** It was written on the assumption that a facet's panels dedupe
+       into a handful of shapes. They dedupe into one shape PER POSITION: a
+       facet that tapers cannot be tiled by congruent panels at all, so the
+       panel at a hip and the panel at the centre share both widths and the
+       same length and are still different parts. Ten positions, four
+       identical facets, ten drawings. */
+    expect(takeoff.groups).toHaveLength(10);
+    for (const facet of takeoff.facets) expect(facet.distinctPanelCount).toBe(10);
     for (const facet of takeoff.facets) {
       expect(facet.refusal).toBeNull();
       expect(facet.panelCount).toBe(10);
@@ -222,5 +229,162 @@ describe("footprintHoleAreaSqFt", () => {
     expect(court).toBeGreaterThan(200);
     expect(court).toBeLessThan(225);
     expect(footprintAreaWithHolesSqFt(footprint)).toBeGreaterThan(court);
+  });
+});
+
+
+/**
+ * ⚠⚠ **THE PANELS HAVE TO TILE THE ROOF, and for a month they did not.**
+ *
+ * Every panel was built as a symmetric trapezoid and anchored at its own
+ * offset along the INNER edge, so on a 480in facet the ten panels overlapped
+ * each other by 28 3/4in apiece and their outer ends spanned **220.8in of
+ * 480in** — the ring's four corners open to the sky. The area was right the
+ * whole time, because coverage sums each panel's own trapezoid and never
+ * asks where it sits, so the price and the weight read correctly while the
+ * building had no roof over a third of itself.
+ *
+ * Measured in the browser 2026-11-29 and fixed the same day: a panel carries
+ * the offset of its own outer end now, so it is the real quadrilateral its
+ * place on the facet asks for.
+ */
+describe("⚠ the ring roof tiles its facets", () => {
+  const takeoffFor = (id: StarterTemplateId) =>
+    computeRingRoofTakeoff({
+      footprint: tile(id),
+      depthIn: DEPTH_IN,
+      roofPitchIn12: PITCH_IN12,
+      outerEaveHeightFt: EAVE_FT,
+    });
+
+  it("⚠⚠ every panel's outer end picks up where the last one left off", () => {
+    for (const id of ["square-courtyard", "octagon-courtyard"] as const) {
+      const takeoff = takeoffFor(id);
+      const byKey = new Map(takeoff.groups.map((g) => [g.key, g]));
+      for (const facet of takeoff.facets) {
+        const onFacet = takeoff.instances
+          .filter((i) => i.facetIndex === facet.index)
+          .sort((a, b) => a.innerAtIn - b.innerAtIn);
+        const half = (facet.outerEdgeIn - facet.innerEdgeIn) / 2;
+        let innerLeftIn = 0;
+        let outerLeftIn = -half;
+        for (const instance of onFacet) {
+          const group = byKey.get(instance.groupKey)!;
+          expect(instance.innerAtIn, `${id} facet ${facet.index}`).toBeCloseTo(innerLeftIn, 6);
+          /* The panel's own outer end, placed by its offset, lands exactly
+             on the running edge. */
+          expect(innerLeftIn + group.outerOffsetIn, `${id} facet ${facet.index}`).toBeCloseTo(outerLeftIn, 6);
+          innerLeftIn += group.innerWidthIn;
+          outerLeftIn += group.outerWidthIn;
+        }
+        /* And together they reach the far hip on BOTH edges, exactly. */
+        expect(innerLeftIn, `${id} inner edge`).toBeCloseTo(facet.innerEdgeIn, 6);
+        expect(outerLeftIn, `${id} outer edge`).toBeCloseTo(facet.outerEdgeIn - half, 6);
+      }
+    }
+  });
+
+  it("⚠ the two panels at a facet's ends carry the hip, and its middle is square", () => {
+    const takeoff = takeoffFor("square-courtyard");
+    const byKey = new Map(takeoff.groups.map((g) => [g.key, g]));
+    const onFacet = takeoff.instances
+      .filter((i) => i.facetIndex === 0)
+      .sort((a, b) => a.innerAtIn - b.innerAtIn)
+      .map((i) => byKey.get(i.groupKey)!);
+    const first = onFacet[0]!;
+    const last = onFacet[onFacet.length - 1]!;
+    /* A 12ft ring on a 40ft square: the hip runs at atan(144 / 151.79). */
+    const hipDeg = (Math.atan2(144, Math.hypot(144, 48)) * 180) / Math.PI;
+    expect(first.startRakeDeg).toBeCloseTo(-hipDeg, 1);
+    expect(last.endRakeDeg).toBeCloseTo(hipDeg, 1);
+    /* Both of a hip panel's edges lean the SAME way: it is a skewed
+       quadrilateral, not a symmetric trapezoid, and its two side joists are
+       cut to different lengths. */
+    expect(first.startRakeDeg).toBeLessThan(0);
+    expect(first.endRakeDeg).toBeLessThan(0);
+    expect(first.startJoistLengthIn).not.toBeCloseTo(first.endJoistLengthIn, 2);
+    /* The middle of the facet is where the panel is nearly square. */
+    const middle = onFacet[onFacet.length / 2]!;
+    expect(Math.abs(middle.startRakeDeg)).toBeLessThan(12);
+  });
+
+  it("⚠ a hip panel and a centre panel are DIFFERENT drawings", () => {
+    const takeoff = takeoffFor("square-courtyard");
+    const byKey = new Map(takeoff.groups.map((g) => [g.key, g]));
+    const onFacet = takeoff.instances
+      .filter((i) => i.facetIndex === 0)
+      .sort((a, b) => a.innerAtIn - b.innerAtIn);
+    const hip = byKey.get(onFacet[0]!.groupKey)!;
+    const middle = byKey.get(onFacet[5]!.groupKey)!;
+    /* Same two widths, same length — and not the same part. */
+    expect(hip.outerWidthIn).toBeCloseTo(middle.outerWidthIn, 6);
+    expect(hip.lengthIn).toBeCloseTo(middle.lengthIn, 6);
+    expect(hip.key).not.toBe(middle.key);
+  });
+
+  it("and a facet's four copies all share the same ten drawings", () => {
+    const takeoff = takeoffFor("square-courtyard");
+    for (const group of takeoff.groups) {
+      /* One per facet, because the four facets of a square are the same
+         shape — which is the economy Scheme B really buys. */
+      expect(group.instances).toHaveLength(4);
+    }
+  });
+
+  it("⚠ the coverage is unchanged by the fix, because it never depended on placement", () => {
+    /* The number that was right while the roof was in the wrong place. It
+       has to stay right now that it is in the right one. */
+    const takeoff = takeoffFor("square-courtyard");
+    const geometryArea = takeoff.facets.reduce((sum, f) => sum + f.surfaceAreaSqFt, 0);
+    expect(takeoff.coverageSqFt).toBeCloseTo(geometryArea, 3);
+    expect(takeoff.coverageSqFt).toBeCloseTo(1416.7, 0);
+  });
+});
+
+
+/**
+ * ⚠⚠ **THE ROOF HAS TO LAND ON THE WALLS AT BOTH ENDS, and it hung a whole
+ * panel depth below them.**
+ *
+ * The anchor is the panel's TOP, because member Y runs downward once a panel
+ * is tipped, so it has to clear the roofline by the panel's PLUMB thickness
+ * for the UNDERSIDE to land on it — 16 3/8in on a 15 1/2in panel at 4:12,
+ * not 15 1/2in, because a leaning panel is thicker measured vertically than
+ * it is deep. The deck roof has read `roofTopAboveRooflineIn` for this since
+ * 2026-10-30; the ring roof did not, so its underside buried into the inner
+ * wall at one end and the outer wall at the other instead of bearing on
+ * either.
+ */
+describe("⚠ the ring roof bears on its two walls", () => {
+  const takeoff = computeRingRoofTakeoff({
+    footprint: tile("square-courtyard"),
+    depthIn: DEPTH_IN,
+    roofPitchIn12: PITCH_IN12,
+    outerEaveHeightFt: EAVE_FT,
+  });
+  const plumbFt = roofTopAboveRooflineIn(DEPTH_IN, PITCH_IN12) / 12;
+
+  it("⚠⚠ the panel's UNDERSIDE lands on the inner wall's roofline, not below it", () => {
+    const facet = takeoff.facets[0]!;
+    for (const instance of takeoff.instances) {
+      /* Anchor = top of the panel at its high end. */
+      expect(instance.world.anchorYFt).toBeCloseTo(facet.innerHeightFt + plumbFt, 9);
+      /* So the underside is exactly the roofline the row below reaches. */
+      expect(instance.world.anchorYFt - plumbFt).toBeCloseTo(facet.innerHeightFt, 9);
+    }
+  });
+
+  it("⚠ and the far end lands on the OUTER wall's plate, by the same arithmetic", () => {
+    const facet = takeoff.facets[0]!;
+    /* Travelling down the slope, the top falls by the whole rise. */
+    const topAtOuterFt = facet.innerHeightFt + plumbFt - (facet.innerHeightFt - facet.outerHeightFt);
+    expect(topAtOuterFt - plumbFt).toBeCloseTo(facet.outerHeightFt, 9);
+    expect(facet.outerHeightFt).toBeCloseTo(EAVE_FT, 9);
+  });
+
+  it("the lift is the PLUMB thickness, which is more than the panel's depth", () => {
+    expect(plumbFt * 12).toBeCloseTo((DEPTH_IN * Math.hypot(12, PITCH_IN12)) / 12, 9);
+    expect(plumbFt * 12).toBeGreaterThan(DEPTH_IN);
+    expect(plumbFt * 12).toBeCloseTo(16.34, 1);
   });
 });

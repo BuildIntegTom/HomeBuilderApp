@@ -23,11 +23,55 @@ describe("⚠ a panel whose ends are different widths", () => {
 
   it("⚠ a raked joist is cut LONGER than the span it covers", () => {
     const built = buildTaperedPanelMembers({ kind: "roof", innerWidthIn: 16, outerWidthIn: 40, depthIn: 15.5, lengthIn: 120 });
-    expect(built.joistLengthIn).toBeGreaterThan(120);
-    expect(built.joistLengthIn).toBeCloseTo(Math.hypot(120, 12), 9);
+    /* Isosceles by default, so the two sides agree. */
+    expect(built.startJoistLengthIn).toBeGreaterThan(120);
+    expect(built.startJoistLengthIn).toBeCloseTo(Math.hypot(120, 12), 9);
+    expect(built.endJoistLengthIn).toBeCloseTo(built.startJoistLengthIn, 9);
     for (const j of built.members.filter((m) => m.memberId.startsWith("tapered_joist_"))) {
-      expect(j.actualDimsIn.lengthIn).toBeCloseTo(built.joistLengthIn, 9);
+      expect(j.actualDimsIn.lengthIn).toBeCloseTo(built.startJoistLengthIn, 9);
     }
+  });
+
+  /**
+   * ⚠⚠ **A PANEL OFF THE CENTRE OF A FACET LEANS THE SAME WAY AT BOTH
+   * SIDES**, and until 2026-11-29 this builder could not say so: every panel
+   * came out isosceles. Ten isosceles panels anchored along a 192in inner
+   * edge covered **220.8in of a 480in outer edge** and overlapped each other
+   * by 28 3/4in apiece, which is a ring roof with its four corners open.
+   */
+  it("⚠⚠ builds a SKEWED panel when it is given one", () => {
+    const built = buildTaperedPanelMembers({
+      kind: "roof",
+      innerWidthIn: 19.25,
+      outerWidthIn: 48,
+      depthIn: 15.5,
+      lengthIn: 151.79,
+      /* The hip panel of a square ring's facet: its outer end hangs 144in to
+         the left of its inner end. */
+      outerOffsetIn: -144,
+    });
+    expect(built.refusal).toBeNull();
+    expect(built.startRakeDeg).toBeCloseTo((Math.atan2(-144, 151.79) * 180) / Math.PI, 9);
+    expect(built.endRakeDeg).toBeCloseTo((Math.atan2(-144 + 48 - 19.25, 151.79) * 180) / Math.PI, 9);
+    /* BOTH negative: the panel leans one way, it does not splay. */
+    expect(built.startRakeDeg).toBeLessThan(0);
+    expect(built.endRakeDeg).toBeLessThan(0);
+    expect(built.startJoistLengthIn).not.toBeCloseTo(built.endJoistLengthIn, 3);
+    /* And the outer lid is where the skew puts it, not centred. */
+    const outerLid = built.members.find((m) => m.memberId === "tapered_lid_outer_skin")!;
+    expect(outerLid.position.xIn).toBeCloseTo(-144, 9);
+    const innerLid = built.members.find((m) => m.memberId === "tapered_lid_inner_skin")!;
+    expect(innerLid.position.xIn).toBeCloseTo(0, 9);
+  });
+
+  it("⚠ and the default is still the isosceles panel, unchanged", () => {
+    const skewed = buildTaperedPanelMembers({
+      kind: "roof", innerWidthIn: 16, outerWidthIn: 40, depthIn: 15.5, lengthIn: 120, outerOffsetIn: -12,
+    });
+    const plain = buildTaperedPanelMembers({
+      kind: "roof", innerWidthIn: 16, outerWidthIn: 40, depthIn: 15.5, lengthIn: 120,
+    });
+    expect(skewed.members.map((m) => m.position.xIn)).toEqual(plain.members.map((m) => m.position.xIn));
   });
 
   it("each lid is cut to its OWN end's width", () => {
@@ -54,8 +98,10 @@ describe("⚠ a panel whose ends are different widths", () => {
 
   it("a panel that does not taper is still built, with no rake", () => {
     const built = buildTaperedPanelMembers({ kind: "floor", innerWidthIn: 24, outerWidthIn: 24, depthIn: 15.5, lengthIn: 120 });
-    expect(built.rakeDeg).toBe(0);
-    expect(built.joistLengthIn).toBe(120);
+    expect(built.startRakeDeg).toBeCloseTo(0, 12);
+    expect(built.endRakeDeg).toBeCloseTo(0, 12);
+    expect(built.startJoistLengthIn).toBe(120);
+    expect(built.endJoistLengthIn).toBe(120);
   });
 
   it("⚠ refuses an end too narrow for its own joists", () => {
@@ -99,7 +145,12 @@ describe("⚠ the panels a real ring facet asks for are all buildable", () => {
         depthIn: 15.5,
         lengthIn: FACET.spanIn,
       });
-      expect({ index: panel.index, gentle: built.rakeDeg < 6 }).toEqual({ index: panel.index, gentle: true });
+      /* Built isosceles here on purpose: this block is about the builder's
+         own output, not about where a panel sits on its facet. */
+      expect({ index: panel.index, gentle: Math.abs(built.endRakeDeg) < 6 }).toEqual({
+        index: panel.index,
+        gentle: true,
+      });
     }
   });
 });
