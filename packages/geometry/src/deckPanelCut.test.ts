@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildRectangleFootprint } from "./footprint";
 import { buildOctagonFootprint } from "./octagon";
+import { addCourtyard } from "./footprintLoops";
+import { isOffsetRefusal } from "./offsetFootprint";
 import {
   clipDeckPanelsToFootprint,
+  deckHoleRunSplitPointsIn,
   deckRunSplitPointsIn,
+  deckSpanIntervalsFtAt,
   deckSpanRangeFtAt,
   planDeckRunWidths,
 } from "./deckPanelCut";
@@ -176,5 +180,162 @@ describe("⚠ planning the run at the corners", () => {
 
   it("no corners at all gives the plain even run", () => {
     expect(planDeckRunWidths(192, [], MIN_W, MAX_W)).toEqual([48, 48, 48, 48]);
+  });
+});
+
+
+/**
+ * ⚠⚠ **A COURTYARD IS A HOLE, AND A HOLE HAS NO FLOOR.**
+ *
+ * > *`Can we fix the floor on courtyards to make it so that there is no
+ * > floor in the courtyard?`* — Tommy, 2026-11-29
+ *
+ * Before this, `deckSpanRangeFtAt` answered with ONE interval, min to max, so
+ * a station through a ring read outer wall to outer wall and the court in the
+ * middle vanished into it. Measured on a 40ft square with a 12ft ring: the
+ * floor claimed **1,600 sq ft against the building's 1,344**.
+ */
+describe("⚠ a courtyard cuts the deck", () => {
+  const ring = (widthFt: number, depthFt: number, insetFt: number) => {
+    const out = addCourtyard(buildRectangleFootprint(widthFt, depthFt), insetFt);
+    if (isOffsetRefusal(out)) throw new Error(`refused: ${out.reason}`);
+    return out;
+  };
+  /* A 40ft square with a 12ft ring: the court is the middle 16 x 16. */
+  const square = () => ring(40, 40, 12);
+
+  it("reads the two stretches of building on a station through the court", () => {
+    const fp = square();
+    /* Short of the court: one stretch, the whole 40ft. */
+    expect(deckSpanIntervalsFtAt(fp, 6)).toEqual([{ startFt: 0, endFt: 40 }]);
+    /* Through it: two, with the 16ft court between them. */
+    expect(deckSpanIntervalsFtAt(fp, 20)).toEqual([
+      { startFt: 0, endFt: 12 },
+      { startFt: 28, endFt: 40 },
+    ]);
+  });
+
+  it("⚠ and `deckSpanRangeFtAt` still bridges it, which is why both exist", () => {
+    const r = deckSpanRangeFtAt(square(), 20)!;
+    expect(r.startFt).toBeCloseTo(0, 9);
+    expect(r.endFt).toBeCloseTo(40, 9);
+  });
+
+  it("a shape with one loop reads one stretch, the same one as before", () => {
+    const fp = buildRectangleFootprint(24, 16);
+    /* The run is the 24ft side, so one panel spans the 16ft one. */
+    expect(deckSpanIntervalsFtAt(fp, 8)).toEqual([{ startFt: 0, endFt: 16 }]);
+    expect(deckSpanIntervalsFtAt(buildOctagonFootprint(16, 16), 8)).toHaveLength(1);
+  });
+
+  it("names only the HOLE's corners as the boundaries worth keeping", () => {
+    const fp = square();
+    /* Every corner still forces a joint; these are the subset that outrank. */
+    const all = deckRunSplitPointsIn(fp);
+    const holes = deckHoleRunSplitPointsIn(fp);
+    expect(holes).toEqual([144, 336]);
+    for (const h of holes) expect(all).toContain(h);
+    expect(deckHoleRunSplitPointsIn(buildOctagonFootprint(16, 16))).toEqual([]);
+  });
+
+  it("⚠⚠ the panels over the court are TWO parts, and they add up to 1,344 sq ft", () => {
+    const fp = square();
+    const widths = planDeckRunWidths(480, deckRunSplitPointsIn(fp), MIN_W, 24, 15.5, deckHoleRunSplitPointsIn(fp));
+    const cuts = clipDeckPanelsToFootprint(fp, widths);
+
+    const across = cuts.filter((c) => c.segments.length > 1);
+    expect(across).toHaveLength(8);
+    for (const c of across) {
+      expect(c.segments).toHaveLength(2);
+      expect(c.straddlesHoleEdge).toBe(false);
+      /* Each part reaches a wall at each end: 0 to 12ft, and 28ft to 40ft. */
+      const [near, far] = c.segments as [(typeof c.segments)[number], (typeof c.segments)[number]];
+      expect(near.nearStartIn).toBeCloseTo(0, 6);
+      expect(near.nearEndIn).toBeCloseTo(144, 6);
+      expect(far.nearStartIn).toBeCloseTo(336, 6);
+      expect(far.nearEndIn).toBeCloseTo(480, 6);
+      /* Square cuts, both ends, on a square court. */
+      expect(near.isMitred).toBe(false);
+      expect(far.isMitred).toBe(false);
+    }
+
+    const areaSqFt = cuts.reduce(
+      (sum, c) =>
+        sum +
+        c.segments.reduce(
+          (s2, g) =>
+            s2 + ((g.nearEndIn - g.nearStartIn + (g.farEndIn - g.farStartIn)) / 2 / 12) * (c.widthIn / 12),
+          0,
+        ),
+      0,
+    );
+    expect(areaSqFt).toBeCloseTo(40 * 40 - 16 * 16, 6);
+    /* And what it used to be, so the fix cannot be undone quietly. */
+    const bridged = cuts.reduce(
+      (sum, c) => sum + ((c.nearEndIn - c.nearStartIn + (c.farEndIn - c.farStartIn)) / 2 / 12) * (c.widthIn / 12),
+      0,
+    );
+    expect(bridged).toBeCloseTo(1600, 6);
+  });
+
+  it("every panel short of the court is one full-span part, untouched", () => {
+    const fp = square();
+    const widths = planDeckRunWidths(480, deckRunSplitPointsIn(fp), MIN_W, 24, 15.5, deckHoleRunSplitPointsIn(fp));
+    const cuts = clipDeckPanelsToFootprint(fp, widths);
+    for (const c of cuts.filter((x) => x.segments.length === 1)) {
+      const g = c.segments[0]!;
+      expect(g.nearStartIn).toBeCloseTo(0, 6);
+      expect(g.nearEndIn).toBeCloseTo(480, 6);
+      expect(g.isMitred).toBe(false);
+    }
+  });
+
+  /**
+   * ⚠ **THE EDGE CASE THE SAMPLING EXISTS FOR.** A panel edge lands exactly on
+   * a court corner by construction, and exactly there the court is a
+   * zero-width slit whose walls lie along the span. Read at the edge itself,
+   * the panel before the court would see two stretches and its own middle
+   * would see one.
+   */
+  it("a panel whose edge lands ON the court's corner is still one part", () => {
+    const fp = square();
+    const cuts = clipDeckPanelsToFootprint(fp, [120, 24, 192, 24, 120]);
+    expect(cuts[0]!.segments).toHaveLength(1);
+    expect(cuts[1]!.segments).toHaveLength(1);
+    expect(cuts[2]!.segments).toHaveLength(2);
+    expect(cuts[3]!.segments).toHaveLength(1);
+    expect(cuts[4]!.segments).toHaveLength(1);
+    for (const c of cuts) expect(c.straddlesHoleEdge).toBe(false);
+  });
+
+  it("⚠ a panel the court opens INSIDE is reported, not refused", () => {
+    const fp = square();
+    /* 130in wide, so the court's edge at 144in falls 14in into the second
+       panel rather than on its joint. */
+    const cuts = clipDeckPanelsToFootprint(fp, [130, 130, 130, 90]);
+    const straddling = cuts.filter((c) => c.straddlesHoleEdge);
+    expect(straddling.length).toBeGreaterThan(0);
+    for (const c of straddling) {
+      /* Built as the single bridging bite it always was — reported, built. */
+      expect(c.segments).toHaveLength(1);
+      expect(c.segments[0]!.nearStartIn).toBeCloseTo(c.nearStartIn, 9);
+      expect(c.segments[0]!.farEndIn).toBeCloseTo(c.farEndIn, 9);
+    }
+  });
+
+  it("⚠ a kept boundary survives a sliver, and the sliver folds the other way", () => {
+    /* A court corner at 100in with a wall corner 6in past it: the 6in stretch
+       is under the minimum, so one of the two joints has to go. */
+    const widths = planDeckRunWidths(480, [100, 106], MIN_W, 48, undefined, [100]);
+    const bounds = [0];
+    for (const w of widths) bounds.push(bounds[bounds.length - 1]! + w);
+    expect(bounds.some((b) => Math.abs(b - 100) < 1e-6), "the court's corner was given up").toBe(true);
+    expect(bounds.some((b) => Math.abs(b - 106) < 1e-6)).toBe(false);
+    /* With nothing preferred, the old fold still happens: the LEFT one goes. */
+    const plain = planDeckRunWidths(480, [100, 106], MIN_W, 48);
+    const plainBounds = [0];
+    for (const w of plain) plainBounds.push(plainBounds[plainBounds.length - 1]! + w);
+    expect(plainBounds.some((b) => Math.abs(b - 106) < 1e-6)).toBe(true);
+    expect(plainBounds.some((b) => Math.abs(b - 100) < 1e-6)).toBe(false);
   });
 });

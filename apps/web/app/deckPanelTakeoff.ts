@@ -1,5 +1,6 @@
 import {
   clipDeckPanelsToFootprint,
+  deckHoleRunSplitPointsIn,
   deckPanelPlacements,
   clipRoofBandPanels,
   deckRunSplitPointsIn,
@@ -12,7 +13,7 @@ import {
   roofNeedsRidgeBeam,
   simpleRoofPlanes,
   type CompassDirection,
-  type DeckPanelCut,
+  type DeckPanelCutSegment,
   type Footprint,
   type RoofForm,
 } from "@building-integrity/geometry";
@@ -214,6 +215,18 @@ export interface DeckPanelTakeoff {
   /** In words, not an empty list, when a deck cannot be panelised. */
   floorRefusal: string | null;
   roofRefusal: string | null;
+  /**
+   * ⚠ **In words when a courtyard edge fell INSIDE a floor panel's width**, so
+   * that one panel is built as a single part bridging the open court instead
+   * of as the two parts it really is. Null on every building where the cut is
+   * clean, which is every building without a courtyard and both courtyard
+   * templates as drawn.
+   *
+   * Reported rather than refused — the panel is still built, still drawn and
+   * still priced, exactly as the whole floor used to be. See
+   * `DeckPanelCut.straddlesHoleEdge`.
+   */
+  floorHoleWarning: string | null;
   /** Real covered area per kind — what a $/sqft rate applies to. A roof's is
    * its SLOPED area, which is the material actually bought and hung. */
   coverageSqFt: { floor: number; roof: number };
@@ -268,6 +281,7 @@ const EMPTY: DeckPanelTakeoff = {
   roofBracing: [],
   floorRefusal: null,
   roofRefusal: null,
+  floorHoleWarning: null,
   coverageSqFt: { floor: 0, roof: 0 },
 };
 
@@ -373,7 +387,11 @@ function optionsKey(o: FloorRoofPanelOptions, role: FloorRoofPanelRole, braceSig
  * Returns undefined when nothing is cut, so a box building never carries a
  * mitre field at all — which is what keeps its group keys unchanged.
  */
-function mitreFromCut(cut: DeckPanelCut, spanIn: number, spanRunsBackwards: boolean): FloorRoofPanelMitre | undefined {
+function mitreFromCut(
+  cut: DeckPanelCutSegment,
+  spanIn: number,
+  spanRunsBackwards: boolean,
+): FloorRoofPanelMitre | undefined {
   const nearStartIn = spanRunsBackwards ? spanIn - cut.nearEndIn : cut.nearStartIn;
   const nearEndIn = spanRunsBackwards ? spanIn - cut.nearStartIn : cut.nearEndIn;
   const farStartIn = spanRunsBackwards ? spanIn - cut.farEndIn : cut.farStartIn;
@@ -390,6 +408,55 @@ function mitreFromCut(cut: DeckPanelCut, spanIn: number, spanRunsBackwards: bool
     Math.abs(mitre.endNearIn) > 1e-6 ||
     Math.abs(mitre.endFarIn) > 1e-6;
   return cutsAnything ? mitre : undefined;
+}
+
+/**
+ * One deck panel's segment turned into the panel the shop builds: its own
+ * envelope along the span, where that envelope sits in the world, and the
+ * mitre the building takes out of it.
+ *
+ * ⚠⚠ **A SEGMENT GETS A TIGHT ENVELOPE AND A SOLID PANEL KEEPS THE FULL
+ * ONE, and that asymmetry is deliberate.** A panel across a courtyard ring is
+ * 12ft of floor at a station whose bounding box is 40ft wide; described as a
+ * 40ft envelope with a 28ft pull-back it would be geometrically right and
+ * read as nonsense — the shop sheet would say *"measures 12ft at its long
+ * point (laid out in a 40ft span)"*, and the group key would separate the two
+ * sides of the court for no reason. So a segment is described by its own
+ * extent and anchored where it starts.
+ *
+ * A panel that is its station's ONLY segment keeps `spanIn` as its envelope,
+ * untouched. That is every rectangle, every octagon and every bump-out, whose
+ * panels, group keys, cut lengths and shop sheets are therefore byte-identical
+ * to what they were before a courtyard could cut a hole in a floor.
+ */
+function placeDeckSegment(
+  segment: DeckPanelCutSegment,
+  spanIn: number,
+  spanRunsBackwards: boolean,
+  tight: boolean,
+): { lengthIn: number; localStartIn: number; mitreIn: FloorRoofPanelMitre | undefined } {
+  const full = mitreFromCut(segment, spanIn, spanRunsBackwards);
+  if (!tight) return { lengthIn: spanIn, localStartIn: 0, mitreIn: full };
+  /* The envelope in the PANEL's own Z, which is what `mitreFromCut` has
+     already mirrored for the backwards orientation. */
+  const localStartIn = full ? Math.min(full.startNearIn, full.startFarIn) : 0;
+  const localEndIn = full ? spanIn - Math.min(full.endNearIn, full.endFarIn) : spanIn;
+  const lengthIn = localEndIn - localStartIn;
+  const shifted: FloorRoofPanelMitre | undefined = full
+    ? {
+        startNearIn: full.startNearIn - localStartIn,
+        startFarIn: full.startFarIn - localStartIn,
+        endNearIn: localEndIn - (spanIn - full.endNearIn),
+        endFarIn: localEndIn - (spanIn - full.endFarIn),
+      }
+    : undefined;
+  const keeps =
+    shifted !== undefined &&
+    (Math.abs(shifted.startNearIn) > 1e-6 ||
+      Math.abs(shifted.startFarIn) > 1e-6 ||
+      Math.abs(shifted.endNearIn) > 1e-6 ||
+      Math.abs(shifted.endFarIn) > 1e-6);
+  return { lengthIn, localStartIn, mitreIn: keeps ? shifted : undefined };
 }
 
 export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanelTakeoff {
@@ -458,11 +525,22 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
      change no panel COUNT, so nothing on screen moves. `roofNeedsRidgeBeam` is
      the same single gate `ridgeBeamForPlan` reads, which is the point of it
      having become one. */
+  /* ⚠⚠ **AND NOT ON A RING, which is the same fault one layer down.** A
+     courtyard has no gable walls, so `roofNeedsRidgeBeam` says true, and
+     `simpleRoofPlanes` happily lays a peak over the BOUNDING BOX — a ridge
+     straight across the open court. The deck roof under it has been refused
+     since 2026-11-29, but this block went on reinforcing the FLOOR for the
+     columns of a beam that is not built, on both courtyard templates.
+     Measured on the Square Courtyard: six floor panels carrying an extra
+     structural girt each, in the weight, in the board feet and on their own
+     separate shop sheets. The gate is the one the roof already uses, so the
+     two cannot drift apart. */
   const columnGirtAlongIn: number[] = [];
   if (
     roofForm === "peaked" &&
     roofPitchIn12 !== undefined &&
     roofEaveHeightFt !== undefined &&
+    ringRoofGableBlockReason(footprint) === null &&
     roofNeedsRidgeBeam(roofForm, footprint)
   ) {
     const peaked = simpleRoofPlanes(footprint, {
@@ -486,6 +564,12 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
   // --- Floor ---------------------------------------------------------------
   let floorRefusal: string | null = null;
   let floorCoverageSqFt = 0;
+  /* ⚠ Panels whose two edges disagree about how many parts they are — a
+     court edge that fell INSIDE a panel's width because the width planner had
+     to give up that joint. Reported, never refused: such a panel is built as
+     the single bridging bite it always was. See
+     `DeckPanelCut.straddlesHoleEdge`. */
+  const floorStraddleNames: string[] = [];
   {
     const { spanFt, runFt, axis } = footprintSpanAndRun(footprint);
     /* ⚠ **WHERE THE RUN HAS TO LAND A JOINT**, so that no panel straddles a
@@ -506,6 +590,13 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
                module as a corner-bounded stretch allows. */
             fieldPanelWidthIn,
             depthIn,
+            /* ⚠ **A COURTYARD'S OWN CORNERS OUTRANK THE BUILDING'S** when a
+               sliver forces one of two joints to be given up. On the Octagon
+               Courtyard the court opens 6.5in before the outer octagon's
+               facet ends, and the boundary sacrificed used to be the court's
+               — leaving one floor panel bridging open air. Empty on every
+               building with one loop. */
+            deckHoleRunSplitPointsIn(footprint),
           )
         : undefined;
     const plan = planFloorRoofPanelRun({
@@ -544,56 +635,102 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
         for (const p of placed.placements) {
           const planned = plan.instances[p.index]!;
           const cut = cuts[p.index];
-          const mitreIn = cut ? mitreFromCut(cut, p.spanIn, axis === "x") : undefined;
-          const options: FloorRoofPanelOptions = {
-            kind: "floor",
-            widthIn: p.widthIn,
-            depthIn,
-            lengthIn: p.spanIn,
-            structuralGirtEnds: ["start", "end"],
-            /* ⚠ A column sits over the middle of the SPAN, so its girts go at
-               mid-span of whichever panels it crosses. Positions along the run
-               pick which panels those are. */
-            extraStructuralGirtsAtIn: columnGirtAlongIn
-              .filter((alongIn) => alongIn >= p.atIn && alongIn < p.atIn + p.widthIn)
-              .map(() => p.spanIn / 2),
-            ...(mitreIn ? { mitreIn } : {}),
-          };
-          /* ⚠ **THE AREA IS THE TRAPEZOID'S, NOT THE RECTANGLE'S**, and this
-             is the line that stops the deck overclaiming. Measured before it:
-             on the 16ft Octagon the deck read 256 sq ft against the building's
-             212.1 — 20.7% over, and that number reaches the price. */
-          floorCoverageSqFt += cut
-            ? ((cut.nearEndIn - cut.nearStartIn + (cut.farEndIn - cut.farStartIn)) / 2 / IN_PER_FT) *
-              (p.widthIn / IN_PER_FT)
-            : (p.widthIn / IN_PER_FT) * (p.spanIn / IN_PER_FT);
-          push(
-            {
-              id: `floor-${p.index}`,
-              name: planned.name,
+          /* ⚠⚠ **ONE PLANNED PANEL CAN BE MORE THAN ONE REAL PANEL, and a
+             courtyard is why.** A station through a ring crosses the outer
+             wall, the ring, the open court, the ring again and the far wall,
+             so the panel planned there is two parts — each reaching from an
+             outer wall to a court wall, each bearing at both ends. Before
+             2026-11-29 there was one, laid straight across the court: on the
+             Square Courtyard tile **1,600 sq ft of floor on a 1,344 sq ft
+             building**, 256 sq ft of it over a hole, about $6,400, with its
+             panels, joists, straw, weight and carbon all counted.
+
+             ⚠ On every building with no hole this is a single segment holding
+             exactly the numbers the old code read, so a rectangle, an octagon
+             and a bump-out are untouched. */
+          const segments: DeckPanelCutSegment[] = cut
+            ? cut.segments
+            : [
+                {
+                  nearStartIn: 0,
+                  nearEndIn: p.spanIn,
+                  farStartIn: 0,
+                  farEndIn: p.spanIn,
+                  maxLengthIn: p.spanIn,
+                  isMitred: false,
+                },
+              ];
+          if (cut?.straddlesHoleEdge) floorStraddleNames.push(planned.name);
+          const tight = segments.length > 1;
+          for (const [segmentIndex, segment] of segments.entries()) {
+            const placement = placeDeckSegment(segment, p.spanIn, axis === "x", tight);
+            const options: FloorRoofPanelOptions = {
               kind: "floor",
-              role: planned.role,
-              runIndex,
-              planeIndex: undefined,
-              slopeBandIndex: undefined,
-              facing: undefined,
-              atIn: p.atIn,
               widthIn: p.widthIn,
-              spanIn: p.spanIn,
-              groupKey: optionsKey(options, planned.role),
-              world: {
-                /* The floor deck hangs below Z=0, the finished floor the walls
-                   stand on — the datum the bale foundation hangs from too. */
-                anchorX: p.anchorX,
-                anchorZ: p.anchorZ,
-                anchorYFt: 0,
-                rotationRad: p.rotationRad,
-                tiltRad: 0,
+              depthIn,
+              lengthIn: placement.lengthIn,
+              /* ⚠ **BOTH ENDS OF A COURTYARD SEGMENT HAVE A WALL OVER THEM**
+                 — the outer wall at one end and the court's own wall at the
+                 other — so the pair of structural girts belongs at each, just
+                 as on a solid building. That is not a coincidence of the code:
+                 it is the whole reason the court has to be CUT OUT rather than
+                 merely subtracted from the area. */
+              structuralGirtEnds: ["start", "end"],
+              /* ⚠ A column sits over the middle of the SPAN, so its girts go at
+                 mid-span of whichever panels it crosses. Positions along the run
+                 pick which panels those are. */
+              extraStructuralGirtsAtIn: columnGirtAlongIn
+                .filter((alongIn) => alongIn >= p.atIn && alongIn < p.atIn + p.widthIn)
+                .map(() => placement.lengthIn / 2),
+              ...(placement.mitreIn ? { mitreIn: placement.mitreIn } : {}),
+            };
+            /* ⚠ **THE AREA IS THE TRAPEZOID'S, NOT THE RECTANGLE'S**, and this
+               is the line that stops the deck overclaiming. Measured before it:
+               on the 16ft Octagon the deck read 256 sq ft against the building's
+               212.1 — 20.7% over, and that number reaches the price. */
+            floorCoverageSqFt +=
+              ((segment.nearEndIn - segment.nearStartIn + (segment.farEndIn - segment.farStartIn)) / 2 / IN_PER_FT) *
+              (p.widthIn / IN_PER_FT);
+            push(
+              {
+                id: segmentIndex === 0 ? `floor-${p.index}` : `floor-${p.index}-s${segmentIndex}`,
+                /* ⚠ **NO HYPHEN IN A PANEL NAME** — his standing rule — and
+                   the first segment keeps the planned name unchanged, so the
+                   `F7` in a too-narrow warning still names a panel that
+                   exists. The second part of a split panel is `F7B`. */
+                name:
+                  segmentIndex === 0
+                    ? planned.name
+                    : `${planned.name}${String.fromCharCode(65 + segmentIndex)}`,
+                kind: "floor",
+                role: planned.role,
+                runIndex,
+                planeIndex: undefined,
+                slopeBandIndex: undefined,
+                facing: undefined,
+                atIn: p.atIn,
+                widthIn: p.widthIn,
+                spanIn: placement.lengthIn,
+                groupKey: optionsKey(options, planned.role),
+                world: {
+                  /* The floor deck hangs below Z=0, the finished floor the walls
+                     stand on — the datum the bale foundation hangs from too. */
+                  /* ⚠ **A SEGMENT IS SHIFTED ALONG THE PANEL'S OWN +Z**, which
+                     is world +Y when the run is unrotated and world —X when it
+                     is yawed 90 degrees. `placeDeckSegment` has already mirrored
+                     the measurement for that second case, so this is one
+                     expression and not two. */
+                  anchorX: p.anchorX - (axis === "x" ? placement.localStartIn / IN_PER_FT : 0),
+                  anchorZ: p.anchorZ + (axis === "x" ? 0 : placement.localStartIn / IN_PER_FT),
+                  anchorYFt: 0,
+                  rotationRad: p.rotationRad,
+                  tiltRad: 0,
+                },
               },
-            },
-            options,
-            planned.role,
-          );
+              options,
+              planned.role,
+            );
+          }
         }
       }
     }
@@ -610,9 +747,9 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
      tile 2026-11-29: **40 rectangular roof panels and 1,577.6 sq ft of
      priced coverage**, none of which the 3D view would draw, while the
      tapered ring panels it DID draw were free.
-     `computeRingRoofTakeoff` answers for a ring's roof now. The floor is
-     untouched — a ring does have a floor, although it still spans the
-     courtyard; see the Review Log. */
+     `computeRingRoofTakeoff` answers for a ring's roof now, and the FLOOR is
+     cut to the court by this same function a few lines up — a ring does have a
+     floor, it just has a hole in it. */
   const ringReason = ringRoofGableBlockReason(footprint);
   if (ringReason !== null) {
     roofRefusal = `${ringReason} So this deck roof is not built; the ring roof's own takeoff builds it instead.`;
@@ -957,6 +1094,17 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     groups,
     roofBracing,
     floorRefusal,
+    floorHoleWarning:
+      floorStraddleNames.length === 0
+        ? null
+        : `Floor ${floorStraddleNames.length === 1 ? "panel" : "panels"} ${floorStraddleNames.join(", ")} ` +
+          `${floorStraddleNames.length === 1 ? "has" : "have"} a courtyard edge falling inside ${
+            floorStraddleNames.length === 1 ? "its" : "their"
+          } own width, so ` +
+          `${floorStraddleNames.length === 1 ? "it is" : "they are"} built as one part bridging the open court rather than as the two ` +
+          "parts the building really has. The run has to land a joint on every corner for a panel to be cut to it, and the " +
+          "stretch between this court corner and the wall corner beside it is narrower than the minimum panel width, so one " +
+          "of the two joints had to be given up.",
     roofRefusal,
     coverageSqFt: { floor: floorCoverageSqFt, roof: roofCoverageSqFt },
   };

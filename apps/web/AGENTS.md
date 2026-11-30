@@ -227,6 +227,24 @@
   it. A leftover probe has already once inflated both the lint count and the
   test count (see the 2026-11-22 note).
 
+  ⚠⚠ **2026-11-29, THE NEXT STRIDE: BOTH SIDES BAIL NOW, WHICH SETTLES
+  IT.** The comparison above was run again with HEAD at **1,262,441 bytes**
+  (yesterday's commit grew it) and the edited copy at 1,262,650 — a
+  **209-byte** difference. Both bailed, at 12288, in the same minutes, with
+  byte-identical results: 33 findings, pmm **0**.
+
+  | file | bytes | pmm |
+  |---|---|---|
+  | HEAD `page.tsx` | 1,262,441 | **0** |
+  | the edited `page.tsx` | 1,262,650 | **0** |
+
+  So the earlier HEAD-gets-it / yours-does-not split was not luck either: HEAD
+  was 1,239,965 bytes THEN and is over the line NOW. **At ~1.26MB the React
+  Compiler family does not run at all.** The comparison recipe below still
+  earns its one run — it is what tells you your diff is not the cause — but
+  do not expect a re-roll to rescue it, and say the family is UNMEASURED
+  rather than clean.
+
   ⚠ **THE REAL FIX IS THAT `page.tsx` IS 22,400 LINES AND 1.26MB.** Every
   one of the 83 `preserve-manual-memoization` findings is in this one file, so
   the gate's whole correctness half rides on a file that has now grown past
@@ -248,6 +266,40 @@
   one is not a convention difference. It shipped into the Review Log for one
   build and was caught by reading the rendered sentence against a hand check
   (40ft square, 12ft ring → 16 x 16).
+
+- ⚠⚠ **A COURTYARD IS A HOLE, AND ALMOST NOTHING ASKS WHETHER IT IS
+  THERE.** Three separate faults of exactly one shape were found on the two
+  courtyard templates inside two days (2026-11-29), and they all come from a
+  function answering about the BOUNDING BOX or the OUTER EXTENT while a ring
+  has neither:
+
+  | reads | the fault | the fix |
+  |---|---|---|
+  | `simpleRoofPlanes` | a gable deck roof priced across the open court | `ringRoofGableBlockReason` refuses it |
+  | `deckSpanRangeFtAt` | the floor laid straight across the court | `deckSpanIntervalsFtAt` + `DeckPanelCut.segments` |
+  | `roofNeedsRidgeBeam` | floor panels reinforced for a ridge beam that is not built | the same `ringRoofGableBlockReason` gate |
+
+  ⚠ **`deckSpanRangeFtAt` IS STILL RIGHT AND IS STILL THERE.** It answers
+  the OUTER extent, min to max, on purpose — the roof band cut wants that.
+  Anything deciding what MATERIAL exists at a station wants
+  `deckSpanIntervalsFtAt`, which returns every stretch. Picking the wrong one
+  is silent: on a solid building the two agree exactly.
+
+  ⚠ **The sampling trap, if you touch the clipper.** A panel edge lands
+  exactly on a court corner by construction (`deckRunSplitPointsIn` puts a
+  joint on every corner), and exactly there the court is a zero-width slit
+  whose walls lie along the span: the panel before it reads TWO stretches at
+  that edge and ONE in its own middle. So the clipper samples a hair inside
+  each edge and projects back out — exact, because the boundaries move
+  linearly between corners — clamped to the exact edge reading. Do not
+  "simplify" it to sample the edges directly; the octagon will not catch it,
+  the square courtyard will.
+
+  ⚠ **Where two corners are closer than the minimum panel width, one joint
+  has to be given up, and `planDeckRunWidths` used to always give up the LEFT
+  one.** `keepSplitAtIn` (from `deckHoleRunSplitPointsIn`) says which boundary
+  outranks its neighbour. The rule of thumb: sacrifice a boundary whose loss
+  makes the deck SHORT, never one whose loss makes it hang over a hole.
 
 - ⚠ **A half-written `.next/dev/types/*.d.ts` fails `tsc --noEmit` in
   apps/web and NONE of it is your code.** Stopping the dev server mid-write

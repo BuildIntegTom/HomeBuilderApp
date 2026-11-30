@@ -1311,13 +1311,9 @@ and a test pins both numbers.
 
 ### Still open on a courtyard, and now SAID in the Review Log
 
-- [ ] ⚠ **The FLOOR deck is laid across the courtyard** — 256 sq ft and about
-      $6,400 on the square tile, plus its panels, its joists, its straw, its
-      weight and its carbon credit. Not a quick fix:
-      `clipDeckPanelsToFootprint` asks the footprint for the span range at a
-      station and gets ONE interval back, while a station through a court has
-      two. A panel would have to become two panels part way along its run — a
-      change to the cut model, not a clamp on it.
+- [x] ~~**The FLOOR deck is laid across the courtyard.**~~
+      → **DONE 2026-11-29**, the same day it was written, on his *"can we fix
+      the floor on courtyards"*. See Addendum 18.
 - [ ] ⚠ **A ring roof has no pitch control of its own.** Every facet is at
       the catalog default 4/12 because there are no gable walls to read a rise
       off. That default decides the panel length, the roof area and the price.
@@ -1362,3 +1358,94 @@ and a test pins both numbers.
       the day Tommy gave the roof one (2026-11-20). The comment is corrected;
       the table is not, because fixing it moves a printed total on every
       roofed building and that should not arrive by surprise.
+
+---
+
+## Addendum 18 — there is no floor in the courtyard (2026-11-29)
+
+> *"Can we fix the floor on courtyards to make it so that there is no floor in
+> the courtyard?"* — Tommy, 2026-11-29
+
+Addendum 17 had called this *"a change to the cut model, not a clamp on it"*
+and left it open. It was, and the change is one function.
+
+### The cut model now answers with every stretch, not one bite
+
+`deckSpanRangeFtAt` reports the OUTER extent at a station, min to max, so a
+line through a ring reads outer wall to outer wall and the court in the middle
+disappears into it. `deckSpanIntervalsFtAt` is the new one: an even-odd
+scanline that returns every stretch of building the span crosses, which is
+correct for any set of nested loops whichever way they wind — and a
+footprint's inner loop deliberately winds the other way from its outer one.
+
+`DeckPanelCut` carries `segments` now. **One entry on every solid building,
+holding exactly the four numbers the old model held**, so a rectangle, an
+octagon and a bump-out are byte-identical; more than one means a hole passes
+through the panel and the station builds that many separate parts.
+
+| Square Courtyard | before | after |
+|---|---|---|
+| floor panels | 22 | **30** |
+| floor coverage | 1,600 sq ft | **1,344 sq ft** (= 40×40 − 16×16) |
+| priced coverage | 5,352 sq ft | **5,096 sq ft** |
+| at $25/sq ft | $133,800 | **$127,400** |
+| floor drawings | 5 | **3** — one covers all 16 court panels |
+
+A split panel's two parts are **the same part**: equal width, equal 12ft
+length, square at both ends, so one drawing covers both. And both ends of each
+really do have a wall over them — the outer wall at one, the court's own wall
+at the other — so the pair of structural girts at each end is right rather
+than incidental. That is the whole reason the court had to be CUT OUT rather
+than merely subtracted from the area.
+
+### ⚠ Two boundaries, one sliver, and which one you give up
+
+A deck run has to land a joint on every corner or a panel's end goes
+five-sided. Where two corners are closer together than the minimum panel
+width, one of those joints has to be sacrificed — and it was always the one on
+the LEFT. On the Octagon Courtyard that is the court's own edge: the court
+opens 6.5in before the outer octagon's facet ends, so **one floor panel
+bridged the open court**, about 3.8 sq ft with two joist ends bearing on
+nothing.
+
+`planDeckRunWidths` now takes `keepSplitAtIn` (fed by the new
+`deckHoleRunSplitPointsIn`) and folds the sliver the other way. The sacrifice
+lands on the outer octagon's corner instead, where the wrong end cuts INSIDE
+the wall by about a square foot in total — **short rather than hanging over a
+hole, which is the right way round for a floor.** Measured: octagon courtyard
+floor 860.6 sq ft against the ideal annulus's 861.3.
+
+⚠ **The case that remains is REPORTED, not refused.** If a court edge still
+lands inside a panel's width, `DeckPanelCut.straddlesHoleEdge` says so, the
+panel is built as the single bridging bite it always was, and the Review Log
+prints which panel and why. Neither courtyard template hits it as drawn.
+
+### ⚠ A sampling trap worth knowing about
+
+A panel edge lands exactly on a court corner BY CONSTRUCTION, and exactly
+there the court is a zero-width slit whose two walls lie along the span. Read
+at the edge itself, the panel before the court sees two stretches while its
+own middle sees one, and nothing can be built from a pair that disagrees. So
+the clipper samples a hair INSIDE each edge and projects back out. That is
+exact, not approximate, because the hole's boundaries move linearly with the
+station between corners — the same fact the whole trapezoid model rests on —
+and the projection is clamped to the exact edge reading where a sacrificed
+corner leaves a kink inside the panel.
+
+### ⚠ Found in passing: a ring's floor was reinforced for a beam it never gets
+
+`roofNeedsRidgeBeam` says true on a ring (it has no gable walls) and
+`simpleRoofPlanes` lays a peak over the BOUNDING BOX — a ridge straight across
+the open court. The deck roof under it has been refused since Addendum 17, but
+`computeDeckPanelTakeoff` went on laying the extra structural girts that
+carry that beam's columns into the FLOOR panels underneath. Measured on the
+Square Courtyard: **six floor panels carrying an extra girt each**, in the
+weight, in the board feet, and splitting two shop drawings into four.
+
+Fixed with the gate the roof already uses, so the two cannot drift apart. It
+is exactly the fault B34 stride 3c fixed for a wall under the ridge, reaching
+a shape that did not exist then.
+
+### Gates
+
+281 files / 5,567 tests (up 18). tsc clean in all four packages.

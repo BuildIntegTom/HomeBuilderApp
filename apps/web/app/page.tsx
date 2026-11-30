@@ -14445,26 +14445,33 @@ export default function LayoutEditor() {
        number gives a bad one. Caught by reading the rendered sentence against
        a hand check: 40ft square, 12ft ring, so the court is 16 x 16. */
     const courtSqFt = footprintHoleAreaSqFt(footprint);
-    const floorSqFt = deckPanelTakeoff.coverageSqFt.floor;
     const entries = [];
-    if (courtSqFt > 1) {
+    /* ⚠⚠ **THE FLOOR IS CUT TO THE COURT NOW, so the only thing left to
+       report is the ONE case the cut cannot describe** — a court edge that
+       fell inside a floor panel's width, because the stretch between it and
+       the wall corner beside it was narrower than the minimum panel width and
+       one of the two joints had to be given up. Neither courtyard template
+       hits it as drawn; a resized one could.
+
+       What this entry used to say was that the deck was laid straight ACROSS
+       the court: on the Square Courtyard tile 1,600 sq ft of floor on a 1,344
+       sq ft building, 256 sq ft of it over open air, about $6,400, with its
+       panels, joists, straw, weight and carbon all counted. That is fixed —
+       `deckSpanIntervalsFtAt` answers with every stretch of building the
+       span crosses rather than one bite from wall to wall, and a station
+       through a ring builds the two panels it really has. */
+    if (deckPanelTakeoff.floorHoleWarning !== null) {
       entries.push({
-        label: `The floor deck is laid ACROSS the courtyard — ${courtSqFt.toFixed(0)} sq ft of floor this building does not have`,
+        label: "A courtyard edge falls inside a floor panel, so that panel bridges the open court",
         status: "pending-BI-confirmation" as const,
         note:
-          `The courtyard is open to the sky and has no floor, but every floor panel on this building runs from one ` +
-          `outer wall to the opposite one, straight over it. So the ${floorSqFt.toFixed(0)} sq ft of floor coverage ` +
-          `priced here includes about ${courtSqFt.toFixed(0)} sq ft of court — roughly ` +
-          `$${(courtSqFt * PUBLIC_COVERAGE_RATE_PER_SQ_FT).toFixed(0)} at the $${PUBLIC_COVERAGE_RATE_PER_SQ_FT}/sq ft list rate, plus its panels, ` +
-          `its joists, its straw and its weight. ` +
-          `⚠ THE REASON IT IS NOT SIMPLY FIXED is that a deck panel is ONE continuous piece: ` +
-          `\`clipDeckPanelsToFootprint\` asks the footprint for the span range at each station and gets a single ` +
-          `interval back, while a station through a courtyard has TWO. Cutting the deck to the court means a panel ` +
-          `that becomes two panels part way along its run, which is a change to the cut model and not a clamp on it. ` +
-          `The ROOF no longer has this fault — the ring roof is tiled facet by facet, so it is an annulus by ` +
-          `construction. ` +
-          `⚠ Until it is fixed, a courtyard's floor count, floor price, straw weight and total weight all read high, ` +
-          `and the carbon credit reads high with them.`,
+          `${deckPanelTakeoff.floorHoleWarning} ` +
+          `⚠ WHAT IT COSTS: that panel's area, its joists and its straw are counted as floor where there is a hole, ` +
+          `and the two joist ends over the court bear on nothing. The court itself measures ` +
+          `${courtSqFt.toFixed(0)} sq ft, so the error is a fraction of that rather than all of it — but it is a ` +
+          `panel that cannot be installed as drawn. ` +
+          `⚠ THE FIX IS A WIDTH, NOT A CUT: widen the ring or move the court so that the stretch between the ` +
+          `court's corner and the wall's is at least one panel wide.`,
       });
     }
     entries.push({

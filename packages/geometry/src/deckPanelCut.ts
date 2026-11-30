@@ -1,5 +1,6 @@
 import type { Footprint, Point } from "./types";
 import { footprintSpanAndRun } from "./joistLayout";
+import { footprintLoops } from "./footprintLoops";
 
 /* ──────────────────────────────────────────────────────────────────────────
    CUTTING A DECK TO THE BUILDING IT SITS ON
@@ -87,6 +88,77 @@ export function deckSpanRangeFtAt(
   return { startFt: lo, endFt: hi };
 }
 
+/** One stretch of building material across the span, in feet. */
+export interface DeckSpanInterval {
+  startFt: number;
+  endFt: number;
+}
+
+/**
+ * EVERY stretch of building the span crosses at one position along the run,
+ * in order, in feet.
+ *
+ * ⚠⚠ **THIS IS THE FUNCTION A COURTYARD NEEDED, and its absence is why a
+ * ring's floor was laid straight across the open court.** `deckSpanRangeFtAt`
+ * above answers with ONE interval, min to max, so a station through a ring
+ * reads the outer wall to the outer wall and the court in the middle
+ * disappears into it. Measured on the Square Courtyard tile 2026-11-29: the
+ * floor claimed **1,600 sq ft against the building's 1,344** — 256 sq ft of
+ * deck, about $6,400, hanging over a hole, with its panels, joists, straw,
+ * weight and carbon all counted.
+ *
+ * Even-odd scanline: every wall that CROSSES this station contributes one
+ * crossing, and the sorted crossings pair up into material / void / material.
+ * That is correct for any set of properly nested loops whichever way they
+ * wind, which matters because a footprint's inner loop deliberately winds the
+ * other way from its outer one.
+ *
+ * ⚠ **A wall lying exactly ALONG the span contributes nothing**, which is
+ * the half-open rule doing its job rather than an omission: such a wall is
+ * the boundary of a zero-width slice, and counting its two ends would open a
+ * hole one station early. `deckSpanRangeFtAt` does count them, which is why
+ * these two functions are not written as one — see the note on sampling in
+ * `clipDeckPanelsToFootprint`.
+ */
+export function deckSpanIntervalsFtAt(
+  footprint: Footprint,
+  runAtFt: number,
+  runAxisOverride?: "x" | "y",
+): DeckSpanInterval[] {
+  const runAxis = runAxisOverride ?? deckRunAxis(footprint);
+  const at = (p: Point) => (runAxis === "x" ? p.x : p.y);
+  const across = (p: Point) => (runAxis === "x" ? p.y : p.x);
+  const byId = new Map(footprint.corners.map((c) => [c.id, c.point]));
+
+  const crossings: number[] = [];
+  for (const wall of footprint.walls) {
+    const a = byId.get(wall.startCorner);
+    const b = byId.get(wall.endCorner);
+    if (!a || !b) continue;
+    const aAt = at(a);
+    const bAt = at(b);
+    /* Half-open in the wall's own direction: a station exactly on a shared
+       corner is counted by the wall that leaves it and not by the one that
+       arrives, so a vertex never counts twice and a wall along the span
+       never counts at all. */
+    const lo = Math.min(aAt, bAt);
+    const hi = Math.max(aAt, bAt);
+    if (!(runAtFt >= lo && runAtFt < hi)) continue;
+    const t = (runAtFt - aAt) / (bAt - aAt);
+    crossings.push(across(a) + t * (across(b) - across(a)));
+  }
+  crossings.sort((x, y) => x - y);
+
+  const out: DeckSpanInterval[] = [];
+  for (let i = 0; i + 1 < crossings.length; i += 2) {
+    const startFt = crossings[i]!;
+    const endFt = crossings[i + 1]!;
+    /* A zero-width pair is a tangent, not a stretch of floor. */
+    if (endFt - startFt > 1e-9) out.push({ startFt, endFt });
+  }
+  return out;
+}
+
 /**
  * Where the run has to be split so that no panel straddles a corner of the
  * building — inches from the run's own start, sorted, interior only.
@@ -117,6 +189,64 @@ export function deckRunSplitPointsIn(footprint: Footprint, runAxisOverride?: "x"
   return out.sort((a, b) => a - b);
 }
 
+/**
+ * The run positions of the corners that belong to a HOLE — a courtyard's own
+ * corners, in inches from the run's start, interior only.
+ *
+ * ⚠ **These are the boundaries a deck run must not lose**, which is what
+ * `planDeckRunWidths`'s `keepSplitAtIn` takes. They are a SUBSET of
+ * `deckRunSplitPointsIn`: every corner still forces a joint, and these are
+ * the ones that outrank a neighbour when a sliver forces one of the two to be
+ * given up. Empty on every building with one loop, so nothing without a
+ * courtyard changes.
+ */
+export function deckHoleRunSplitPointsIn(footprint: Footprint, runAxisOverride?: "x" | "y"): number[] {
+  const runAxis = runAxisOverride ?? deckRunAxis(footprint);
+  const { minX, maxX, minY, maxY } = footprintSpanAndRun(footprint);
+  const runStart = runAxis === "x" ? minX : minY;
+  const runEnd = runAxis === "x" ? maxX : maxY;
+  const at = (p: Point) => (runAxis === "x" ? p.x : p.y);
+
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const loop of footprintLoops(footprint)) {
+    if (loop.isOuter) continue;
+    for (const point of loop.points) {
+      const alongIn = (at(point) - runStart) * 12;
+      if (alongIn <= 1e-6 || alongIn >= (runEnd - runStart) * 12 - 1e-6) continue;
+      const key = Math.round(alongIn * 1e6);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(alongIn);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * One continuous stretch of ONE deck panel — a part the shop builds.
+ *
+ * ⚠ **A panel is usually its own single segment, and on a courtyard it is
+ * not.** A station through a ring crosses the outer wall, the ring, the open
+ * court, the ring again and the far wall, so the panel planned at that
+ * station is really TWO panels that happen to share a width and a run
+ * position. See `deckSpanIntervalsFtAt`.
+ */
+export interface DeckPanelCutSegment {
+  /** Where the building starts and ends across the span at the panel's NEAR
+   *  edge, in inches from the span's own start. */
+  nearStartIn: number;
+  nearEndIn: number;
+  /** The same at its FAR edge. Equal to the near pair on a square-cut panel;
+   *  different means a mitre. */
+  farStartIn: number;
+  farEndIn: number;
+  /** The longest this segment has to be, which is what the shop cuts from. */
+  maxLengthIn: number;
+  /** True when either end is a sloped cut rather than square. */
+  isMitred: boolean;
+}
+
 /** One deck panel, cut to the building at both of its ends. */
 export interface DeckPanelCut {
   /** Inches from the run's start to this panel's near edge. */
@@ -134,6 +264,36 @@ export interface DeckPanelCut {
   maxLengthIn: number;
   /** True when either end is a sloped cut rather than square. */
   isMitred: boolean;
+  /**
+   * The real parts — every continuous stretch of panel at this station, in
+   * span order.
+   *
+   * ⚠ **ONE entry on every solid building, holding exactly the four numbers
+   * above**, so a rectangle, an octagon and a bump-out all read the same as
+   * they did before courtyards were cut. More than one means a hole
+   * (a courtyard) passes through this panel and the station builds that many
+   * separate parts.
+   *
+   * ⚠ **EMPTY is possible and is not a fault**: a panel's whole width can
+   * fall inside the court on a building whose court touches a wall. The four
+   * outer-extent fields above still describe the bounding bite, so a reader
+   * that ignores `segments` sees what it always saw; a reader that uses them
+   * builds nothing there, which is correct.
+   */
+  segments: DeckPanelCutSegment[];
+  /**
+   * ⚠ **Set when the panel's two edges disagree about how many parts it is
+   * — the one case these segments cannot describe.** It means a hole opens or
+   * closes INSIDE this panel's width, so no run of trapezoids is the truth.
+   * `deckRunSplitPointsIn` is what normally prevents it, by landing a joint on
+   * every corner including a court's; `planDeckRunWidths` can still merge such
+   * a joint away when the stretch it would leave is under the minimum width.
+   *
+   * Reported rather than refused: `segments` then falls back to the single
+   * outer-extent bite, which bridges the hole exactly as the old model did,
+   * and the caller can say so.
+   */
+  straddlesHoleEdge: boolean;
 }
 
 /**
@@ -168,6 +328,91 @@ export function clipDeckPanelsToFootprint(footprint: Footprint, panelWidthsIn: r
     const near = edge(atIn);
     const far = edge(atIn + widthIn);
     const maxLengthIn = Math.max(near.endIn - near.startIn, far.endIn - far.startIn);
+    const outerSegment: DeckPanelCutSegment = {
+      nearStartIn: near.startIn,
+      nearEndIn: near.endIn,
+      farStartIn: far.startIn,
+      farEndIn: far.endIn,
+      maxLengthIn,
+      isMitred: Math.abs(near.startIn - far.startIn) > 1e-6 || Math.abs(near.endIn - far.endIn) > 1e-6,
+    };
+
+    /* ⚠⚠ **SAMPLED JUST INSIDE THE PANEL AND THEN EXTRAPOLATED BACK OUT TO
+       ITS EDGES, and that is not fussiness.** A panel edge lands exactly on a
+       court corner by construction — `deckRunSplitPointsIn` puts a joint on
+       every corner, a court's included — and exactly there the court is a
+       zero-width slit whose two walls both lie along the span. Sampled at the
+       edge itself, the panel BEFORE the court reads two intervals and its own
+       interior reads one, so the panel's two edges disagree about what the
+       panel is and nothing can be built from the pair.
+
+       Inside the panel the hole's boundaries move linearly with the station
+       (the same straight-line-between-corners fact the whole trapezoid model
+       rests on), so sampling a hair inside and projecting back to the edge is
+       EXACT, not approximate. */
+    const deltaIn = widthIn * 1e-6;
+    const sample = (alongIn: number) =>
+      deckSpanIntervalsFtAt(footprint, runStartFt + alongIn / 12, runAxis).map((iv) => ({
+        startIn: (iv.startFt - spanStartFt) * 12,
+        endIn: (iv.endFt - spanStartFt) * 12,
+      }));
+    const innerNear = sample(atIn + deltaIn);
+    const innerFar = sample(atIn + widthIn - deltaIn);
+    const spread = widthIn - 2 * deltaIn;
+    /* Projecting the pair of inner readings out to the real edges. */
+    /* Rounded to a millionth of an inch, which is far finer than anything the
+       shop or the ⅛-in grid can see, and which stops the projection's own
+       floating-point dust from making two mirror-image panels read as
+       different parts: an edge truly at 0 was coming back as -1e-6, and
+       `lengthIn` is part of a panel's group key. */
+    const tidy = (v: number) => {
+      const r = Math.round(v * 1e6) / 1e6;
+      /* `+ 0` rather than just `r`: rounding a hair below zero gives NEGATIVE
+         zero, which survives arithmetic into an anchor and prints as -0.00. */
+      return r === 0 ? 0 : r;
+    };
+    const toNear = (a: number, b: number) => tidy(spread > 0 ? a - ((b - a) * deltaIn) / spread : a);
+    const toFar = (a: number, b: number) => tidy(spread > 0 ? b + ((b - a) * deltaIn) / spread : b);
+
+    let segments: DeckPanelCutSegment[];
+    let straddlesHoleEdge = false;
+    if (innerNear.length !== innerFar.length) {
+      straddlesHoleEdge = true;
+      segments = [outerSegment];
+    } else if (innerNear.length <= 1) {
+      /* ⚠ **The solid case keeps the exact edge readings, byte for byte.** A
+         rectangle, an octagon and a bump-out all take this branch, so their
+         panels, group keys and shop sheets are untouched by courtyards
+         existing. */
+      segments = near.endIn - near.startIn > 1e-9 || far.endIn - far.startIn > 1e-9 ? [outerSegment] : [];
+    } else {
+      segments = innerNear.map((n, i) => {
+        const f = innerFar[i]!;
+        /* ⚠ **CLAMPED TO THE BUILDING'S OWN EXTENT AT THAT EDGE**, which the
+           exact edge reading already knows. Projecting is only linear while
+           the outline between the panel's two edges is a straight line, and
+           where a sacrificed corner leaves a KINK inside the panel it is not
+           — the projection then overshoots the edge by a few millionths of an
+           inch. Outside the building is the one place a segment certainly
+           does not reach, so clamping there costs nothing and keeps a true
+           edge reading exactly true. */
+        const clampNear = (v: number) => Math.min(Math.max(v, near.startIn), near.endIn);
+        const clampFar = (v: number) => Math.min(Math.max(v, far.startIn), far.endIn);
+        const nearStartIn = clampNear(toNear(n.startIn, f.startIn));
+        const nearEndIn = clampNear(toNear(n.endIn, f.endIn));
+        const farStartIn = clampFar(toFar(n.startIn, f.startIn));
+        const farEndIn = clampFar(toFar(n.endIn, f.endIn));
+        return {
+          nearStartIn,
+          nearEndIn,
+          farStartIn,
+          farEndIn,
+          maxLengthIn: Math.max(nearEndIn - nearStartIn, farEndIn - farStartIn),
+          isMitred: Math.abs(nearStartIn - farStartIn) > 1e-6 || Math.abs(nearEndIn - farEndIn) > 1e-6,
+        };
+      });
+    }
+
     cuts.push({
       atIn,
       widthIn,
@@ -176,7 +421,9 @@ export function clipDeckPanelsToFootprint(footprint: Footprint, panelWidthsIn: r
       farStartIn: far.startIn,
       farEndIn: far.endIn,
       maxLengthIn,
-      isMitred: Math.abs(near.startIn - far.startIn) > 1e-6 || Math.abs(near.endIn - far.endIn) > 1e-6,
+      isMitred: outerSegment.isMitred,
+      segments,
+      straddlesHoleEdge,
     });
     atIn += widthIn;
   }
@@ -225,6 +472,30 @@ export function planDeckRunWidths(
    * unit tests here do, and what a caller with no wall above wants.
    */
   edgeWidthIn?: number,
+  /**
+   * ⚠⚠ **BOUNDARIES THAT MUST SURVIVE — A COURTYARD'S EDGES.**
+   *
+   * Every boundary here is also in `splitAtIn`; this says which of them are
+   * worth more than the others when one has to go. A stretch under
+   * `minWidthIn` cannot be built, so some boundary is always sacrificed, and
+   * until 2026-11-29 it was always the one on the sliver's LEFT. On the
+   * Octagon Courtyard that is the edge of the court itself: the court opens
+   * 6.5in before the outer octagon's facet ends, the 6.5in stretch is under
+   * the 12in minimum, and the boundary merged away was the court's. One floor
+   * panel then bridged the open court — about 3.8 sq ft of deck, and two
+   * joist ends, bearing on nothing.
+   *
+   * Listed here, that boundary is kept and the sliver is folded the other way
+   * instead. The sacrifice lands on the outer octagon's corner, where a
+   * slightly wrong end cuts INSIDE the wall by about a square foot in total
+   * — short rather than hanging over a hole, which is the right way round
+   * for a floor.
+   *
+   * ⚠ Left out, nothing changes: with no boundary preferred, the sliver folds
+   * left exactly as it always did, which is what every building without a
+   * courtyard still gets.
+   */
+  keepSplitAtIn?: readonly number[],
 ): number[] {
   if (!(totalIn > 0) || !(maxWidthIn > 0)) return [];
 
@@ -238,31 +509,51 @@ export function planDeckRunWidths(
       ? [edgeWidthIn, totalIn - edgeWidthIn]
       : [];
 
-  /* The stretches between corners, with slivers folded into their left
-     neighbour so nothing under the minimum survives. */
+  /* The stretches between corners, with slivers folded away so that nothing
+     under the minimum survives.
+
+     ⚠ **FOLDING IS DROPPING A BOUNDARY, and which boundary is the whole
+     question.** A stretch under `minWidthIn` has no legal panel, so one of
+     its two ends has to stop being a joint. Folding a sliver into its LEFT
+     neighbour — what this did and still does by default — drops the
+     sliver's left boundary. `keepSplitAtIn` is how a caller says that a
+     particular boundary is worth more than its neighbour, and the drop goes
+     the other way.
+
+     ⚠ **A sliver at the very START has no left neighbour** and used to come
+     out as a sub-minimum panel of its own. A corner 4in from the end of the
+     run is a real case — the Cindy's own overall rectangle is 55'-3", and
+     any future plan with a short return wall reaches it. With no boundary to
+     drop on the left there is only the one on the right, which is the fold
+     this now makes without needing a second pass to undo the first. */
+  const keep = new Set((keepSplitAtIn ?? []).map((v) => Math.round(v * 1e6)));
   const bounds = [
     0,
     ...[...splitAtIn, ...edgeBounds].filter((v) => v > 1e-6 && v < totalIn - 1e-6).sort((a, b) => a - b),
     totalIn,
   ];
+  for (;;) {
+    let shortAt = -1;
+    for (let i = 1; i < bounds.length; i++) {
+      if (bounds[i]! - bounds[i - 1]! < minWidthIn - 1e-9) {
+        shortAt = i;
+        break;
+      }
+    }
+    /* A single stretch under the minimum is the whole deck, and it still has
+       to be built. */
+    if (shortAt < 0 || bounds.length <= 2) break;
+    const canDropLeft = shortAt - 1 > 0;
+    const canDropRight = shortAt < bounds.length - 1;
+    if (!canDropLeft && !canDropRight) break;
+    const preferRight = canDropLeft && canDropRight && keep.has(Math.round(bounds[shortAt - 1]! * 1e6)) && !keep.has(Math.round(bounds[shortAt]! * 1e6));
+    bounds.splice(canDropLeft && !preferRight ? shortAt - 1 : shortAt, 1);
+  }
   const segments: number[] = [];
   for (let i = 1; i < bounds.length; i++) {
     const lenIn = bounds[i]! - bounds[i - 1]!;
-    if (lenIn <= 1e-6) continue;
-    if (lenIn < minWidthIn && segments.length > 0) segments[segments.length - 1] += lenIn;
-    else segments.push(lenIn);
+    if (lenIn > 1e-6) segments.push(lenIn);
   }
-  /* ⚠ **A sliver at the very START has no left neighbour**, so the loop above
-     pushes it as its own segment and it comes out as a sub-minimum panel. A
-     corner 4in from the end of the run is a real case — the Cindy's own
-     overall rectangle is 55'-3", and any future plan with a short return
-     wall reaches it. Fold it RIGHT instead. */
-  while (segments.length > 1 && segments[0]! < minWidthIn) {
-    segments[1] += segments[0]!;
-    segments.shift();
-  }
-  /* A single segment under the minimum is the whole deck, and it still has to
-     be built. */
   if (segments.length === 0) segments.push(totalIn);
 
   const widths: number[] = [];

@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addCourtyard,
   buildOctagonFootprint,
   buildRectangleFootprint,
+  footprintAreaWithHolesSqFt,
   footprintSpanAndRun,
+  isOffsetRefusal,
   simpleRoofPlanes,
   type Footprint,
 } from "@building-integrity/geometry";
@@ -803,6 +806,128 @@ describe("⚠ the standard width reaches the MITRED deck runs too (2026-11-19)",
       expect(Math.max(...b), `${kind}: 12in module must make narrower panels`).toBeLessThanOrEqual(
         Math.max(...a),
       );
+    }
+  });
+});
+
+
+/**
+ * ⚠⚠ **THERE IS NO FLOOR IN THE COURTYARD.**
+ *
+ * > *`Can we fix the floor on courtyards to make it so that there is no
+ * > floor in the courtyard?`* — Tommy, 2026-11-29
+ *
+ * Until then every floor panel ran from one outer wall to the opposite one,
+ * straight over a court that is open to the sky. On a 40ft square with a 12ft
+ * ring that is **1,600 sq ft of floor on a 1,344 sq ft building**: 256 sq ft
+ * over a hole, about $6,400 at the list rate, plus its panels, its joists, its
+ * straw, its weight and its carbon.
+ */
+describe("⚠ a courtyard's floor", () => {
+  const ringFootprint = (widthFt: number, depthFt: number, insetFt: number): Footprint => {
+    const out = addCourtyard(buildRectangleFootprint(widthFt, depthFt), insetFt);
+    if (isOffsetRefusal(out)) throw new Error(`refused: $${out.reason}`);
+    return out;
+  };
+  /* A 40ft square with a 12ft ring: the court is the middle 16 x 16. */
+  const square = () => ringFootprint(40, 40, 12);
+  const ringTakeoff = () => computeDeckPanelTakeoff(input({ footprint: square(), fieldPanelWidthIn: 24 }));
+
+  it("covers the building and not the court", () => {
+    const takeoff = ringTakeoff();
+    expect(takeoff.floorRefusal).toBeNull();
+    expect(takeoff.coverageSqFt.floor).toBeCloseTo(footprintAreaWithHolesSqFt(square()), 6);
+    expect(takeoff.coverageSqFt.floor).toBeCloseTo(40 * 40 - 16 * 16, 6);
+    /* The number it used to be, so this cannot quietly come back. */
+    expect(takeoff.coverageSqFt.floor).not.toBeCloseTo(1600, 1);
+  });
+
+  it("builds the panels over the court as TWO parts, each reaching a wall at both ends", () => {
+    const takeoff = ringTakeoff();
+    const floors = takeoff.instances.filter((i) => i.kind === "floor");
+    /* Eight stations cross the court, so eight planned panels become sixteen. */
+    const split = floors.filter((i) => i.name.endsWith("B"));
+    expect(split).toHaveLength(8);
+    expect(floors).toHaveLength(30);
+    for (const i of [...split, ...floors.filter((f) => split.some((b) => b.name === `$${f.name}B`))]) {
+      /* A 12ft ring, so each part is exactly 12ft of floor. */
+      expect(i.spanIn).toBeCloseTo(144, 6);
+    }
+  });
+
+  it("⚠ and both of a split panel's ends carry their pair of structural girts", () => {
+    const takeoff = ringTakeoff();
+    const courtGroups = takeoff.groups.filter((g) => g.kind === "floor" && Math.abs(g.spanIn - 144) < 1e-6);
+    expect(courtGroups.length).toBeGreaterThan(0);
+    for (const g of courtGroups) {
+      /* The outer wall at one end, the court's own wall at the other. */
+      expect(g.options.structuralGirtEnds).toEqual(["start", "end"]);
+    }
+  });
+
+  it("anchors the far part on the far side of the court, not on top of the near one", () => {
+    const takeoff = ringTakeoff();
+    const near = takeoff.instances.find((i) => i.name === "F8")!;
+    const far = takeoff.instances.find((i) => i.name === "F8B")!;
+    expect(near.atIn).toBeCloseTo(far.atIn, 6);
+    expect(near.widthIn).toBeCloseTo(far.widthIn, 6);
+    /* Same station along the run, 28ft apart across the span. */
+    expect(near.world.anchorX).toBeCloseTo(far.world.anchorX, 6);
+    expect(far.world.anchorZ - near.world.anchorZ).toBeCloseTo(28, 6);
+  });
+
+  it("⚠ and the two parts are the SAME part, so one drawing covers both", () => {
+    const takeoff = ringTakeoff();
+    const near = takeoff.instances.find((i) => i.name === "F8")!;
+    const far = takeoff.instances.find((i) => i.name === "F8B")!;
+    expect(far.groupKey).toBe(near.groupKey);
+    /* Sixteen court panels on one sheet, which is the whole economy of it. */
+    const group = takeoff.groups.find((g) => g.key === near.groupKey)!;
+    expect(group.instances).toHaveLength(16);
+  });
+
+  it("⚠⚠ does not reinforce the floor for a ridge beam a ring never gets", () => {
+    /* `roofNeedsRidgeBeam` says true on a ring — it has no gable walls — and
+       `simpleRoofPlanes` lays a peak over the BOUNDING BOX, a ridge straight
+       across the open court. The deck roof under it is refused; the floor
+       used to be reinforced for its columns anyway. */
+    for (const g of ringTakeoff().groups.filter((x) => x.kind === "floor")) {
+      expect(g.options.extraStructuralGirtsAtIn ?? [], g.key).toEqual([]);
+    }
+    /* And a building that DOES need the beam still gets them. */
+    const box = computeDeckPanelTakeoff(input({ footprint: buildRectangleFootprint(40, 20) }));
+    const withGirts = box.groups.filter(
+      (g) => g.kind === "floor" && (g.options.extraStructuralGirtsAtIn ?? []).length > 0,
+    );
+    expect(withGirts.length).toBeGreaterThan(0);
+  });
+
+  it("names every panel distinctly, with no hyphen", () => {
+    const names = ringTakeoff()
+      .instances.filter((i) => i.kind === "floor")
+      .map((i) => i.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const n of names) expect(n).not.toContain("-");
+    expect(names).toContain("F8");
+    expect(names).toContain("F8B");
+  });
+
+  it("⚠ says nothing when the cut is clean, and both templates are clean", () => {
+    expect(ringTakeoff().floorHoleWarning).toBeNull();
+    expect(computeDeckPanelTakeoff(input()).floorHoleWarning).toBeNull();
+  });
+
+  it("leaves a building with no courtyard exactly as it was", () => {
+    for (const footprint of [buildRectangleFootprint(40, 20), buildOctagonFootprint(16, 16)]) {
+      const takeoff = computeDeckPanelTakeoff(input({ footprint }));
+      const floors = takeoff.instances.filter((i) => i.kind === "floor");
+      expect(floors.length).toBeGreaterThan(0);
+      const { spanFt } = footprintSpanAndRun(footprint);
+      for (const i of floors) {
+        /* One part each, spanning the full envelope, named without a suffix. */
+        expect(i.spanIn).toBeCloseTo(spanFt * IN_PER_FT, 9);
+        expect(i.name).toMatch(/^F\d+$/);
+      }
     }
   });
 });
