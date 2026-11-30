@@ -79,22 +79,68 @@ function reachUpSlopeIn(footprint: Footprint, o: RoofBandCutOptions, alongIn: nu
  */
 export function clipRoofBandPanels(footprint: Footprint, o: RoofBandCutOptions): RoofBandPanelCut[] {
   const bandEndIn = o.bandBaseIn + o.bandRunIn;
-  const edgeAt = (alongIn: number): { startIn: number; endIn: number } => {
-    const reach = reachUpSlopeIn(footprint, o, alongIn);
+  const clamp = (v: number) => Math.min(Math.max(v, o.bandBaseIn), bandEndIn) - o.bandBaseIn;
+
+  /**
+   * ⚠⚠ **READ JUST INSIDE THE PANEL AND PROJECTED BACK OUT, exactly as the
+   * floor's clipper does, and for the same reason.**
+   *
+   * `deckSpanRangeFtAt` counts an edge lying along the span, and a bump-out's
+   * or a notch's side wall IS such an edge. At the one station where that
+   * wall stands, the reading jumps to the far side of the jog, so the panel
+   * ENDING there is cut as though the jog were already under it. Measured on
+   * a 40x24 with a 12ft jog 8ft deep (2026-11-29): **16 sq ft of roof** that
+   * the building does not have, on a bump-out and on a notch alike, in the
+   * area, the weight and the price.
+   *
+   * Between two corners the outline is a straight line, so reading a hair
+   * inside each edge and projecting out is exact rather than approximate —
+   * and on a plan with no jog it returns the identical numbers, because there
+   * is no station for the reading to jump at.
+   */
+  const rawAt = (alongIn: number): { loIn: number; hiIn: number } | null =>
+    reachUpSlopeIn(footprint, o, alongIn);
+
+  const edgesOf = (atIn: number, widthIn: number) => {
+    const deltaIn = widthIn * 1e-6;
+    const inNear = rawAt(atIn + deltaIn);
+    const inFar = rawAt(atIn + widthIn - deltaIn);
     /* A pointed corner has no width; the panel still has to start somewhere,
        so it collapses to a zero-length end rather than vanishing — the same
        answer `clipDeckPanelsToFootprint` gives the floor. */
-    if (!reach) return { startIn: 0, endIn: 0 };
-    const startIn = Math.min(Math.max(reach.loIn, o.bandBaseIn), bandEndIn) - o.bandBaseIn;
-    const endIn = Math.min(Math.max(reach.hiIn, o.bandBaseIn), bandEndIn) - o.bandBaseIn;
-    return { startIn, endIn };
+    if (!inNear || !inFar) return { near: { startIn: 0, endIn: 0 }, far: { startIn: 0, endIn: 0 } };
+    const spread = widthIn - 2 * deltaIn;
+    const out = (a: number, b: number, toward: "near" | "far") =>
+      spread > 0
+        ? toward === "near"
+          ? a - ((b - a) * deltaIn) / spread
+          : b + ((b - a) * deltaIn) / spread
+        : toward === "near"
+          ? a
+          : b;
+    /* ⚠ Clamped to the exact edge reading's own extent, which cannot be
+       narrower than the truth: where a corner falls INSIDE the panel the
+       outline kinks, and the projection then overshoots by a hair. */
+    const exactNear = rawAt(atIn);
+    const exactFar = rawAt(atIn + widthIn);
+    const pin = (v: number, r: { loIn: number; hiIn: number } | null) =>
+      r ? Math.min(Math.max(v, r.loIn), r.hiIn) : v;
+    return {
+      near: {
+        startIn: clamp(pin(out(inNear.loIn, inFar.loIn, "near"), exactNear)),
+        endIn: clamp(pin(out(inNear.hiIn, inFar.hiIn, "near"), exactNear)),
+      },
+      far: {
+        startIn: clamp(pin(out(inNear.loIn, inFar.loIn, "far"), exactFar)),
+        endIn: clamp(pin(out(inNear.hiIn, inFar.hiIn, "far"), exactFar)),
+      },
+    };
   };
 
   const cuts: RoofBandPanelCut[] = [];
   let atIn = 0;
   for (const widthIn of o.panelWidthsIn) {
-    const near = edgeAt(atIn);
-    const far = edgeAt(atIn + widthIn);
+    const { near, far } = edgesOf(atIn, widthIn);
     cuts.push({
       nearStartIn: near.startIn,
       nearEndIn: near.endIn,

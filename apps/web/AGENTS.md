@@ -267,6 +267,37 @@
   build and was caught by reading the rendered sentence against a hand check
   (40ft square, 12ft ring → 16 x 16).
 
+- ⚠⚠ **A JOGGED PLAN IS NOT ITS OWN BOUNDING BOX, AND THE ROOF IS LAID ON
+  THE BOX.** A bump in or a bump out is the only right-angled shape the app
+  can draw that is not a rectangle, and on 2026-11-29 it was wrong three
+  ways at once:
+
+  | reads | the fault |
+  |---|---|
+  | `gableEndWallIdsFor` | a jog's two short returns counted as gable ends, so the pair became four, no pitch resolved, and **the building got NO ROOF** — 0 panels, $38,250 against $47,600 |
+  | `deckSpanRangeFtAt` | floor and roof each claimed the bounding box at the two stations where the jog's side walls stand (14.4 and 16 sq ft on a 40x24) |
+  | nothing | the roof passes over the jogged wall's top plate by `setback x pitch / 12` and nothing fills it |
+
+  ⚠ **A GABLE END IS WHERE THE RIDGE STOPS, not any wall facing that way.**
+  `gableEndWallIdsFor` takes the OUTERMOST pair along the ridge now. It
+  still returns the honest larger set when there is no clean pair (a bump on
+  a gable END wall), so the existing "needs two opposite gable walls" path
+  reports rather than a pair being invented.
+
+  ⚠⚠ **AN OCTAGON HAS THE SAME SETBACK AND IT IS NOT A FAULT — this is the
+  distinction to get right before touching any of it.** Its chamfer facets
+  stand 4.69ft back from the eave on a 16ft tile, and a MITERED shape gives
+  every wall with roof above it its own gable row (`wallRoofTopsFor`, his
+  *"some very unique gable panels"*). A plan of right angles gets a row only
+  at the two ends of the ridge. So `wallTopsOpenToRoof` takes the CLOSED set
+  from its caller and `page.tsx` passes the LIVE gable set plus the
+  cross-tilt walls — passing `gableEndWallIdsFor` instead would report four
+  open facets on every octagon, all of them built.
+
+  ⚠ **What roof belongs over a jog is NOT decided.** A raised wall top, a
+  return gable, a valley, a separate roof over the bump: each has a water
+  path, so it is Tommy's. The app draws the bounding-box roof and says so.
+
 - ⚠⚠ **A COURTYARD IS A HOLE, AND ALMOST NOTHING ASKS WHETHER IT IS
   THERE.** Three separate faults of exactly one shape were found on the two
   courtyard templates inside two days (2026-11-29), and they all come from a
@@ -300,6 +331,20 @@
   one.** `keepSplitAtIn` (from `deckHoleRunSplitPointsIn`) says which boundary
   outranks its neighbour. The rule of thumb: sacrifice a boundary whose loss
   makes the deck SHORT, never one whose loss makes it hang over a hole.
+
+- ⚠⚠ **THE DEV SERVER WILL SERVE A STALE BUILD AFTER A COMPILE ERROR, AND
+  THE BROWSER GIVES NO SIGN OF IT.** On 2026-11-29 a module was renamed
+  mid-stride; Next cached `Module not found` plus the old import's
+  `Export ... doesn't exist`, and went on serving the last good build. Every
+  browser check for the next half hour was reading code from before the
+  edit, so a change that was correct, typechecked and tested looked as
+  though it had not fired — and the obvious next move, doubting the code,
+  was the wrong one.
+
+  ⚠ **`preview_logs` with `level: "error"` says so in one call.** Ask it the
+  FIRST time a browser check disagrees with a passing test, before reading
+  any source. Then `preview_stop` + `preview_start`: an HMR reload does not
+  clear it.
 
 - ⚠ **A half-written `.next/dev/types/*.d.ts` fails `tsc --noEmit` in
   apps/web and NONE of it is your code.** Stopping the dev server mid-write

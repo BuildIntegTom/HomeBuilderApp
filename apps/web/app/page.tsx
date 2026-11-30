@@ -47,6 +47,7 @@ import {
   computeJoistLayout,
   gableEndWallIdsFor,
   simpleRoofPlanes,
+  wallTopsOpenToRoof,
   GABLE_SHED_SNAP_THRESHOLD_IN,
   computePanelLoadOrder,
   computePanelsPerStack,
@@ -14436,6 +14437,103 @@ export default function LayoutEditor() {
    * part rather than to refuse it, so they are named here with their numbers
    * instead of being left for somebody to find in a quote.
    */
+  /**
+   * ⚠⚠ **A BUMP IN OR A BUMP OUT, AND WHAT THE ROOF DOES ABOUT IT — tier
+   * 3's own subject, measured 2026-11-29.**
+   *
+   * Two separate things, both of which used to happen in silence:
+   *
+   * 1. **No roof at all.** A gable end is where the ridge stops, and
+   *    `gableEndWallIdsFor` used to call every wall facing along the ridge
+   *    one — so a jog's two short returns made four, the app's "exactly two,
+   *    and opposite" rule failed, no pitch resolved, and the building was
+   *    counted, weighed and PRICED with no roof. Measured in the browser on a
+   *    Tiny House with one bump-out: 0 roof panels, 0 sq ft of roof. The
+   *    outermost pair is taken now, which fixes the ordinary jog; a bump on a
+   *    gable END wall can still leave the ridge landing on several walls, and
+   *    that is what this entry is for.
+   * 2. **The roof passes over a jogged wall's top plate.** The eave is a
+   *    straight line at the bounding box, so a wall set back from it has the
+   *    roof going by overhead at `setback x pitch / 12`. Nothing fills that.
+   *
+   * ⚠ An octagon has a setback too and it is NOT this — a mitered shape gives
+   * every wall under its roof its own gable row. `worstRoofEaveSetback` draws
+   * that line, not this memo.
+   */
+  const jogRoofReviewEntries = useMemo(() => {
+    if (!footprint || !roofEnabled || ringRoofGableBlockReason(footprint) !== null) return [];
+    const entries: { label: string; status: "pending-BI-confirmation"; note: string }[] = [];
+    const pitchIn12 = deckPanelTakeoffInput.roofPitchIn12;
+
+    if (pitchIn12 === undefined) {
+      const facing = gableEndWallIdsFor(footprint).length;
+      entries.push({
+        label: "This building has no roof at all, in the drawing or in the price",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `A roof plane needs a resolved pitch, and a pitch is read off a pair of opposite Gable End walls with ` +
+          `a peaked roofline. This building resolves ${facing === 2 ? "a pair" : `${facing} of them`}, so there is no ` +
+          `plane to lay a panel on and no roof is built. ` +
+          `⚠ THE CONSEQUENCE IS A PRICE, NOT A BLANK: the roof is simply absent from the panel count, the ` +
+          `plywood, the board feet, the weight, the carbon and the $${PUBLIC_COVERAGE_RATE_PER_SQ_FT}/sq ft coverage, so ` +
+          `every one of those totals reads LOW and nothing on the sheet says a roof is missing. ` +
+          `⚠ A bump in or a bump out on a wall that is not a gable end is handled: the gable pair is the ` +
+          `OUTERMOST pair along the ridge, and a jog's short returns are returns rather than ends. A jog on the ` +
+          `gable end wall itself is not — the ridge would land on several walls, which is a roof form nobody has ` +
+          `specified.`,
+      });
+      return entries;
+    }
+
+    const roof = simpleRoofPlanes(footprint, {
+      form: roofFormFromProfile,
+      pitchIn12,
+      eaveHeightFt: gableEaveHeightIn / 12,
+    });
+    /* ⚠ **THE LIVE GABLE SET, NOT `gableEndWallIdsFor`.** On a mitered shape
+       the live set is every wall that got its own gable row — all six of an
+       octagon's non-ridge facets — so passing it is what keeps an octagon
+       out of this entry entirely. Passing the derived pair instead would
+       report four open facets on every octagon, which are built. */
+    const closed = new Set([...gableEndWallIds, ...crossTiltWallIds]);
+    const open = wallTopsOpenToRoof(footprint, roof, gableEaveHeightIn / 12, closed, GABLE_PANEL_MIN_HEIGHT_IN);
+    if (open.length > 0) {
+      const worst = open[0]!;
+      const openRunFt = open.reduce((sum, o) => sum + o.lengthFt, 0);
+      entries.push({
+        label:
+          `The roof passes ${formatLengthIn(worst.aboveEaveIn, unitSystem)} over the top of wall ${worst.wallId}, ` +
+          `and nothing is built in between`,
+        status: "pending-BI-confirmation" as const,
+        note:
+          `A roof plane is laid on the building's BOUNDING BOX, so a wall that is not on that box has the roof ` +
+          `going by overhead. ${open.length} wall${open.length === 1 ? "" : "s"} here ` +
+          `(${open.map((o) => `${o.wallId} by ${formatLengthIn(o.aboveEaveIn, unitSystem)}`).join(", ")}), ` +
+          `${formatLengthIn(openRunFt * 12, unitSystem)} of wall in total, stop at eave height with open air above ` +
+          `them. ` +
+          `⚠ THE PANELS AND THE PRICE ARE RIGHT: the roof is cut to the footprint, so its area is the building's ` +
+          `and not the box's. What is missing is whatever closes the gap — a raised wall top, a return gable, a ` +
+          `valley, or a different roof over the jog altogether. ` +
+          `⚠ AN OCTAGON IS NOT THIS, and the difference is why this entry exists. On a mitered shape every wall ` +
+          `with roof above it already gets its own gable row, which is the "some very unique gable panels" ` +
+          `decision. A plan of right angles gets a row only at the two ends of the ridge, so a bump in or a bump ` +
+          `out is left open and an octagon is not. ` +
+          `⚠ WHAT ROOF BELONGS OVER A JOG IS A BUILDING DECISION with a water path attached, so the app draws ` +
+          `the bounding-box roof and says this rather than choosing one.`,
+      });
+    }
+    return entries;
+  }, [
+    footprint,
+    roofEnabled,
+    deckPanelTakeoffInput,
+    roofFormFromProfile,
+    gableEaveHeightIn,
+    gableEndWallIds,
+    crossTiltWallIds,
+    unitSystem,
+  ]);
+
   const courtyardReviewEntries = useMemo(() => {
     if (!footprint || !ringRoofTakeoff.isRing) return [];
     /* ⚠ **The court measured as the HOLE, not as a difference of two
@@ -15323,6 +15421,9 @@ export default function LayoutEditor() {
          crossings come from, and what snapping it onto the seams cost. */
       ...roofBracingReviewEntries,
       ...courtyardReviewEntries,
+      /* ⚠ Beside the courtyard's: the same question asked of the other shape
+         the app can draw that is not a box. */
+      ...jogRoofReviewEntries,
       ...girtBraceDodgeReviewEntries,
       /* Beside it again: this one reports a part that is RIGHT but not as good
          as it could be, which ranks just under one that cannot be built. */
@@ -15613,6 +15714,7 @@ export default function LayoutEditor() {
     deckMemberOverlapReviewEntries,
     roofBracingReviewEntries,
     courtyardReviewEntries,
+    jogRoofReviewEntries,
     girtBraceDodgeReviewEntries,
     gableBevelRefusedReviewEntries,
     gableMitreRefusedReviewEntries,

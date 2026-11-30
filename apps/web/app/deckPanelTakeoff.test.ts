@@ -5,6 +5,7 @@ import {
   buildRectangleFootprint,
   footprintAreaWithHolesSqFt,
   footprintSpanAndRun,
+  insertBumpOut,
   isOffsetRefusal,
   simpleRoofPlanes,
   type Footprint,
@@ -929,5 +930,82 @@ describe("⚠ a courtyard's floor", () => {
         expect(i.name).toMatch(/^F\d+$/);
       }
     }
+  });
+});
+
+
+/**
+ * ⚠⚠ **A BUMP IN OR A BUMP OUT IS NOT ITS OWN BOUNDING BOX, and both decks
+ * used to claim the difference.**
+ *
+ * `deckSpanRangeFtAt` counts an edge lying exactly along the span, and a
+ * jog's side wall IS such an edge. At the one station where that wall stands,
+ * the reading jumps to the far side of the jog, so the panel ENDING there is
+ * cut as though the jog were already under it. Measured 2026-11-29 on a 40x24
+ * with a 12ft jog 8ft deep: **floor 1,070.4 sq ft against the building's
+ * 1,056** on a bump out and **880.0 against 864** on a bump in, with the roof
+ * over by 16 sq ft in both cases.
+ */
+describe("⚠ a jogged plan is measured as drawn", () => {
+  /** A 40 x 24 with a 12ft stretch of its first wall pushed out or pulled in. */
+  const jogged = (depthFt: number): Footprint => {
+    const base = buildRectangleFootprint(40, 24);
+    return insertBumpOut(base, base.walls[0]!.id, 10, 22, depthFt, new Set(base.corners.map((c) => c.id)))
+      .footprint;
+  };
+  const SLOPE = Math.hypot(12, 4) / 12;
+  /** The two 15.5in strips at the ends of the run, which the roof insets. */
+  const INSET_STRIPS_SQ_FT = (2 * 15.5 * 24) / 12;
+
+  it("the floor covers the building exactly, bump out and bump in alike", () => {
+    for (const [label, depthFt, areaSqFt] of [
+      ["bump out", 8, 40 * 24 + 12 * 8],
+      ["bump in", -8, 40 * 24 - 12 * 8],
+    ] as const) {
+      const footprint = jogged(depthFt);
+      expect(footprintAreaWithHolesSqFt(footprint), label).toBeCloseTo(areaSqFt, 6);
+      const takeoff = computeDeckPanelTakeoff(input({ footprint, fieldPanelWidthIn: 24 }));
+      expect(takeoff.floorRefusal, label).toBeNull();
+      expect(takeoff.coverageSqFt.floor, label).toBeCloseTo(areaSqFt, 6);
+    }
+  });
+
+  it("⚠ and not the number it used to read, which is what fixes the price", () => {
+    const takeoff = computeDeckPanelTakeoff(input({ footprint: jogged(8), fieldPanelWidthIn: 24 }));
+    /* 1,070.4 was the old answer: 14.4 sq ft of floor this building has not
+       got, at two stations, in the count, the weight and the price. */
+    expect(takeoff.coverageSqFt.floor).not.toBeCloseTo(1070.4, 1);
+  });
+
+  it("the roof covers the building less its gable insets, exactly", () => {
+    for (const [label, depthFt, areaSqFt] of [
+      ["bump out", 8, 40 * 24 + 12 * 8],
+      ["bump in", -8, 40 * 24 - 12 * 8],
+    ] as const) {
+      const footprint = jogged(depthFt);
+      const takeoff = computeDeckPanelTakeoff(
+        input({ footprint, fieldPanelWidthIn: 24, roofCutToFootprint: true }),
+      );
+      expect(takeoff.roofRefusal, label).toBeNull();
+      /* The roof is measured up the slope, so divide back out to plan. */
+      const planSqFt = takeoff.coverageSqFt.roof / SLOPE;
+      expect(planSqFt, label).toBeCloseTo(areaSqFt - INSET_STRIPS_SQ_FT, 6);
+    }
+  });
+
+  it("a plain rectangle is untouched by any of it", () => {
+    const takeoff = computeDeckPanelTakeoff(
+      input({ footprint: buildRectangleFootprint(40, 24), fieldPanelWidthIn: 24, roofCutToFootprint: true }),
+    );
+    expect(takeoff.coverageSqFt.floor).toBeCloseTo(40 * 24, 6);
+    expect(takeoff.coverageSqFt.roof / SLOPE).toBeCloseTo(40 * 24 - INSET_STRIPS_SQ_FT, 6);
+  });
+
+  it("and so is an octagon, whose corners were already cut right", () => {
+    const footprint = buildOctagonFootprint(16, 16);
+    const takeoff = computeDeckPanelTakeoff(input({ footprint, fieldPanelWidthIn: 24 }));
+    /* Measured before the cut existed: the deck read 256 sq ft against the
+       building's 212.1, 20.7% over. It has read the building ever since. */
+    expect(takeoff.coverageSqFt.floor).toBeCloseTo(footprintAreaWithHolesSqFt(footprint), 1);
   });
 });

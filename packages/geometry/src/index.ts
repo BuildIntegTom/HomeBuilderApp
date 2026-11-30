@@ -41,6 +41,7 @@ export * from "./joistLayout";
 export * from "./deckPanelPlacement";
 export * from "./deckPanelCut";
 export * from "./roofBandCut";
+export * from "./openWallTops";
 export * from "./roofBearingLines";
 export * from "./roofPlaneBracing";
 export * from "./roofBracePanelSlices";

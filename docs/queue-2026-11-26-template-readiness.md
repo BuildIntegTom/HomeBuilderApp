@@ -63,9 +63,12 @@ exercises any of them:
       produce a Roof: Truss Layout sheet.
 - [x] ~~**Slab** — end to end into the takeoff.~~ → it does NOT go end to
       end, and that is the headline finding. Addendum 14.
-- [ ] **Bump in / bump out** — the non-rectangular plan. ⚠ **Not started,
-      and the tile says so itself**: *"Overall rectangle for now."* Nothing to
-      read yet; this is a build, not a review.
+- [x] ~~**Bump in / bump out** — the non-rectangular plan.~~
+      → **THE CAPABILITY IS FIXED, 2026-11-29. The CINDY'S OWN SHAPE still
+      needs his dimensions.** The bump-out tool existed and the plan it drew
+      had no roof at all; see Addendum 19. The tile stays a rectangle until a
+      wall-run list or a DXF arrives — his standing rule is that a wall length
+      is exact, and a notch at invented lengths would be a false building.
 
 ## Tier 4 — Octagon and both courtyards ("top tier amazing")
 
@@ -1131,7 +1134,9 @@ now carry it and both carry a comment saying to change them together.
       but no need to price it at all."* Carbon and money do go different ways,
       as expected. See Addendum 16.
 
-- [ ] **Bump in / bump out**, still not started. The tile is honest about it.
+- [x] ~~**Bump in / bump out**, still not started.~~ → the CAPABILITY is
+      done (Addendum 19). The Cindy's own notch and step still need his
+      wall-run list or a DXF.
 
 ---
 
@@ -1449,3 +1454,101 @@ a shape that did not exist then.
 ### Gates
 
 281 files / 5,567 tests (up 18). tsc clean in all four packages.
+
+---
+
+## Addendum 19 — tier 3: a bump-out had no roof (2026-11-29)
+
+> *"Move on to tier 3's bump in bump out"* — Tommy, 2026-11-29
+
+The tile is a rectangle, so the obvious reading was *build the Cindy's real
+shape*. That is blocked on his dimensions. The subject underneath it is not:
+**the app can already draw a bump in and a bump out, and what it did with one
+was wrong three ways.**
+
+### ⚠⚠ 1. The building lost its whole roof, in silence
+
+A gable end is where the ridge STOPS. `gableEndWallIdsFor` called every wall
+facing along the ridge one — so a 12ft jog's two short returns made **four**,
+the app's *"exactly two, and opposite"* rule failed, no pitch resolved, and
+with no pitch there are no roof planes.
+
+Measured in the browser on a Tiny House with one bump-out:
+
+| | before | after |
+|---|---|---|
+| roof panels | **0** | **26** |
+| gable panels | 22 | 14 |
+| priced coverage | 1,530 sq ft | **1,904 sq ft** |
+| at $25/sq ft | $38,250 | **$47,600** |
+
+⚠ **The only thing in the whole app that said so was a tooltip in the 3D
+Layers panel.** The count, the weight, the carbon, the price and the Review
+Log all simply omitted the roof, so every total read LOW and nothing was
+marked.
+
+The pair is now the OUTERMOST pair along the ridge: anything facing the same
+way in between is a return, not an end. Swept across every starter template —
+each already had exactly two, so nothing else moved. A bump on a gable END
+wall can still leave the ridge landing on several walls, and that case is
+**reported** rather than guessed at.
+
+### ⚠⚠ 2. Both decks claimed the bounding box at two stations
+
+`deckSpanRangeFtAt` counts an edge lying exactly ALONG the span, and a jog's
+side wall is one. At the single station where that wall stands, the reading
+jumps to the far side of the jog, so the panel ENDING there is cut as though
+the jog were already under it. On a 40x24 with a 12ft jog 8ft deep:
+
+| | floor | roof (plan) |
+|---|---|---|
+| bump out, before | 1,070.4 sq ft | 1,009.1 sq ft |
+| bump out, after | **1,056.0** (= the building) | **994.0** (= less the gable insets) |
+| bump in, before | 880.0 sq ft | 818.0 sq ft |
+| bump in, after | **864.0** | **802.0** |
+
+Fixed by the same sampling the courtyard needed that morning (Addendum 18):
+read a hair INSIDE each panel edge and project back out, which has no station
+to jump at. The courtyard's clipper had kept the exact edge readings for
+solid buildings so that nothing without a hole could move — **that
+byte-identical guarantee was protecting this fault**, and it is gone.
+`clipRoofBandPanels` got the same treatment.
+
+### ⚠ 3. The roof passes over the jogged wall's top plate, and that is REPORTED
+
+A roof plane is laid on the bounding box, so a wall set back from it has the
+roof going by overhead at `setback x pitch / 12`. On the Tiny House bump-out
+the Review Log now reads, live:
+
+> *The roof passes 64" over the top of wall 12, and nothing is built in
+> between — 4 walls here (12 by 64", 23 by 41 7/8", 45 by 10 1/2", 56 by
+> 10 1/2"), 362 3/4" of wall in total.*
+
+⚠ **AN OCTAGON HAS THE SAME SETBACK AND IT IS NOT A FAULT**, which is the
+distinction that took the longest to get right. Its chamfer facets stand
+4.69ft back from the eave on a 16ft tile — but a MITERED shape gives every
+wall with roof above it its own gable row (`wallRoofTopsFor`), which is his
+*"some very unique gable panels"* of 2026-11-15. A plan of right angles gets a
+row only at the two ends of the ridge. So `wallTopsOpenToRoof` takes the
+CLOSED set from the caller, and the app passes its live gable set plus the
+cross-tilt walls: the octagon arrives fully closed and says nothing,
+verified in the browser.
+
+⚠ **What roof belongs over a jog is NOT decided here.** A raised wall top, a
+return gable, a valley, a separate roof over the bump — each has a water path
+attached, and that is Tommy's call. **This is a question for him.**
+
+### Gates
+
+282 files / 5,582 tests (up 15). tsc clean in all four packages.
+`deckPanelTakeoff.ts` and its test lint at zero; `page.tsx`'s four
+non-compiler rules are byte-identical to the baseline measured the same day
+(15 / 11 / 4 / 3), with the React Compiler family UNMEASURED as it has been
+at this file size.
+
+⚠ **A process note worth keeping: the dev server served a STALE BUILD for
+half an hour.** A module was renamed mid-stride, Next cached the compile
+error, and every browser check after it was reading the last good build — so
+a change that was correct looked like it had not fired. `preview_logs` with
+`level: "error"` said so immediately once asked. **Ask it before doubting the
+code.**

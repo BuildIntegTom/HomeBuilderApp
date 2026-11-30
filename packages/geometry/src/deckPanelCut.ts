@@ -379,13 +379,27 @@ export function clipDeckPanelsToFootprint(footprint: Footprint, panelWidthsIn: r
     if (innerNear.length !== innerFar.length) {
       straddlesHoleEdge = true;
       segments = [outerSegment];
-    } else if (innerNear.length <= 1) {
-      /* ⚠ **The solid case keeps the exact edge readings, byte for byte.** A
-         rectangle, an octagon and a bump-out all take this branch, so their
-         panels, group keys and shop sheets are untouched by courtyards
-         existing. */
-      segments = near.endIn - near.startIn > 1e-9 || far.endIn - far.startIn > 1e-9 ? [outerSegment] : [];
     } else {
+      /* ⚠⚠ **EVERY PANEL IS PROJECTED, NOT ONLY THE SPLIT ONES — and a
+         bump-out is the measurement that settled it.** This branch began as
+         the courtyard's alone, with a solid building keeping the exact edge
+         readings so that nothing without a hole could move. The exact
+         readings are WRONG on a non-convex building, and the byte-identical
+         guarantee was protecting the fault:
+
+         `deckSpanRangeFtAt` counts an edge lying exactly ALONG the span,
+         which is what a bump-out's or a notch's side wall is. At the one
+         station where that wall stands, the reading jumps to the far side of
+         the jog — so the panel ENDING there is measured as if the bump were
+         already under it. Measured on a 40x24 with a 12ft jog, 8ft deep:
+         **floor 1,070.4 sq ft against the building's 1,056** on a bump-out
+         and **880.0 against 864** on a notch, 1.4% and 1.9% over, in the
+         count, the weight and the price.
+
+         Projecting from just inside each edge has no such station: the two
+         samples are inside the panel, where the outline is a straight line.
+         It gives the identical answer on a convex building (there is no jog
+         to jump at), and the right one on a jogged building. */
       segments = innerNear.map((n, i) => {
         const f = innerFar[i]!;
         /* ⚠ **CLAMPED TO THE BUILDING'S OWN EXTENT AT THAT EDGE**, which the

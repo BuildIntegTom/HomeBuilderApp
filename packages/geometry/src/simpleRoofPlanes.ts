@@ -224,10 +224,51 @@ export function roofSpanFt(footprint: Footprint): number {
 }
 
 export function gableEndWallIdsFor(footprint: Footprint): string[] {
-  const alongRidge = roofRidgeAxis(footprint) === "x" ? ["E", "W"] : ["N", "S"];
-  return footprint.walls
-    .filter((wall) => alongRidge.includes(wallCompassDirection(wall, footprint)))
-    .map((wall) => wall.id);
+  const ridgeAxis = roofRidgeAxis(footprint);
+  const alongRidge = ridgeAxis === "x" ? ["E", "W"] : ["N", "S"];
+  const facing = footprint.walls.filter((wall) => alongRidge.includes(wallCompassDirection(wall, footprint)));
+  if (facing.length <= 2) return facing.map((wall) => wall.id);
+
+  /* ⚠⚠ **A BUMP IN OR A BUMP OUT ADDS TWO MORE WALLS FACING THE SAME WAY,
+     AND THAT USED TO COST THE BUILDING ITS WHOLE ROOF.**
+
+     A gable end is where the ridge STOPS. Facing along the ridge is not
+     enough to be one: a 12ft jog on the north wall leaves two short returns
+     facing east and west in the middle of the building, and this returned
+     all four. The app allows exactly two gable walls and insists they be
+     opposite — a roof-catcher beam spans between exactly two — so with four
+     it resolved no pitch, and with no pitch there are no roof planes.
+     Measured in the browser 2026-11-29 on a Tiny House with one bump-out:
+     **0 roof panels, 0 sq ft of roof in the price**, 22 gable panels, and
+     the only thing anywhere that said so was a tooltip in the 3D Layers
+     panel.
+
+     So the pair is the OUTERMOST pair along the ridge: the ridge runs between
+     them and anything facing the same way in between is a return, not an end.
+     Measured across every starter template, this changes nothing — each
+     already had exactly two, and a courtyard's four never reach here because
+     `ringRoofGableBlockReason` blocks gables on a ring.
+
+     ⚠ **It can still come back with more than two, and that is left alone
+     deliberately**: a bump on a gable END wall really does leave the ridge
+     landing on several walls, which is a roof nobody has specified. Returning
+     the honest set keeps the existing "needs two opposite gable walls" path
+     reporting rather than inventing a pair. */
+  const along = (wall: (typeof facing)[number]) => {
+    const a = footprint.corners.find((c) => c.id === wall.startCorner)?.point;
+    const b = footprint.corners.find((c) => c.id === wall.endCorner)?.point;
+    if (!a || !b) return Number.NaN;
+    return ridgeAxis === "x" ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
+  };
+  const positions = facing.map(along).filter((v) => Number.isFinite(v));
+  if (positions.length === 0) return facing.map((wall) => wall.id);
+  const lo = Math.min(...positions);
+  const hi = Math.max(...positions);
+  const ends = facing.filter((wall) => {
+    const at = along(wall);
+    return Math.abs(at - lo) < 1e-6 || Math.abs(at - hi) < 1e-6;
+  });
+  return (ends.length === 2 ? ends : facing).map((wall) => wall.id);
 }
 
 export function simpleRoofPlanes(footprint: Footprint, options: SimpleRoofOptions): SimpleRoofResult {
