@@ -382,7 +382,7 @@ export function floorRoofMitreAngleDeg(o: FloorRoofPanelOptions, atEnd: "start" 
  * which sends member-Y to world (0, -cos tilt, sin tilt). Getting this
  * backwards would cut the bevel the wrong way and still look plausible.
  */
-interface PlumbEndCut {
+export interface PlumbEndCut {
   tan: number;
   sin: number;
   cos: number;
@@ -418,7 +418,7 @@ interface PlumbEndCut {
   setBackAtYIn: (yIn: number, perpendicularIn: number) => number;
 }
 
-function plumbEndCut(o: FloorRoofPanelOptions, atEnd: "start" | "end" = "end"): PlumbEndCut | null {
+export function plumbEndCut(o: FloorRoofPanelOptions, atEnd: "start" | "end" = "end"): PlumbEndCut | null {
   const pitchIn12 = o.pitchIn12;
   if (o.kind !== "roof" || pitchIn12 === undefined || !(pitchIn12 > 0)) return null;
   const tan = pitchIn12 / 12;
@@ -670,7 +670,7 @@ function buildEndWebs(
  * chord (0 to 5 1/2in) runs to the fascia, the bottom chord (10 to
  * 15 1/2in) stops at the inside face.
  */
-interface EaveCut {
+export interface EaveCut {
   tan: number;
   sin: number;
   cos: number;
@@ -704,7 +704,7 @@ interface EaveCut {
   taperKinkYIn: number;
 }
 
-function eaveCut(o: FloorRoofPanelOptions): EaveCut | null {
+export function eaveCut(o: FloorRoofPanelOptions): EaveCut | null {
   const pitchIn12 = o.pitchIn12;
   if (o.kind !== "roof" || pitchIn12 === undefined || !(pitchIn12 > 0)) return null;
   const seatIn = Math.max(0, o.bearingSeatDepthIn ?? 0);

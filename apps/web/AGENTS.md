@@ -267,6 +267,80 @@
   build and was caught by reading the rendered sentence against a hand check
   (40ft square, 12ft ring → 16 x 16).
 
+- ⚠⚠ **A BOARD RAKED IN PLAN CANNOT CARRY A FIVE-CORNERED END CUT, and
+  that is a limit of the member model rather than of any one panel.** There
+  are three extrusion mechanisms on `MemberPosition` and each carries ONE
+  plane: `trapezoidCornersIn` is X-Z through Y, `planPolygonCornersIn` is X-Y
+  through Z, `sectionCornersIn` is Y-Z through X. A board that is raked in
+  PLAN **and** cut through its DEPTH needs the first of those plus
+  `trapezoidFarCornersIn` — one quad per depth face — and that pair is the
+  diagonal brace's own type, a **4-tuple everywhere in the package**.
+
+  ⚠ So when a cut turns a corner, it cannot be drawn on a raked board. The
+  ring roof's eave bird's mouth does turn one (level along the seat, then up
+  the fascia plate's inner face for the last 1 5/16in = five corners in
+  section), and the ring panel takes the single plane through the true
+  boundary at each depth face instead. **Measure what the approximation costs
+  and report it** rather than leaving it to be found: 3 1/4in at 11 3/8in into
+  a 15 1/2in panel, on one chord, which is in `TaperedPanelResult` and on the
+  sheet. It **errs short, never long** — it never passes the fascia plate and
+  never dips below the seat — and that is the property to check, not the size
+  of the gap.
+
+- ⚠⚠ **A RING ROOF'S TALL END GETS NO BEARING WEDGE, where a deck roof
+  panel's does, and `bearingSeatDepthIn` builds BOTH on a deck panel.** On
+  `FloorRoofPanelOptions` that one field builds the eave's bird's mouth AND a
+  triangular wedge under the tall end. The wedge is right there because a deck
+  roof's tall end is a ridge beam or a gable peak and bears LEVEL. A ring
+  roof's tall end is the courtyard wall, which carries the cross-tilted row,
+  and `crossTiltRowHeightsIn` falls that row's top through `depth x pitch/12`
+  across the wall — *"an inclined top plate sloped to receive the roof
+  panels"*. Bearing is already flush across the full wall depth, so a wedge
+  would stand the panel OFF its own bearing. `buildTaperedPanelMembers` calls
+  `plumbEndCut` WITHOUT the seat and `eaveCut` WITH it.
+
+  ⚠ **The same question is open on a SHED deck roof** — its tall end is
+  also a cross-tilted row and it does get a wedge. Not answered on 2026-12-01;
+  filed as its own task.
+
+- ⚠⚠ **THE TAPERED PANEL'S SPAN RUNS THE OTHER WAY FROM THE RECTANGULAR
+  ONE'S.** `taperedPanelMembers`: `z = 0` is the INNER edge, which on a ring
+  shed is the TALL end, and `z = lengthIn` is the EAVE.
+  `floorRoofPanelMembers` is the reverse. **The whole mirror is
+  `z -> lengthIn - z`** — borrow `plumbEndCut` and `eaveCut` and map their
+  answers rather than re-deriving the trigonometry, which that file's own
+  comments keep warning gets a sign backwards in a way that still looks
+  plausible. There is a test asserting the mirror directly against the
+  rectangular panel's cut.
+
+  ⚠ **Mirroring a section REVERSES its perimeter winding**, so reverse the
+  point array as well as flipping z. `memberFaceIndices` builds its side quads
+  and its end caps off that order, and a reversed ring draws every face of
+  every plumb-cut member inside out — which reads as a hole, not as an error.
+
+- ⚠⚠ **A BOARD 1 1/2in THICK MEASURED PERPENDICULAR TO A RAKED AXIS
+  OCCUPIES `1.5 / cos(rake)` ACROSS THE PANEL** — 2.05in at 43° — and a
+  girt cut to the clear width between two such boards has to say so. The
+  tapered panel's girts were cut to the width at their NEAR face with a flat
+  1.5in allowance, and ran into both joists at their far face: measured
+  2026-12-01, **8 overlapping pairs on a 5.4° panel and 12 at a hip**. The
+  second half matters as much as the first: a girt is 2 1/8in thick through
+  its web and its ties, and over 2 1/8in of span a 5.4° edge moves 0.20in,
+  so the clear width has to be taken at the girt's NARROWEST station.
+
+  ⚠ It was PRE-EXISTING, and it was found by running `overlappingMemberPairs`
+  on a tapered panel for the first time. **Run the overlap audit on any panel
+  type the moment you touch it**; his no-overlapping-members rule is a standing
+  one and a builder nobody has audited is a builder with overlaps in it.
+
+- ⚠ **THE JSX LEADING-SPACE TRAP BIT AGAIN, four times in one paragraph**
+  (2026-12-01, the ring sheet). `{expr} of the inner wall` renders as
+  `15.5"of the inner wall` whenever the text node's first line BEGINS with
+  that space, because JSX trims leading whitespace off every line. It is not
+  about the expression — it is about where the line break falls. The house
+  pattern is `{" "}` at the end of the line before. Found by reading the
+  rendered sheet, as every previous instance of it was.
+
 - ⚠⚠ **A RIGHT AREA IS NOT A RIGHT ROOF.** The ring roof's coverage, price,
   weight and carbon were all exactly correct for a month while the panels
   themselves were drawn in the wrong place: built as symmetric trapezoids and

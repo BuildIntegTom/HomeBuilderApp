@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildTaperedPanelMembers } from "./taperedPanelMembers";
+import { buildTaperedPanelCapMembers, buildTaperedPanelMembers } from "./taperedPanelMembers";
 import { divideRingFacet } from "./ringFacetPanels";
+import { eaveCut, plumbEndCut } from "./floorRoofPanelMembers";
+import { overlappingMemberPairs } from "./memberPrism";
 
 /* The 40ft octagon with a 10ft ring, measured off ringRoofPlanes. */
 const FACET = { innerEdgeIn: 99.25, outerEdgeIn: 198.75, spanIn: 120 };
@@ -193,5 +195,226 @@ describe("⚠ a tapered panel is built to the SAME spec as a rectangular one", (
   it("⚠ it is no longer the sparse panel it was", () => {
     const built = buildTaperedPanelMembers({ kind: "roof", innerWidthIn: 19.875, outerWidthIn: 39.75, depthIn: 15.5, lengthIn: 120 });
     expect(built.members.length).toBeGreaterThan(20);
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * ⚠⚠ THE TWO END CUTS (2026-12-01)
+ *
+ * Until this block a ring roof panel ended SQUARE to its own slope at both
+ * ends, where a deck roof panel has been plumb cut since 2026-10-29. The
+ * geometry is borrowed outright from `plumbEndCut` and `eaveCut` and mapped
+ * through `z -> lengthIn - z`, because this panel's span runs the other way:
+ * its z = 0 is the TALL (courtyard) end and its z = lengthIn is the EAVE.
+ * ------------------------------------------------------------------------ */
+
+const PITCH = 4;
+const DEPTH = 15.5;
+const CUT = {
+  kind: "roof" as const,
+  innerWidthIn: 19.25,
+  outerWidthIn: 48,
+  depthIn: DEPTH,
+  lengthIn: 151.79,
+  pitchIn12: PITCH,
+  bearingSeatDepthIn: DEPTH,
+};
+/** The same panel at the middle of a facet (barely raked) and at its hip. */
+const MID = { ...CUT, outerOffsetIn: -14.375 };
+const HIP = { ...CUT, outerOffsetIn: -144 };
+
+const COS = 12 / Math.hypot(12, PITCH);
+const TAN = PITCH / 12;
+const SKIN = 0.75;
+const LID = 0.75 + 1.5;
+
+describe("⚠⚠ a ring roof panel's end cuts", () => {
+  it("is byte-identical with no pitch, which is what every FLOOR still gets", () => {
+    const plain = buildTaperedPanelMembers({ ...MID, pitchIn12: undefined, bearingSeatDepthIn: undefined });
+    for (const m of plain.members) {
+      expect(m.position.sectionCornersIn).toBeUndefined();
+      expect(m.position.trapezoidCornersIn).toBeUndefined();
+    }
+    /* The joists are plain tilted boxes, as they were. */
+    expect(plain.members.filter((m) => m.position.tiltDeg !== undefined)).toHaveLength(4);
+    expect(plain.eaveBirdsMouthApproximation).toBeNull();
+    expect(buildTaperedPanelCapMembers({ ...MID, pitchIn12: undefined })).toEqual([]);
+  });
+
+  it("⚠ the TALL end's top face is the long point, pulled back by depth x pitch through the depth", () => {
+    const built = buildTaperedPanelMembers(MID);
+    const skin = built.members.find((m) => m.memberId === "tapered_lid_inner_skin")!;
+    const section = skin.position.sectionCornersIn!;
+    expect(section).toHaveLength(4);
+    const atTop = section.filter((c) => Math.abs(c.yIn) < 1e-9).map((c) => c.zIn).sort((a, b) => a - b);
+    const atUnder = section.filter((c) => Math.abs(c.yIn - DEPTH) < 1e-9).map((c) => c.zIn).sort((a, b) => a - b);
+    /* The top face starts the panel; the underside starts `depth x tan` in. */
+    expect(atTop[0]).toBeCloseTo(0, 9);
+    expect(atUnder[0]).toBeCloseTo(DEPTH * TAN, 9);
+    /* And the plate is cut to the PLUMB height, not to the panel's depth. */
+    expect(skin.actualDimsIn.widthIn).toBeCloseTo(DEPTH / COS, 9);
+    expect(skin.actualDimsIn.widthIn).toBeGreaterThan(DEPTH);
+  });
+
+  it("⚠⚠ the TALL end carries NO bearing wedge, where a deck roof panel does", () => {
+    /* The courtyard wall carries the cross-tilted row, whose inclined top
+       plate IS this roof's plane — bearing is already flush across the
+       full wall depth, so a wedge would stand the panel OFF its own bearing.
+       A deck roof's tall end is a ridge beam or a gable peak and bears
+       LEVEL, which is what a wedge is for. */
+    const built = buildTaperedPanelMembers(MID);
+    expect(built.members.filter((m) => m.memberId.includes("wedge"))).toHaveLength(0);
+    /* Nothing at that end reaches past the panel's own underside. */
+    for (const m of built.members) {
+      for (const c of m.position.sectionCornersIn ?? []) {
+        if (c.zIn < CUT.lengthIn / 2) expect(c.yIn).toBeLessThanOrEqual(DEPTH + 1e-9);
+      }
+    }
+  });
+
+  it("⚠ the EAVE is cut back to a LEVEL SEAT, and its fascia stands on that seat", () => {
+    const built = buildTaperedPanelMembers(MID);
+    const eave = eaveCut({
+      kind: "roof",
+      widthIn: 24,
+      depthIn: DEPTH,
+      lengthIn: CUT.lengthIn,
+      pitchIn12: PITCH,
+      bearingSeatDepthIn: DEPTH,
+    })!;
+    const skin = built.members.find((m) => m.memberId === "tapered_lid_outer_skin")!;
+    /* Cut to the depth LESS the seat's own bite, not to the panel's depth
+       — running it the full depth would put it below the truss plate. */
+    expect(skin.actualDimsIn.widthIn).toBeCloseTo(eave.seatYIn / eave.cos, 9);
+    expect(skin.actualDimsIn.widthIn).toBeLessThan(DEPTH);
+    /* The seat is LEVEL, so each of the slab’s two plumb edges meets it at
+       its own depth: the outer face at `seatYIn` and the inner one 3/4in
+       further in, which is 0.237in deeper. */
+    const ys = skin.position.sectionCornersIn!.map((c) => c.yIn);
+    expect(Math.min(...ys.filter((y) => y > 1e-9))).toBeCloseTo(eave.seatYIn, 9);
+    expect(Math.max(...ys)).toBeCloseTo(eave.seatBottomYIn(SKIN), 9);
+  });
+
+  it("⚠⚠ the whole mirror is z -> lengthIn - z, asserted against the rectangular panel's own cut", () => {
+    /* Rather than re-deriving the trigonometry and getting a sign backwards
+       in a way that still looks plausible. */
+    const built = buildTaperedPanelMembers(MID);
+    const plumb = plumbEndCut(
+      { kind: "roof", widthIn: 24, depthIn: DEPTH, lengthIn: CUT.lengthIn, pitchIn12: PITCH },
+      "end",
+    )!;
+    const skin = built.members.find((m) => m.memberId === "tapered_lid_inner_skin")!;
+    for (const corner of skin.position.sectionCornersIn!) {
+      const rectZ = CUT.lengthIn - corner.zIn;
+      /* Every corner of the tall-end skin lies on one of the two plumb planes
+         the rectangular panel's own tall end has. */
+      const onFace = Math.abs(rectZ - plumb.setBackAtYIn(corner.yIn, 0)) < 1e-9;
+      const onBack = Math.abs(rectZ - plumb.setBackAtYIn(corner.yIn, SKIN)) < 1e-9;
+      expect(onFace || onBack).toBe(true);
+    }
+  });
+
+  it("⚠ a joist is raked in PLAN and cut through its DEPTH, so it carries both quads", () => {
+    const built = buildTaperedPanelMembers(HIP);
+    const joists = built.members.filter((m) => m.memberId.startsWith("tapered_joist_"));
+    expect(joists).toHaveLength(4);
+    for (const j of joists) {
+      const near = j.position.trapezoidCornersIn!;
+      const far = j.position.trapezoidFarCornersIn!;
+      expect(near).toHaveLength(4);
+      expect(far).toHaveLength(4);
+      /* The depth-face pair is the whole mechanism, and `yIn` is its CENTRE. */
+      expect(j.position.trapezoidDepthIn).toBeCloseTo(5.5, 9);
+      /* A board 1 1/2in thick PERPENDICULAR to a raked axis is wider than
+         1 1/2in measured across the panel, and the quad has to say so. */
+      const band = Math.abs(near[1]!.xIn - near[0]!.xIn);
+      const rakeDeg = j.memberId.includes("left") ? built.startRakeDeg : built.endRakeDeg;
+      expect(band).toBeGreaterThan(1.5);
+      expect(band).toBeCloseTo(1.5 / Math.cos((rakeDeg * Math.PI) / 180), 9);
+    }
+  });
+
+  it("⚠ the chord at the TOP face runs to the fascia; the one at the UNDERSIDE takes the seat", () => {
+    const built = buildTaperedPanelMembers(MID);
+    const top = built.members.find((m) => m.memberId === "tapered_joist_left_bottom")!;
+    const under = built.members.find((m) => m.memberId === "tapered_joist_left_top")!;
+    /* `bottom` is the chord at y = 0, which on an installed roof panel is the
+       TOP face — `yIn` is measured from the exterior face on every panel
+       here. The chord at the underside is cut back much further at the eave,
+       because the seat is cut from under it. */
+    const eaveOf = (m: typeof top) => Math.max(...m.position.trapezoidFarCornersIn!.map((c) => c.zIn));
+    expect(eaveOf(top)).toBeGreaterThan(eaveOf(under));
+    expect(top.notes).toContain("runs out to the fascia");
+    expect(under.notes).toContain("bears on the truss plate");
+  });
+
+  it("⚠⚠ the bird's mouth is ONE plane where it should be two, and it errs SHORT", () => {
+    /* The honest statement of the one approximation left. A five-cornered cut
+       on a plan-raked board has nowhere to put its fifth corner, so the cut
+       is the single plane through the true boundary at each depth face. */
+    const approx = buildTaperedPanelMembers(MID).eaveBirdsMouthApproximation!;
+    expect(approx).not.toBeNull();
+    expect(approx.chord).toBe("top");
+    /* Measured, not guessed: 3.27in at 11 3/8in into a 15 1/2in panel at
+       4/12 with a 15 1/2in seat. */
+    expect(approx.worstGapIn).toBeCloseTo(3.275, 2);
+    expect(approx.atDepthIn).toBeGreaterThan(DEPTH - 5.5);
+    expect(approx.atDepthIn).toBeLessThan(DEPTH);
+    /* SHORT means POSITIVE: the true boundary is further along the span than
+       the plane drawn, so the chord stops inboard of the seat rather than
+       through it. A negative reading would be a chord fouling the wall. */
+    expect(approx.worstGapIn).toBeGreaterThan(0);
+  });
+
+  it("⚠⚠ nothing overlaps anything — panel or cap, at a facet's middle and at its hip", () => {
+    /* His standing rule of 2026-10-23. This audit also caught a defect that
+       PREDATES the end cuts: every anti-twist girt was cut to the width at
+       its NEAR face and ran into both raked joists at its far one — 8
+       overlapping pairs on a barely-raked panel and 12 at a hip. */
+    for (const options of [MID, HIP]) {
+      const built = buildTaperedPanelMembers(options);
+      expect(overlappingMemberPairs(built.members)).toEqual([]);
+      const cap = buildTaperedPanelCapMembers(options);
+      expect(cap.length).toBeGreaterThan(0);
+      expect(overlappingMemberPairs([...built.members, ...cap])).toEqual([]);
+    }
+  });
+
+  it("⚠ a girt strides inside the band the END CUTS leave, not the panel's full span", () => {
+    /* A plumb cut reaches `depth x pitch/12` into the panel past its own
+       corner — 5 1/6in at 4/12 — and the eave's bird's mouth reaches
+       further still. Striding from the old square-lid datum pushed the first
+       girt into the tall-end plate. */
+    const webs = buildTaperedPanelMembers(MID).members.filter((m) => m.memberId.endsWith("_web"));
+    expect(webs.length).toBeGreaterThan(0);
+    expect(Math.min(...webs.map((m) => m.position.zIn))).toBeGreaterThan(DEPTH * TAN + LID);
+  });
+
+  it("⚠ the EAVE CAP is mirrored to the eave and slid to the panel's own outer end", () => {
+    const cap = buildTaperedPanelCapMembers(HIP);
+    expect(cap.length).toBeGreaterThan(0);
+    for (const m of cap) {
+      expect(m.memberId.startsWith("tapered_cap_eave")).toBe(true);
+      /* Every piece sits at the OUTER end of the span, not at z = 0 where
+         `buildRoofPanelCapMembers` builds it. */
+      for (const c of m.position.sectionCornersIn ?? []) expect(c.zIn).toBeGreaterThan(CUT.lengthIn / 2);
+      /* And across the panel's outer end, which starts at `outerOffsetIn`. */
+      expect(m.position.xIn).toBeGreaterThanOrEqual(HIP.outerOffsetIn - 1e-9);
+      expect(m.position.xIn).toBeLessThanOrEqual(HIP.outerOffsetIn + HIP.outerWidthIn + 1e-9);
+    }
+  });
+
+  it("⚠ it REFUSES a panel with no room left between its two end cuts", () => {
+    const built = buildTaperedPanelMembers({ ...MID, lengthIn: 18 });
+    expect(built.refusal).toContain("between its two end cuts");
+    expect(built.members).toHaveLength(0);
+  });
+
+  it("a joist's CUT length is shorter than the side edge it follows", () => {
+    const built = buildTaperedPanelMembers(HIP);
+    expect(built.startJoistCutLengthIn).toBeLessThan(built.startJoistLengthIn);
+    expect(built.endJoistCutLengthIn).toBeLessThan(built.endJoistLengthIn);
+    /* The two sides differ, because the panel is skewed. */
+    expect(Math.abs(built.startJoistCutLengthIn - built.endJoistCutLengthIn)).toBeGreaterThan(1);
   });
 });

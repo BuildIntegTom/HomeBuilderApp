@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { footprintAreaWithHolesSqFt, footprintHoleAreaSqFt } from "@building-integrity/geometry";
-import { roofTopAboveRooflineIn } from "@building-integrity/panel-catalog";
+import { overlappingMemberPairs, roofTopAboveRooflineIn } from "@building-integrity/panel-catalog";
 import { computeRingRoofTakeoff, ringRoofPanelCoverageSqFt } from "./ringRoofTakeoff";
 import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import { footprintForPlan, STARTER_TEMPLATES, type StarterTemplateId } from "./starterTemplates";
@@ -386,5 +386,125 @@ describe("⚠ the ring roof bears on its two walls", () => {
     expect(plumbFt * 12).toBeCloseTo((DEPTH_IN * Math.hypot(12, PITCH_IN12)) / 12, 9);
     expect(plumbFt * 12).toBeGreaterThan(DEPTH_IN);
     expect(plumbFt * 12).toBeCloseTo(16.34, 1);
+  });
+});
+
+/* ------------------------------------------------------------------------ *
+ * ⚠⚠ THE END CUTS REACH THE REAL BUILDING (2026-12-01)
+ *
+ * `taperedPanelMembers.test.ts` pins the cuts themselves on one panel. These
+ * assert the SEAM: that the takeoff hands the builder a pitch and a seat at
+ * all, that the cap comes back with every group, and that nothing the two
+ * courtyard templates draw overlaps anything else.
+ *
+ * ⚠ The 2026-11-21 lesson, and the reason these read `group.options` rather
+ * than rebuilding them: a test that constructs its own options cannot see the
+ * wiring, and a whole feature can ship unwired with every test green.
+ * ------------------------------------------------------------------------ */
+describe("⚠⚠ a ring roof panel's two end cuts, as the building gets them", () => {
+  for (const id of ["square-courtyard", "octagon-courtyard"] as StarterTemplateId[]) {
+    it(`hands every ${id} panel a pitch and an eave seat`, () => {
+      const takeoff = takeoffFor(id);
+      expect(takeoff.groups.length).toBeGreaterThan(0);
+      for (const group of takeoff.groups) {
+        expect(group.options.pitchIn12).toBe(PITCH_IN12);
+        /* ⚠ The seat is the EAVE's and is the wall's own depth. The tall
+           end gets no wedge from it — the courtyard wall carries the
+           cross-tilted row, whose top plate is already cut to this plane. */
+        expect(group.options.bearingSeatDepthIn).toBe(DEPTH_IN);
+        expect(group.members.some((m) => m.memberId.includes("wedge"))).toBe(false);
+      }
+    });
+
+    it(`gives every ${id} panel its L-shaped eave cap, as its own part`, () => {
+      const takeoff = takeoffFor(id);
+      for (const group of takeoff.groups) {
+        expect(group.capMembers.length).toBeGreaterThan(0);
+        /* The seat, the plumb web, and a 2x4 stiffener behind the web for
+           every 3 1/2in of the panel's OUTER width — not its mean. */
+        expect(group.capMembers.filter((m) => m.memberId.includes("stiffener"))).toHaveLength(
+          Math.ceil(group.outerWidthIn / 3.5),
+        );
+        /* ⚠ Kept OUT of `members`, exactly as `DeckPanelTakeoffGroup` keeps
+           it, so `options` stays a true description of what built `members`. */
+        expect(group.members.some((m) => m.memberId.includes("cap"))).toBe(false);
+      }
+    });
+
+    it(`⚠ draws no overlapping members anywhere on ${id}, panel or cap`, () => {
+      /* His standing rule of 2026-10-23, and the check that found the
+         pre-existing girt fault: every anti-twist girt was cut to the clear
+         width at its NEAR face and ran into both raked joists at its far
+         one. */
+      const takeoff = takeoffFor(id);
+      const faults = takeoff.groups.flatMap((group) =>
+        overlappingMemberPairs([...group.members, ...group.capMembers]).map((pair) => `${group.key}: ${pair}`),
+      );
+      expect(faults).toEqual([]);
+    });
+
+    it(`cuts both ends of every ${id} panel through its DEPTH, not square to the slope`, () => {
+      const takeoff = takeoffFor(id);
+      for (const group of takeoff.groups) {
+        for (const id2 of ["tapered_lid_inner_skin", "tapered_lid_outer_skin"]) {
+          const lid = group.members.find((m) => m.memberId === id2)!;
+          const section = lid.position.sectionCornersIn!;
+          expect(section).toHaveLength(4);
+          /* A square lid sits at ONE span position across the whole depth; a
+             plumb one SLIDES through the depth it covers, by that depth times
+             the pitch. The eave lid covers less than the full depth, because
+             it stops at the level seat rather than at the underside. */
+          const atTop = section.filter((c) => Math.abs(c.yIn) < 1e-9).map((c) => c.zIn);
+          const atDeep = section.filter((c) => c.yIn > 1e-9).map((c) => c.zIn);
+          const slideIn = Math.min(...atDeep) - Math.min(...atTop);
+          expect(slideIn).toBeGreaterThan(((DEPTH_IN / 2) * PITCH_IN12) / 12);
+        }
+        /* And a joist carries BOTH depth faces, because it is raked in plan
+           AND cut through its depth. */
+        for (const joist of group.members.filter((m) => m.memberId.startsWith("tapered_joist_"))) {
+          expect(joist.position.trapezoidCornersIn).toHaveLength(4);
+          expect(joist.position.trapezoidFarCornersIn).toHaveLength(4);
+          expect(joist.actualDimsIn.lengthIn).toBeLessThan(group.lengthIn + 1e-9 + group.lengthIn);
+        }
+      }
+    });
+  }
+
+  it("⚠ the PITCH is part of a panel's identity now that it cuts both ends", () => {
+    /* A key that leaves out something the members depend on is the bug that
+       collapsed ten shapes into two drawings on 2026-11-29. */
+    const at4 = takeoffFor("square-courtyard");
+    const at6 = computeRingRoofTakeoff({
+      footprint: tile("square-courtyard"),
+      depthIn: DEPTH_IN,
+      roofPitchIn12: 6,
+      outerEaveHeightFt: EAVE_FT,
+    });
+    const shared = at4.groups.map((g) => g.key).filter((k) => at6.groups.some((g) => g.key === k));
+    expect(shared).toEqual([]);
+  });
+
+  it("⚠ a joist's CUT length is published, and it is shorter than the edge it follows", () => {
+    for (const group of takeoffFor("square-courtyard").groups) {
+      expect(group.startJoistCutLengthIn).toBeLessThan(group.startJoistLengthIn);
+      expect(group.endJoistCutLengthIn).toBeLessThan(group.endJoistLengthIn);
+      expect(group.startJoistCutLengthIn).toBeGreaterThan(0);
+    }
+  });
+
+  it("⚠⚠ the ONE approximation left is reported, and it errs SHORT", () => {
+    /* The eave's bird's mouth is five corners in section on the chord
+       nearest the underside, and a plan-raked board is drawn as a pair of
+       FOUR-cornered quads — one per depth face. So the cut is the single
+       plane through the true boundary at each face. Positive means the chord
+       stops INBOARD of the seat; a negative reading would be a chord through
+       the wall it lands on. */
+    for (const group of takeoffFor("square-courtyard").groups) {
+      const approx = group.eaveBirdsMouthApproximation!;
+      expect(approx).not.toBeNull();
+      expect(approx.worstGapIn).toBeGreaterThan(0);
+      expect(approx.worstGapIn).toBeLessThan(DEPTH_IN / 4);
+      expect(approx.atDepthIn).toBeLessThan(DEPTH_IN);
+    }
   });
 });

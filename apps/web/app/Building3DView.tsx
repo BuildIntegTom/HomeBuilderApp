@@ -2619,7 +2619,15 @@ export default function Building3DView({
       roofPitchIn12,
       outerEaveHeightFt: roofEaveHeightFt,
     });
-    const membersByGroup = new Map(takeoff.groups.map((g) => [g.key, g.members]));
+    /* ⚠ **The EAVE CAP is drawn WITH the panel**, the same composition
+       `deckMembersAsInstalled` does for a deck panel. It is a separate
+       fabricated part and a separate field, but it is a solid that exists in
+       the building, and leaving it out of the view is what hid the deck
+       roof's own "several inch gap under where the roof panels bear" for a
+       fortnight. */
+    const membersByGroup = new Map(
+      takeoff.groups.map((g) => [g.key, g.capMembers.length === 0 ? g.members : [...g.members, ...g.capMembers]]),
+    );
     return takeoff.instances.map((instance) => ({
       id: instance.id,
       anchorX: instance.world.anchorX,

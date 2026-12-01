@@ -9570,12 +9570,19 @@ export default function LayoutEditor() {
     const densityKgM3 = densityLbFt3 * LB_FT3_TO_KG_M3;
 
     return ringRoofTakeoff.groups.map((group) => {
-      const straw = computeStandardPanelStrawVolume(group.members, {
+      /* ⚠ **The EAVE CAP is part of the panel the shop builds**, so it is
+         on the sheet, in the sheet's weight, in the straw volume it displaces
+         and in the cut list that leaves this memo — and `members` here is
+         what the export seam reads. Exactly the composition
+         `floorRoofPanelFabricationGroups` does for a deck panel; the pair
+         must not drift. */
+      const members = group.capMembers.length === 0 ? group.members : [...group.members, ...group.capMembers];
+      const straw = computeStandardPanelStrawVolume(members, {
         heightIn: group.lengthIn,
         widthIn: group.meanWidthIn,
         depthIn: group.depthIn,
       });
-      const woodWeightKg = computeMemberSetWoodWeight(group.members).weightKg;
+      const woodWeightKg = computeMemberSetWoodWeight(members).weightKg;
       const fasteners = computeRoofPanelSeamFastenerWeight(group.meanWidthIn, group.lengthIn);
       const weightBreakdown = computePanelWeightBreakdown({
         /* Moot, as on every deck panel: the cavity is carved up by four 2x6
@@ -9595,7 +9602,7 @@ export default function LayoutEditor() {
         hasLimePlaster: false,
       });
       const facet = ringRoofTakeoff.facets[group.instances[0]!.facetIndex]!;
-      return { ...group, facet, straw, fasteners, weightBreakdown };
+      return { ...group, members, facet, straw, fasteners, weightBreakdown };
     });
   }, [ringRoofTakeoff, densityLbFt3]);
 
@@ -14637,25 +14644,52 @@ export default function LayoutEditor() {
     /* ⚠⚠ **WHAT A RING ROOF PANEL IS NOT, measured against the deck roof
        panel beside it.** The ring's geometry was tidied on 2026-11-29 — the
        panels tile their facets, carry their own skew, and bear on both walls
-       — and these three are what the tidy-up did NOT reach. They are
-       fabrication parts, not geometry, so each is its own build. */
-    if (ringRoofTakeoff.instances.length > 0) {
+       — and its END CUTS were built on 2026-12-01. What is left is the
+       bracing, the pitch dial, and the one corner of the eave's bird's mouth
+       that a plan-raked board cannot carry. */
+    const birdsMouth = ringRoofTakeoff.groups
+      .map((group) => group.eaveBirdsMouthApproximation)
+      .filter((a): a is NonNullable<typeof a> => a !== null)
+      .sort((a, b) => b.worstGapIn - a.worstGapIn)[0];
+    if (birdsMouth !== undefined) {
       entries.push({
-        label: "A ring roof panel is cut square at both ends, where a deck roof panel is not",
+        label: "A ring roof panel's bird's mouth is cut on ONE plane where the deck roof's is cut on two",
         status: "pending-BI-confirmation" as const,
         note:
-          `Every one of this roof's ${ringRoofTakeoff.instances.length} panels ends SQUARE to its own slope, so its end ` +
-          `face stands ${(90 - (Math.atan2(DEFAULT_ROOF_PITCH_IN12, 12) * 180) / Math.PI).toFixed(1)}° off plumb and ` +
-          `the panel bears on a line rather than across the wall under it. A deck roof panel has carried three ` +
-          `parts for exactly this since 2026-10-29: a PLUMB cut at its tall end so it meets the full wall depth, ` +
-          `a LEVEL bearing seat at its eave so it sits flat on the plate, and the L-shaped eave CAP that fills ` +
-          `the void the seat leaves. A ring roof panel has none of the three. ` +
-          `⚠ THE HEIGHTS ARE RIGHT: the panel's underside lands exactly on the inner wall's tilted row at one end ` +
-          `and on the outer wall's plate at the other. What is missing is the shape of the two cuts, which is a ` +
-          `fabrication detail and not a placement error. ` +
-          `⚠ AND IT CARRIES NO BRACING. A deck roof plane gets the zigzag figure (2026-11-22) and its panels get ` +
-          `the girt dodge that goes with it; a ring roof panel gets its joists, its lids and its anti-twist girts ` +
-          `and nothing diagonal at all, so nothing resists racking in the plane of the roof.`,
+          `At the eave a roof panel is cut back to a LEVEL SEAT so its underside lies on the outer wall's truss ` +
+          `plate for the wall's whole depth — Tommy's "for the 2x4 bottom cord to triangle out until it's 0", ` +
+          `2026-10-31. On a DECK roof panel that cut turns a corner: level along the seat for most of the wall, ` +
+          `then up the fascia plate's inner face for the last inch and a bit, which is five corners in section. ` +
+          `A RING roof panel's chords are raked in PLAN as well, because the panel is a trapezoid, and a board ` +
+          `that is both raked in plan and cut through its depth is drawn here as a pair of four-cornered ` +
+          `quadrilaterals — one per depth face. There is no fifth corner to put the turn in, so the cut is taken ` +
+          `as the single plane through the true boundary at each face. ` +
+          `⚠ WHAT IT COSTS: on the chord nearest the underside that plane stands up to ` +
+          `${formatLengthIn(birdsMouth.worstGapIn, unitSystem)} clear of the plate, at ` +
+          `${formatLengthIn(birdsMouth.atDepthIn, unitSystem)} into the panel's depth, so that one chord bears on ` +
+          `its outer corner rather than across the seat. The panel's own fascia plate still bears level across the ` +
+          `full width of every panel, and the eave cap carries the rest of the plate. ` +
+          `⚠ IT ERRS SHORT, NEVER LONG: the plane never passes the fascia plate and never dips below the seat, so ` +
+          `nothing on this panel fouls the wall it lands on — the audit reports zero overlapping members on both ` +
+          `courtyard templates. ` +
+          `⚠ THE FIX IS IN THE MEMBER MODEL, not in this roof: the quadrilateral pair is the diagonal brace's own ` +
+          `type and is four corners everywhere in the catalogue. Widening it to an n-gon would give this chord its ` +
+          `true shape and is its own build.`,
+      });
+    }
+    if (ringRoofTakeoff.instances.length > 0) {
+      entries.push({
+        label: "A ring roof panel carries no bracing at all, where a deck roof plane gets the zigzag",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `A deck roof plane gets the zigzag figure (2026-11-22) laid across the whole run and cut at the panel ` +
+          `seams, and its panels get the girt dodge that goes with it. Each of this roof's ` +
+          `${ringRoofTakeoff.instances.length} panels gets its joists, its two structural lids, its anti-twist ` +
+          `girts and its two end cuts — and nothing diagonal at all, so nothing resists racking in the plane of ` +
+          `the roof. ` +
+          `⚠ The figure is refused on a ring for the same reason it is refused on an octagon: it is planned for a ` +
+          `RUN of equal-width panels across one rectangular plane, and a ring facet tapers, so every bay boundary ` +
+          `would land at a different place on each panel. A ring needs its own figure, not this one re-pointed.`,
       });
     }
     entries.push({
@@ -14674,7 +14708,7 @@ export default function LayoutEditor() {
         `dial.`,
     });
     return entries;
-  }, [footprint, ringRoofTakeoff, deckPanelTakeoff]);
+  }, [footprint, ringRoofTakeoff, deckPanelTakeoff, unitSystem]);
 
   const girtBraceDodgeReviewEntries = useMemo(() => {
     const groups = deckPanelTakeoff.groups.filter(
@@ -18016,8 +18050,12 @@ export default function LayoutEditor() {
             {ringRoofTakeoff.facets[0]?.effectivelyIdentical
               ? `Every panel on a facet is the same width to within 1/8in, so one press block and one pair of cut widths cover the ring. They are ${ringRoofTakeoff.groups.length} different PARTS, not one: a panel leans more the further it sits from the middle of its facet, and the two at each end carry the hip.`
               : `These panels come in ${ringRoofTakeoff.groups.length} different widths and skews, so each needs its own jig.`}{" "}
+            Both ends of every one of them are <strong>plumb cut</strong>: the courtyard end bears flush across the
+            whole {formatLengthIn(thicknessIn, unitSystem)}{" "}
+            of the inner wall, and the eave is cut back to a level
+            seat on the outer wall&apos;s truss plate with its own L-shaped cap filling the space underneath.{" "}
             ⚠ It is drawn at the default {DEFAULT_ROOF_PITCH_IN12}/12; a ring roof has no pitch control of its own
-            yet, and the Review Log says what that decides.
+            yet, it has no diagonal bracing at all, and the Review Log says what both of those decide.
           </p>
         )}
         {roofEnabled && ringRoofTakeoff.refusal !== null && (
@@ -22739,11 +22777,11 @@ export default function LayoutEditor() {
                         at the outer eave, because a ring&apos;s outer edge is longer than its inner one.{" "}
                         <strong>
                           Its two side joists are therefore NOT parallel, and they do not lean the same amount:
-                          the start edge leans {group.startRakeDeg.toFixed(2)}&deg; off square and is cut{" "}
-                          {formatLengthIn(group.startJoistLengthIn, unitSystem)} long, the end edge{" "}
+                          the start edge leans {group.startRakeDeg.toFixed(2)}&deg; off square and its joist is cut{" "}
+                          {formatLengthIn(group.startJoistCutLengthIn, unitSystem)} at the long point, the end edge{" "}
                           {group.endRakeDeg.toFixed(2)}&deg; and{" "}
-                          {formatLengthIn(group.endJoistLengthIn, unitSystem)}, against the panel&apos;s own{" "}
-                          {formatLengthIn(group.lengthIn, unitSystem)}.
+                          {formatLengthIn(group.endJoistCutLengthIn, unitSystem)}, against the panel&apos;s own{" "}
+                          {formatLengthIn(group.lengthIn, unitSystem)} of span.
                         </strong>{" "}
                         {Math.sign(group.startRakeDeg) === Math.sign(group.endRakeDeg) &&
                         Math.abs(group.startRakeDeg) > 0.01 ? (
@@ -22758,6 +22796,33 @@ export default function LayoutEditor() {
                             <strong>It is NOT interchangeable with its mirror image at the other end.</strong>{" "}
                           </>
                         ) : null}
+                        <strong>
+                          BOTH ENDS ARE PLUMB CUT, so each stands vertical once the panel is on the roof
+                        </strong>{" "}
+                        — {((Math.atan2(DEFAULT_ROOF_PITCH_IN12, 12) * 180) / Math.PI).toFixed(1)}&deg; off
+                        square, cut through the panel&apos;s depth so the top face is the long point at the
+                        courtyard end and the underside is the long point at the eave. At the{" "}
+                        <strong>courtyard end</strong> the underside bears flush across the whole{" "}
+                        {formatLengthIn(group.depthIn, unitSystem)}{" "}
+                        of the inner wall, which is why there is no
+                        bearing wedge here and a deck roof panel has one: that wall carries the tilted row, and the
+                        row&apos;s top plate is already cut to this roof&apos;s plane. At the{" "}
+                        <strong>eave</strong> the panel is cut back to a <strong>level seat</strong> over the full{" "}
+                        {formatLengthIn(group.depthIn, unitSystem)}{" "}
+                        of the outer wall&apos;s truss plate — a
+                        bird&apos;s mouth — and the plumb fascia stands on that seat rather than running down
+                        past the plate.{" "}
+                        {group.capMembers.length > 0 && (
+                          <>
+                            <strong>The eave cap is in the cut list below</strong>, as its own part: a plywood seat
+                            bearing the whole {formatLengthIn(group.depthIn, unitSystem)}{" "}
+                            of truss plate, a plumb
+                            leg standing on it flush with the wall&apos;s exterior face, and 2x4 stiffeners edge to
+                            edge behind that leg. It fills the{" "}
+                            {formatLengthIn((group.depthIn * DEFAULT_ROOF_PITCH_IN12) / 12, unitSystem)}{" "}
+                            of space between the plate and the panel&apos;s own level seat.{" "}
+                          </>
+                        )}
                         Every anti-twist girt is cut to the panel&apos;s width <em>at its own station</em>, which
                         changes all the way down — one cut length for all of them would be right in at most one
                         place. Both lids are structural, as on every deck panel: a plywood skin faced with 2x4s laid
@@ -22795,7 +22860,21 @@ export default function LayoutEditor() {
                     role={role}
                   />
                   <p className={styles.note}>
-                    Draft — and two things on this sheet are worth a fabricator&apos;s eye.{" "}
+                    Draft — and three things on this sheet are worth a fabricator&apos;s eye.{" "}
+                    {group.eaveBirdsMouthApproximation !== null && (
+                      <>
+                        <strong>
+                          The bird&apos;s mouth on the chord nearest the underside is drawn as ONE plane, not two
+                        </strong>{" "}
+                        — cut it as two and it lies on the truss plate for the wall&apos;s whole depth; cut it as
+                        the single plane drawn here and it stands up to{" "}
+                        {formatLengthIn(group.eaveBirdsMouthApproximation.worstGapIn, unitSystem)}{" "}
+                        clear of the plate at{" "}
+                        {formatLengthIn(group.eaveBirdsMouthApproximation.atDepthIn, unitSystem)}{" "}
+                        into the panel&apos;s depth, bearing on its outer corner instead. The drawing errs SHORT, never long,
+                        so nothing here fouls the plate. See the Review Log.{" "}
+                      </>
+                    )}
                     <strong>
                       The fastener counts are the roof panel&apos;s seam schedule read onto this panel&apos;s mean
                       width

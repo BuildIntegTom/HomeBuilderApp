@@ -6,11 +6,13 @@ import {
   type RingRoofSlopedPlane,
 } from "@building-integrity/geometry";
 import {
+  buildTaperedPanelCapMembers,
   buildTaperedPanelMembers,
   divideRingFacet,
   roofTopAboveRooflineIn,
   type PanelMember,
   type TaperedPanelOptions,
+  type TaperedPanelResult,
 } from "@building-integrity/panel-catalog";
 
 const IN_PER_FT = 12;
@@ -138,9 +140,31 @@ export interface RingRoofTakeoffGroup {
   startRakeDeg: number;
   endRakeDeg: number;
   /** The real cut length of each side joist, longer than the panel because
-   * it leans, and different from the other whenever the panel is skewed. */
+   * it leans, and different from the other whenever the panel is skewed.
+   *
+   * ⚠ This is the panel's raked SIDE EDGE. What the shop cuts a joist to
+   * is `startJoistCutLengthIn` — shorter, because the joist stops inboard of
+   * both end plates and both of its ends are now plumb cut. */
   startJoistLengthIn: number;
   endJoistLengthIn: number;
+  /** What the shop cuts each side joist to: its LONG POINT, with the lids and
+   *  both plumb cuts taken off. */
+  startJoistCutLengthIn: number;
+  endJoistCutLengthIn: number;
+  /**
+   * ⚠⚠ **THE EAVE CAP — a SECOND fabricated part, under the panel.**
+   *
+   * The L that fills the void the eave's bird's mouth leaves: a flat leg
+   * bearing on the whole truss plate and a plumb leg standing flush with the
+   * outer wall's exterior face. Kept as its own field, exactly as
+   * `DeckPanelTakeoffGroup.capMembers` is, because a consumer has reason to
+   * tell the panel from the cap it lands on — and because `options` has to
+   * stay a true description of what built `members`.
+   */
+  capMembers: PanelMember[];
+  /** What the eave's bird's mouth could not be drawn exactly, or null. See
+   *  `TaperedPanelResult.eaveBirdsMouthApproximation`. */
+  eaveBirdsMouthApproximation: TaperedPanelResult["eaveBirdsMouthApproximation"];
   /** Exactly what built `members`, so a consumer can re-read it without
    * reconstructing the options and risking a different panel. */
   options: TaperedPanelOptions;
@@ -290,6 +314,22 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
            edge cover 220.8in of a 480in outer edge while overlapping each
            other by 28 3/4in apiece. */
         outerOffsetIn: panel.outerOffsetIn,
+        /* ⚠⚠ **THE TWO END CUTS, 2026-12-01.** Until this line a ring
+           roof panel ended SQUARE to its own slope at both ends: its end face
+           stood 18.4° off plumb at 4/12 and it bore on a line rather than
+           across the wall under it, where a deck roof panel has been plumb
+           cut since 2026-10-29.
+
+           ⚠ **The pitch cuts BOTH ends; the seat is the EAVE's alone.** A
+           deck panel's one `bearingSeatDepthIn` builds a bird's mouth at its
+           eave AND a wedge under its tall end, because a deck roof's tall end
+           is a ridge beam or a gable peak and bears LEVEL. A ring roof's tall
+           end is the courtyard wall, and that wall carries the cross-tilted
+           row whose inclined top plate IS the roof plane — bearing there is
+           already flush across the full wall depth, so a wedge would stand
+           the panel OFF its own bearing. See `TaperedPanelOptions`. */
+        pitchIn12: roofPitchIn12,
+        bearingSeatDepthIn: depthIn,
       };
       const built = buildTaperedPanelMembers(options);
       if (built.refusal !== null) {
@@ -314,6 +354,13 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
         rafterLengthIn.toFixed(3),
         depthIn.toFixed(3),
         panel.outerOffsetIn.toFixed(3),
+        /* ⚠ The PITCH is part of the panel's identity now that it cuts
+           both ends. Two panels of the same four dimensions at different
+           pitches are different parts — and while a ring has only one pitch
+           today (the catalog default, which is its own Review Log entry), a
+           key that leaves out something the members depend on is the bug that
+           collapsed ten shapes into two drawings. */
+        roofPitchIn12.toFixed(3),
       ].join("|");
       let group = groupByKey.get(key);
       if (!group) {
@@ -333,8 +380,12 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
           endRakeDeg: Math.abs(built.endRakeDeg) < 1e-6 ? 0 : built.endRakeDeg,
           startJoistLengthIn: built.startJoistLengthIn,
           endJoistLengthIn: built.endJoistLengthIn,
+          startJoistCutLengthIn: built.startJoistCutLengthIn,
+          endJoistCutLengthIn: built.endJoistCutLengthIn,
+          eaveBirdsMouthApproximation: built.eaveBirdsMouthApproximation,
           options,
           members: built.members,
+          capMembers: buildTaperedPanelCapMembers(options),
           instances: [],
         };
         groupByKey.set(key, group);

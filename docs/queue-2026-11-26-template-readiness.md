@@ -1668,3 +1668,97 @@ panels, 4,062 sq ft / $101,550, no refusals.
 `page.tsx`'s four non-compiler rules are back at the baseline 15 / 11 / 4 / 3
 — the new memo raised `exhaustive-deps` to 12 by reading a closure, and reads
 the values directly now.
+
+---
+
+## Addendum 21 — a ring roof panel's END CUTS (2026-12-01)
+
+> *"End cuts sound like a great best step for this current series of
+> adjustments"* — Tommy, 2026-12-01, picking the first of the three things
+> Addendum 20 left open on a ring roof.
+
+Until this stride every one of a courtyard ring's roof panels ended **square
+to its own slope** at both ends: the end face stood 71.6° off plumb at 4/12
+and the panel bore on a line rather than across the wall under it. A deck roof
+panel has been plumb cut since 2026-10-29.
+
+### What it has now
+
+| | before | after |
+|---|---|---|
+| Square Courtyard, members drawn | 1,280 | **1,920** |
+| Octagon Courtyard, members drawn | 992 | **1,376** |
+| Square Courtyard, wood | 6,678.8 lb | 7,106.2 lb |
+| Octagon Courtyard, wood | 4,566.2 lb | **4,381.2 lb** |
+| overlapping member pairs | 8 at the middle of a facet, 12 at a hip | **0** |
+
+The octagon's wood going DOWN while the square's goes up is the rake: a hip
+panel's joists are cut LONGER than its side edge once the eave's underside
+runs past the span, and a near-square panel's are cut shorter by the two lids.
+Coverage, price and panel count do not move — an end cut is a shape, not an
+area.
+
+### ⚠⚠ The one real decision: the tall end gets NO wedge
+
+A deck panel's single `bearingSeatDepthIn` builds **two** parts: the bird's
+mouth at its eave AND a triangular bearing wedge under its tall end. The wedge
+is there because a deck roof's tall end is a ridge beam or a gable peak, and
+those bear LEVEL.
+
+A ring roof's tall end is the **courtyard wall**, and that wall carries the
+cross-tilted row, whose *"inclined top plate sloped to receive the roof
+panels"* IS the roof plane — `crossTiltRowHeightsIn` falls its top through
+`depth x pitch/12` across the wall for exactly this reason. Bearing there is
+already flush across the full wall depth, so a wedge would stand the panel OFF
+its own bearing by the wedge's own rise. So the tapered builder calls
+`plumbEndCut` **without** a seat and `eaveCut` **with** one.
+
+⚠ **That raises a question about the DECK roof, not answered here.** A SHED
+deck roof's tall end is also a cross-tilted row, and it gets a wedge. Filed as
+its own task.
+
+### How it is built
+
+`buildTaperedPanelMembers` borrows `plumbEndCut` and `eaveCut` outright and
+maps every answer through **`z -> lengthIn - z`**, because this panel's span
+runs the other way from the rectangular one's: its `z = 0` is the TALL end and
+`z = lengthIn` is the EAVE. That one substitution is the whole mirror, and it
+is asserted against the rectangular panel's own cut rather than re-derived.
+
+- **The two end plates** stand plumb as `sectionCornersIn` slabs, each cut to
+  its own height — 16 3/8in at the tall end (`depth / cos`) and 11 3/16in at
+  the eave (the depth less the seat's bite).
+- **The four joists** become OBLIQUE TRAPEZOID PRISMS: `trapezoidCornersIn`
+  plus `trapezoidFarCornersIn`, one quad per depth face, which is the only
+  mechanism here that composes a PLAN shape with an END cut.
+- **The eave cap** is `buildRoofPanelCapMembers`' own L, mirrored to the eave
+  and slid by `outerOffsetIn`. It is its own field, as it is on a deck panel.
+
+### ⚠⚠ STILL OPEN, and now SAID on the sheet and in the Review Log
+
+- [ ] **The eave's bird's mouth is cut on ONE plane where it should be two.**
+      The true cut turns a corner — level along the seat for the wall's
+      depth, then up the fascia plate's inner face for the last 1 5/16in —
+      which is FIVE corners in section. A plan-raked board is drawn as a pair
+      of FOUR-cornered quads, because that quad type is the diagonal brace's
+      own and is a 4-tuple everywhere in the catalogue. So the chord nearest
+      the underside stands up to **3 1/4in clear of the plate at 11 3/8in into
+      the depth** and bears on its outer corner. It **errs short, never long**:
+      zero overlapping members on both templates. The fix is widening that
+      type to an n-gon, which is its own build.
+- [ ] **No bracing at all** in the plane of a ring roof (Addendum 20).
+- [ ] **No pitch control of its own** (Addendum 17), so all of the above is
+      drawn at the catalog default 4/12.
+
+### Gates
+
+282 files / 5,623 tests (up 24). tsc clean in all four packages.
+`ringRoofTakeoff.ts` and its test lint at zero; `Building3DView.tsx` is
+byte-identical to HEAD (2 pre-existing `set-state-in-effect`).
+
+⚠ `page.tsx` is **1,281,779 bytes** and both it and HEAD's own copy
+(1,275,654) bailed the React Compiler family in the same minutes —
+`preserve-manual-memoization` **0** on BOTH sides. The four rules that do
+report are byte-identical: `no-unescaped-entities` 15, `exhaustive-deps`
+11, `no-unused-vars` 4, `set-state-in-effect` 3, **33 and 33**. The
+compiler family is UNMEASURED, not clean.
