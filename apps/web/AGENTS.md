@@ -1602,3 +1602,74 @@ This version has breaking changes — APIs, conventions, and file structure may 
   Doing it once here swapped two files underneath ESLint and made the run
   worthless; it had to be killed and repeated. Measure the gate on a tree
   that is not moving.
+
+## A diagonal on a RAKED panel (2026-12-01)
+
+⚠⚠ **A board's end face reaches further along the span when the joist it is
+cut on is RAKED, and the two ends of one board do not reach the same
+distance.** `(w/2) / cos(angle)` is the span-extent of an end face cut on a
+plane of CONSTANT X; it is wrong the moment the cut line tilts. The real
+figure is
+
+```
+halfReach = (w/2) x sec(angle) / |s - slope x tan(angle)|
+```
+
+where `s` is +1 when the board runs toward the far joist and -1 when it runs
+back, and `slope` is that END's own joist (`dx` per inch of span) — the one it
+leaves for the start face, the one it arrives at for the end face. It reduces
+to the old formula at slope 0.
+
+Getting this wrong is not subtle and it is not caught by any angle or length
+check: laying a ring panel's zigzag with one inset everywhere produced **four
+overlapping member pairs** — two boards burying their corners in each other at
+a node, two more driven into a girt at a bay boundary. The whole purpose of
+the inset is that those corners only TOUCH (his rule, 2026-11-22: *"the
+edge/tip of one should meet the edge/tip of the other"*). **The overlap audit
+is the gate for this, not the eye.**
+
+⚠ **A traverse's RUN across a raked panel is not the perpendicular width.**
+Toward the far joist it is `(width + widthSlope x y) / (1 - qSlope x tan)`;
+back toward the near one, `/ (1 + pSlope x tan)`. A board running WITH the
+splay reaches further than one running against it, so a raked bay has TWO
+traverse lengths where a rectangular one has exactly one — and it is why a
+board can be PARALLEL to the joist it is reaching for and never meet it. Bound
+the angle search at `0.999 / |slope|` rather than trusting the solve.
+
+⚠ **Solve a bay for its ANGLE, not its rise.** One angle per bay is what keeps
+a tapered bay to one bevel per end; only the lengths alternate. The walk's bay
+height is strictly increasing in the trial angle, so bisection finds the
+closing angle, and at slope 0 the walk reduces to
+`rise = bayHeight / n - 2 x halfReach` — the fixed point it replaces. **Pin
+that reduction with a test that recomputes the closed form from nothing**, or
+every deck roof in the app can move without anything failing.
+
+⚠⚠ **LET A BAY TURN THE CHAIN ROUND.** The odd-traverse rule exists so a
+chain leaves a bay on the opposite joist and carries into the next one; the
+first implementation therefore inherited each bay's starting direction. On a
+RAKED panel the two directions are not mirrors, and a bay can be unable to
+climb at any angle the joists allow in the direction it inherited. Trying both
+and keeping the better took the Square Courtyard's worst band miss from
+**14.8deg to 5.9deg**. On a rectangular panel the two directions ARE mirrors,
+the continuous one wins the tie, and nothing moves.
+
+⚠ **A raked brace has a LONG POINT and TWO bevels**, because its two cuts are
+not parallel. `roofBraceLongPointIn` is what a cut list must print; the
+centreline under-cuts the board. The bevels also go STEEP — up to 76.6deg off
+square on the Square Courtyard, against 30-45deg on a deck panel — because the
+board runs nearly along the joist it bears on. That is a real shop cost and
+belongs on the sheet, not only in the cut list's own rows.
+
+⚠ **Plan the figure BEFORE the girts.** The girts go on the figure's bay
+boundaries; a girt placed on a stride is a girt a diagonal runs into. This is
+the same rule `planRoofRunBracing` hands a rectangular panel through
+`girtStationsIn`, done inside the builder for a tapered one.
+
+⚠ **Why a courtyard roof can be braced and an octagon DECK roof cannot.**
+`planRoofRunBracing` lays ONE figure on a run's full rectangle, so a mitred
+panel — pulled back from that rectangle by a different amount at each edge —
+would get boards hanging past the building, and it refuses the whole run. A
+ring panel is not pulled back from anything: its two joists ARE its shape, so
+the per-panel planner can work inside the real quadrilateral and every board
+lands on a joist by construction. The refusal is about the RUN rectangle, not
+about mitres as such.

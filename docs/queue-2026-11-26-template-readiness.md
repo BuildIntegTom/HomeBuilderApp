@@ -1762,3 +1762,127 @@ byte-identical to HEAD (2 pre-existing `set-state-in-effect`).
 report are byte-identical: `no-unescaped-entities` 15, `exhaustive-deps`
 11, `no-unused-vars` 4, `set-state-in-effect` 3, **33 and 33**. The
 compiler family is UNMEASURED, not clean.
+
+## Addendum 22 — a ring roof panel's BRACING (2026-12-01)
+
+> *"bracing sounds great let's do that and pitch dial soon after"* — Tommy,
+> 2026-12-01
+
+Second of the three things the courtyard-roof audit left open. A ring roof
+panel had its joists, its two structural lids, its anti-twist girts and (from
+the same morning) its two end cuts, and **nothing diagonal at all** — nothing
+in it resisted racking in the plane of the roof, while every deck roof plane
+has carried the zigzag since 2026-11-22.
+
+### Before and after, measured on both courtyard tiles
+
+| | before | after |
+|---|---|---|
+| Square Courtyard, members drawn | 1,920 | **2,056** (+136 diagonals) |
+| Square Courtyard, wood | 7,106.3 lb | **7,622.3 lb** |
+| Octagon Courtyard, members | 1,376 | **1,504** (+128 diagonals) |
+| Octagon Courtyard, wood | 4,381.2 lb | **4,776.7 lb** |
+| overlapping member pairs | 0 | **0** |
+| anti-twist girts | 80 / 32 | 80 / 32 (unchanged count, moved) |
+
+Coverage, price and panel count do not move. Bracing is boards inside a
+panel, not more panel.
+
+### Why the ring can be braced when an octagon DECK roof still cannot
+
+`planRoofRunBracing` refuses a mitred run outright
+(`ROOF_BRACE_MITRE_REFUSAL`), because it lays ONE figure on a run's full
+rectangle and a panel pulled back from that rectangle gets boards hanging past
+the building.
+
+**A ring panel is not pulled back from anything — its two joists ARE its
+shape.** The zigzag has been per PANEL since 2026-11-22, so once the planner
+knows the joists' rake it lays the chain inside the real quadrilateral and
+every board lands on a joist by construction. Nothing is clipped, so there is
+nothing to clip wrong.
+
+### What the generalisation cost, mechanism by mechanism
+
+1. **`planRoofZigzag` takes two slopes.** `clearXFromSlopePerIn` and
+   `clearXToSlopePerIn`, dx per inch of span, both defaulting to 0. A
+   traverse's RUN is no longer the perpendicular width: running toward the far
+   joist it is `(width + widthSlope x y) / (1 - qSlope x tan)`, running back
+   it is `/ (1 + pSlope x tan)`. A board running WITH the splay reaches
+   further than one running against it — which is why a raked bay has TWO
+   traverse lengths where a rectangular one has exactly one.
+
+2. **The bay is solved for its ANGLE, not its rise.** One angle per bay keeps
+   a tapered bay to one bevel per end; only the lengths alternate. The walk's
+   bay height rises strictly with the trial angle, so the closing angle is
+   found by bisection. With both slopes 0 the walk reduces to
+   `rise = bayHeight / n - 2 x halfReach`, the fixed point it used to solve
+   directly — and a test recomputes that closed form from nothing and pins the
+   two to 1e-9. Every deck roof number is unchanged.
+
+3. ⚠⚠ **The inset was WRONG and it took four overlapping pairs to see it.**
+   `(w/2)/cos(angle)` is the span-reach of an end face cut on a plane of
+   CONSTANT X. A raked joist's face is tilted, so the end face tilts with it
+   and reaches further: `(w/2) x sec(angle) / |s - slope x tan(angle)|`, where
+   `s` is +1 toward the far joist and -1 back. **And the two ends of ONE board
+   do not share it**, because they are cut on two different joists. The first
+   run put two boards' corners inside each other at a node and drove two more
+   into a girt at a bay boundary.
+
+4. ⚠⚠ **A bay may turn the chain round, and on a tapered panel it is worth a
+   great deal.** Inheriting the direction left Square Courtyard hip bays at
+   **15.3deg** — the direction they inherited could not climb the bay at any
+   angle the joists allow, because the board would be parallel to the joist it
+   was reaching for. Letting each bay try both and keeping the better took the
+   tile's worst band miss from **14.8deg to 5.9deg**, and the octagon's from
+   9.2 to 3.6. On a rectangular panel the two directions ARE mirrors, so the
+   continuous one wins the tie and nothing moves.
+
+5. **Per-bay traverse counts.** A ring panel's clear width grows 19 1/4in to
+   48in down the span, so the narrow bay wants more, steeper traverses and the
+   wide bay fewer. Each bay solves its own; on a rectangular panel they all
+   come out the same, which is why `traversesPerBay` still reads as a scalar
+   there.
+
+6. **The ends are cut on the joist's own LINE.** `roofBraceBoardCornersIn`
+   takes a cut slope per end; `trimToClearJoists` intersects with each joist's
+   line instead of clamping x to a constant. Both reduce exactly at slope 0.
+
+7. **The girts move onto the figure.** Planned first, girts second — a girt
+   off a bay boundary is a girt a diagonal runs into.
+
+### Three things a fabricator is told rather than left to find
+
+- ⚠ **TWO jig settings and a LONG POINT.** Both ends are cut flush on a joist
+  and these joists are not parallel to each other, so the two cuts diverge and
+  the board's two long edges are different lengths. A cut list printing the
+  centreline would under-cut it. `roofBraceLongPointIn` is what it prints.
+- ⚠ **Those cuts are STEEP: up to 76.6deg off square** on the Square
+  Courtyard, where a deck roof panel's run 30-45deg. A diagonal near a hip
+  runs nearly ALONG the joist it bears on, so each end comes off as a long
+  feather rather than a short wedge, and each end needs its own jig block.
+  Both bevels and both waste triangles are on every brace row.
+- ⚠ **The band miss.** Angles run 24.1-46.7deg on the Square Courtyard and the
+  worst bay is 5.9deg outside his 30-45. It cannot be chased here: a bay's
+  angle is set by its height and the clear width across it, that width is not
+  one number on a tapered panel, and the traverse count only moves in ODD
+  steps. Narrower bays make the WIDE end worse, not better. His band is a
+  preference — he took a 1.7deg miss on a 24in deck panel over doubling its
+  girts (2026-11-22) — so this is reported and left to him.
+
+### Still open on a ring roof
+
+- ⚠ **No pitch control of its own** — everything at the catalog default 4/12.
+  HIS NEXT ITEM, with a ceiling *"maybe 9/12"* to be set on shop buildability.
+- ⚠ **The eave bird's mouth's fifth corner** — needs `trapezoidCornersIn` /
+  `trapezoidFarCornersIn` widened from a 4-tuple to an n-gon.
+- ⚠ **Whether a 5.9deg band miss is acceptable on a ring**, or a tapered panel
+  should get a different figure altogether.
+
+### Gates
+
+282 files / **5,652 tests** (up 29 — 8 on the zigzag, 8 on the panel, 13 on
+the takeoff). `tsc --noEmit` clean in all four packages. `ringRoofTakeoff.ts`
+and its test lint at 0/0. `page.tsx` is 1.29MB: its four reporting rules are
+byte-identical to HEAD at **15 / 11 / 4 / 3 = 33 and 33**, and the React
+Compiler family is UNMEASURED on both sides, as it has been since the file
+passed the analyser's size limit.

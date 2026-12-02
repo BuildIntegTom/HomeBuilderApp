@@ -13,6 +13,8 @@ import {
   type FloorRoofPanelOptions,
   type PlumbEndCut,
 } from "./floorRoofPanelMembers";
+import { ROOF_BRACE_END_CLEARANCE_IN, buildRoofBraceMembers } from "./roofBraceMembers";
+import { planRoofZigzag } from "./roofZigzagBracing";
 
 /**
  * A floor/roof panel whose two ends are different widths — the panel a ring
@@ -106,6 +108,49 @@ export interface TaperedPanelOptions {
    * The tall end gets the plumb cut and nothing else.
    */
   bearingSeatDepthIn?: number;
+  /**
+   * ⚠ **A ROOF PANEL IS BRACED UNLESS THIS SAYS OTHERWISE** — default on,
+   * because a roof panel that quietly came out without its diaphragm figure
+   * is exactly the kind of omission this app keeps finding after the fact.
+   *
+   * Bracing needs a pitch (there is no braced region without the end cuts
+   * that define it) and a `kind` of `"roof"`; a floor ring panel is not
+   * braced in its own plane and never was.
+   */
+  braced?: boolean;
+}
+
+/**
+ * What the zigzag did in this panel, for the sheet and the Review Log.
+ *
+ * ⚠ **`refusal` is a REPORT, not a throw.** A panel whose joists lean too
+ * hard, or whose band is too short, comes back with its other members and
+ * this field filled in — the house pattern for a part that is wanted and
+ * cannot be built.
+ */
+export interface TaperedPanelBracing {
+  /** How many diagonals the panel carries. 0 with a refusal. */
+  pieceCount: number;
+  bayCount: number;
+  /** Per bay, because a tapered panel's bays are not alike. */
+  traversesPerBay: number[];
+  anglesDeg: number[];
+  /** How far the WORST bay falls outside his 30-45deg band, in degrees. */
+  bandMissDeg: number;
+  /** The shortest and longest traverse in the panel — one number on a
+   *  rectangular panel, two on a raked one. */
+  minTraverseLengthIn: number;
+  maxTraverseLengthIn: number;
+  /** How far the worst board reaches past the braced region, into an end
+   *  lid. A measurement, under his standing overlap rule. */
+  lidBiteIn: number;
+  /** ⚠ The shallowest and STEEPEST end cut on any of these boards, off
+   *  square. A rectangular panel's brace is cut at its own 30-45deg angle off
+   *  the eave; a raked one's runs nearly along the joist it bears on, so the
+   *  cut is far steeper and the waste at each end far longer. */
+  minEndBevelDeg: number;
+  maxEndBevelDeg: number;
+  refusal: string | null;
 }
 
 export interface TaperedPanelResult {
@@ -162,6 +207,9 @@ export interface TaperedPanelResult {
     /** The depth at which that worst gap falls. */
     atDepthIn: number;
   } | null;
+  /** Null on a panel that was never asked to be braced — a floor, or a roof
+   *  with no pitch. Non-null, with its own `refusal`, on one that was. */
+  bracing: TaperedPanelBracing | null;
   refusal: string | null;
 }
 
@@ -174,6 +222,7 @@ const EMPTY_RESULT = {
   startJoistCutLengthIn: 0,
   endJoistCutLengthIn: 0,
   eaveBirdsMouthApproximation: null,
+  bracing: null,
 };
 
 const LID_THICKNESS_IN = SKIN_THICKNESS_IN + PLATE_2X4_THICKNESS_IN;
@@ -552,6 +601,95 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
     }
   }
 
+  /* ⚠⚠ **THE DIAPHRAGM FIGURE, AND IT IS PLANNED BEFORE THE GIRTS BECAUSE
+     IT DECIDES WHERE THEY GO.** A ring roof panel carried no bracing at all
+     until 2026-12-01 while every deck roof plane got the zigzag — reported
+     in the Review Log rather than hidden, and this is the stride that closes
+     it.
+
+     ⚠ **The two joists RAKE, so the figure had to learn a rake.** The deck
+     roof's own path refuses a mitred run outright (`ROOF_BRACE_MITRE_REFUSAL`)
+     because it lays ONE figure on a run's full rectangle and a pulled-back
+     panel would get boards hanging past the building. Nothing here is pulled
+     back from anything: a ring panel's two joists ARE its shape, so once
+     `planRoofZigzag` knows their slopes every board lands on a joist by
+     construction. That is why a courtyard roof can be braced and an octagon
+     DECK roof still cannot.
+
+     ⚠ Girts go on the figure's bay boundaries, never on a stride, because a
+     girt off a bay boundary is a girt a diagonal runs into — the same rule
+     `planRoofRunBracing` hands the rectangular panel through
+     `girtStationsIn`. */
+  const leftBandIn = JOIST_2X6_THICKNESS_IN / Math.cos(startRakeRad);
+  const rightBandIn = JOIST_2X6_THICKNESS_IN / Math.cos(endRakeRad);
+  const wantsBracing = options.kind === "roof" && plumb !== null && options.braced !== false;
+  const braceRegionFromIn = clearStartIn + ROOF_BRACE_END_CLEARANCE_IN;
+  const braceRegionToIn = clearEndIn - ROOF_BRACE_END_CLEARANCE_IN;
+  const braceClearXFromIn = leftAtZ(braceRegionFromIn) + leftBandIn;
+  const braceClearXToIn = rightAtZ(braceRegionFromIn) - rightBandIn;
+  const braceFromSlope = startSpreadIn / lengthIn;
+  const braceToSlope = endSpreadIn / lengthIn;
+
+  const zigzag = !wantsBracing
+    ? null
+    : planRoofZigzag({
+        clearXFromIn: braceClearXFromIn,
+        clearXToIn: braceClearXToIn,
+        clearXFromSlopePerIn: braceFromSlope,
+        clearXToSlopePerIn: braceToSlope,
+        regionFromIn: braceRegionFromIn,
+        regionToIn: braceRegionToIn,
+        /* ⚠ Every panel starts its chain at the same joist, as the deck
+           roof's do: a zigzag already contains both directions inside one
+           panel, so mirroring a neighbour would buy nothing but a second
+           part number. */
+        startAtFarJoist: false,
+      });
+
+  let bracing: TaperedPanelBracing | null = null;
+  if (zigzag !== null && zigzag.refusal === null) {
+    const bracePlan = buildRoofBraceMembers(zigzag.pieces, {
+      panelDepthIn: depthIn,
+      panelSpanIn: lengthIn,
+      regionFromIn: braceRegionFromIn,
+      regionToIn: braceRegionToIn,
+      clearXFromIn: braceClearXFromIn,
+      clearXToIn: braceClearXToIn,
+      clearXFromSlopePerIn: braceFromSlope,
+      clearXToSlopePerIn: braceToSlope,
+    });
+    for (const member of bracePlan.members) {
+      members.push({ ...member, memberId: `tapered_${member.memberId.replace(/-/g, "_")}` });
+    }
+    bracing = {
+      pieceCount: zigzag.pieces.length,
+      bayCount: zigzag.bayCount,
+      traversesPerBay: zigzag.bays.map((b) => b.traverses),
+      anglesDeg: zigzag.bays.map((b) => b.angleDeg),
+      bandMissDeg: zigzag.bandMissDeg,
+      minTraverseLengthIn: zigzag.minTraverseLengthIn,
+      maxTraverseLengthIn: zigzag.maxTraverseLengthIn,
+      lidBiteIn: bracePlan.lidBiteIn,
+      minEndBevelDeg: bracePlan.minEndBevelDeg,
+      maxEndBevelDeg: bracePlan.maxEndBevelDeg,
+      refusal: null,
+    };
+  } else if (zigzag !== null) {
+    bracing = {
+      pieceCount: 0,
+      bayCount: 0,
+      traversesPerBay: [],
+      anglesDeg: [],
+      bandMissDeg: 0,
+      minTraverseLengthIn: 0,
+      maxTraverseLengthIn: 0,
+      lidBiteIn: 0,
+      minEndBevelDeg: 0,
+      maxEndBevelDeg: 0,
+      refusal: zigzag.refusal,
+    };
+  }
+
   /* ⚠ Anti-twist girts are cut to the width AT THEIR OWN STATION, which
      changes down the panel. One cut length for all of them would be right in
      at most one place.
@@ -560,10 +698,26 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
      panel's full span. A plumb cut at the tall end reaches `depth x pitch/12`
      into the panel past its own corner — 5 1/6in on a 15 1/2in panel at 4:12
      — and the eave's bird's mouth reaches further still. Striding from the
-     old square-lid datum would push the first girt into the tall-end plate. */
+     old square-lid datum would push the first girt into the tall-end plate.
+
+     ⚠ **THE STRIDE IS THE FALLBACK, NOT THE RULE, on a braced panel.** When
+     the figure is laid, its bay boundaries ARE the stations; the stride only
+     runs on a floor panel, an unpitched one, or one whose figure was
+     refused. */
+  const girtStations =
+    zigzag !== null && zigzag.refusal === null
+      ? zigzag.girtStationsIn
+      : (() => {
+          const stride: number[] = [];
+          for (let zIn = clearStartIn + ANTI_TWIST_SPACING_IN; zIn < clearEndIn; zIn += ANTI_TWIST_SPACING_IN) {
+            if (zIn + ANTI_TWIST_WEB_THICKNESS_IN + PLATE_2X4_THICKNESS_IN > clearEndIn) break;
+            stride.push(zIn);
+          }
+          return stride;
+        })();
+
   let index = 0;
-  for (let zIn = clearStartIn + ANTI_TWIST_SPACING_IN; zIn < clearEndIn; zIn += ANTI_TWIST_SPACING_IN) {
-    if (zIn + ANTI_TWIST_WEB_THICKNESS_IN + PLATE_2X4_THICKNESS_IN > clearEndIn) break;
+  for (const zIn of girtStations) {
     /* ⚠⚠ **THE CLEAR WIDTH IS TAKEN AT THE GIRT'S NARROWEST STATION, NOT
        AT ITS NEAR FACE, and the joist band is 1.5in MEASURED PERPENDICULAR.**
        Both were wrong here, and together they put every girt inside both
@@ -575,8 +729,6 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
        perpendicular to a raked axis occupies 1.5/cos across the panel, which
        is what the joists really hold. */
     const girtEndZIn = zIn + ANTI_TWIST_WEB_THICKNESS_IN + PLATE_2X4_THICKNESS_IN;
-    const leftBandIn = JOIST_2X6_THICKNESS_IN / Math.cos(startRakeRad);
-    const rightBandIn = JOIST_2X6_THICKNESS_IN / Math.cos(endRakeRad);
     const girtXIn = Math.max(leftAtZ(zIn), leftAtZ(girtEndZIn)) + leftBandIn;
     const clearIn = Math.min(rightAtZ(zIn), rightAtZ(girtEndZIn)) - rightBandIn - girtXIn;
     if (clearIn <= 0) continue;
@@ -629,6 +781,7 @@ export function buildTaperedPanelMembers(options: TaperedPanelOptions): TaperedP
       worstBirdsMouthGapIn > 1e-6
         ? { chord: "top", worstGapIn: worstBirdsMouthGapIn, atDepthIn: worstBirdsMouthAtYIn }
         : null,
+    bracing,
     refusal: null,
   };
 }

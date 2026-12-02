@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLATE_2X4_WIDTH_IN } from "./panelMemberHelpers";
+import { roofBraceBoardCornersIn } from "./roofBraceMembers";
 import {
   planRoofZigzag,
   ROOF_ZIGZAG_GIRT_THICKNESS_IN,
@@ -241,5 +242,220 @@ describe("it refuses in words rather than throwing", () => {
     expect(z.refusal).toMatch(/NOT braced/);
     expect(z.refusal).toMatch(/end faces alone fill the bay/);
     expect(z.pieces).toEqual([]);
+  });
+});
+
+/**
+ * ⚠⚠ **THE CHAIN ON A RAKED PANEL — a ring roof panel's joists SPLAY, and
+ * every property above had to survive that.**
+ *
+ * The figure was rectangular-only until 2026-12-01, which is why a courtyard
+ * roof carried no bracing at all. These are the claims the generalisation
+ * rests on, and three of them were wrong first: that a rake of 0 leaves every
+ * number untouched, that a board's corners still only TOUCH at a node (the
+ * old `(w/2)/cos` inset put four overlapping pairs in a ring panel), and that
+ * the chain may turn round at a bay boundary to stay in his angle band.
+ */
+
+/** The Square Courtyard's own ring panel, as `divideRingFacet` cuts it:
+ *  19 1/4in at the courtyard, 48in at the eave, over a 151.79in rafter. */
+const RING_LENGTH_IN = 151.79;
+const RING_BAND = { regionFromIn: 9.1, regionToIn: 142.3 };
+/** Isosceles — the panel at a facet's middle. Joist faces at +-5.4deg. */
+const RING_MID = {
+  clearXFromIn: 1.5,
+  clearXToIn: 17.75,
+  clearXFromSlopePerIn: -14.375 / RING_LENGTH_IN,
+  clearXToSlopePerIn: 14.375 / RING_LENGTH_IN,
+};
+/** The panel at a facet's hip: BOTH faces lean the same way, hard. */
+const RING_HIP = {
+  clearXFromIn: 1.5,
+  clearXToIn: 17.75,
+  clearXFromSlopePerIn: -144 / RING_LENGTH_IN,
+  clearXToSlopePerIn: (-144 + 48 - 19.25) / RING_LENGTH_IN,
+};
+
+const ringPlan = (over: Partial<Parameters<typeof planRoofZigzag>[0]> = {}) =>
+  planRoofZigzag({ ...RING_MID, ...RING_BAND, ...over });
+
+describe("⚠⚠ the chain on a RAKED panel", () => {
+  /**
+   * ⚠ **THE REDUCTION, PINNED AGAINST THE CLOSED FORM IT REPLACED.**
+   *
+   * The scalar solve this used to run was `rise = bayHeight / n - 2 x
+   * halfReach` as a fixed point in `halfReach`. The walk now bisects for an
+   * ANGLE instead, because on a raked panel the rise is not one number. With
+   * both slopes 0 the two must agree to the last place a shop could read, or
+   * every deck roof in the app has quietly moved.
+   */
+  it("⚠ with no rake it reproduces the closed form it replaced, to 1e-9", () => {
+    const z = plan();
+    expect(z.refusal).toBeNull();
+    const clearWidthIn = FIELD.clearXToIn - FIELD.clearXFromIn;
+    /* The old fixed point, recomputed here from nothing but the bay height. */
+    let halfReachIn = 0;
+    for (let k = 0; k < 200; k++) {
+      const riseIn = z.bayHeightIn / z.traversesPerBay - 2 * halfReachIn;
+      const deg = (Math.atan(riseIn / clearWidthIn) * 180) / Math.PI;
+      halfReachIn = PLATE_2X4_WIDTH_IN / 2 / Math.cos((deg * Math.PI) / 180);
+    }
+    const riseIn = z.bayHeightIn / z.traversesPerBay - 2 * halfReachIn;
+    expect(z.angleDeg).toBeCloseTo((Math.atan(riseIn / clearWidthIn) * 180) / Math.PI, 9);
+    expect(z.insetIn).toBeCloseTo(halfReachIn, 9);
+    expect(z.stepIn).toBeCloseTo(2 * halfReachIn, 9);
+    /* And every bay is the same bay, so the scalars really do describe it. */
+    for (const bay of z.bays) {
+      expect(bay.traverses).toBe(z.traversesPerBay);
+      expect(bay.angleDeg).toBeCloseTo(z.angleDeg, 9);
+      expect(bay.minLengthIn).toBeCloseTo(bay.maxLengthIn, 9);
+    }
+    expect(z.minAngleDeg).toBeCloseTo(z.maxAngleDeg, 9);
+  });
+
+  it("lays a chain on a ring panel at all, which it could not before", () => {
+    const z = ringPlan();
+    expect(z.refusal).toBeNull();
+    expect(z.pieces.length).toBeGreaterThan(0);
+    expect(z.pieces).toHaveLength(z.bays.reduce((n, bay) => n + bay.traverses, 0));
+    for (const bay of z.bays) expect(bay.traverses % 2).toBe(1);
+  });
+
+  /**
+   * ⚠⚠ **EVERY ENDPOINT LANDS EXACTLY ON A JOIST'S INNER FACE, and that is
+   * what makes a brace on a raked panel buildable at all.** A board whose end
+   * misses the joist bears on nothing; the deck roof's own path refuses a
+   * mitred run rather than risk it. Here the run is SOLVED from the two
+   * faces, so there is nothing to clip.
+   */
+  it("⚠⚠ puts both ends of every traverse exactly on a joist's inner face", () => {
+    for (const where of [RING_MID, RING_HIP]) {
+      const z = planRoofZigzag({ ...where, ...RING_BAND });
+      expect(z.refusal).toBeNull();
+      const nearAt = (yIn: number) => where.clearXFromIn + where.clearXFromSlopePerIn * yIn;
+      const farAt = (yIn: number) => where.clearXToIn + where.clearXToSlopePerIn * yIn;
+      for (const piece of z.pieces) {
+        const onAFace = (xIn: number, yIn: number) =>
+          Math.abs(xIn - nearAt(yIn)) < 1e-9 || Math.abs(xIn - farAt(yIn)) < 1e-9;
+        expect(onAFace(piece.x1In, piece.y1In)).toBe(true);
+        expect(onAFace(piece.x2In, piece.y2In)).toBe(true);
+        /* And it really crosses: one end on each face, never both on one. */
+        const startsNear = Math.abs(piece.x1In - nearAt(piece.y1In)) < 1e-9;
+        const endsNear = Math.abs(piece.x2In - nearAt(piece.y2In)) < 1e-9;
+        expect(startsNear).not.toBe(endsNear);
+      }
+    }
+  });
+
+  /**
+   * ⚠⚠ **A BOARD'S CORNERS ONLY TOUCH, ON A RAKED JOIST TOO — and the old
+   * inset got this wrong.** `(w/2)/cos(angle)` is the span-reach of an end
+   * face cut on a plane of CONSTANT X. A raked joist's face is tilted, so the
+   * end face is tilted with it and reaches further. Laying the ring chain with
+   * the old formula put four overlapping member pairs in one panel: two boards
+   * burying their corners in each other at a node, and two more driven into a
+   * girt at a bay boundary.
+   */
+  it("⚠⚠ holds every board's CORNERS off its neighbours and off both girts", () => {
+    for (const where of [RING_MID, RING_HIP]) {
+      const z = planRoofZigzag({ ...where, ...RING_BAND });
+      expect(z.refusal).toBeNull();
+      /* Each board's own span extent, corners included, from its real
+         geometry rather than from the planner's own inset. */
+      const extents = z.pieces.map((piece) => {
+        const corners = roofBraceBoardCornersIn(
+          piece.x1In,
+          piece.y1In,
+          piece.x2In,
+          piece.y2In,
+          PLATE_2X4_WIDTH_IN,
+          piece.x2In > piece.x1In ? where.clearXFromSlopePerIn : where.clearXToSlopePerIn,
+          piece.x2In > piece.x1In ? where.clearXToSlopePerIn : where.clearXFromSlopePerIn,
+        );
+        return {
+          bayIndex: piece.bayIndex,
+          fromIn: Math.min(...corners.map((c) => c.zIn)),
+          toIn: Math.max(...corners.map((c) => c.zIn)),
+        };
+      });
+      /* No two boards in a bay share any span at all. */
+      for (let i = 1; i < extents.length; i++) {
+        const previous = extents[i - 1]!;
+        const current = extents[i]!;
+        if (previous.bayIndex !== current.bayIndex) continue;
+        expect(current.fromIn).toBeGreaterThanOrEqual(previous.toIn - 1e-9);
+      }
+      /* And no board reaches out of its own bay, so no board touches a girt. */
+      for (const [index, bay] of z.bays.entries()) {
+        const mine = extents.filter((e) => e.bayIndex === index);
+        expect(Math.min(...mine.map((e) => e.fromIn))).toBeGreaterThanOrEqual(bay.fromIn - 1e-9);
+        expect(Math.max(...mine.map((e) => e.toIn))).toBeLessThanOrEqual(bay.fromIn + bay.heightIn + 1e-9);
+      }
+    }
+  });
+
+  /**
+   * ⚠ **THE TWO DIRECTIONS ARE NOT MIRRORS ON A RAKED PANEL.** A board that
+   * runs WITH the splay has its run multiplied by `1 / (1 - slope x tan)`;
+   * one that runs against it is divided. So a tapered panel's bay has two
+   * part lengths where a rectangular one has exactly one.
+   */
+  it("⚠ gives a raked bay TWO traverse lengths where an unraked one gives one", () => {
+    const z = planRoofZigzag({ ...RING_HIP, ...RING_BAND });
+    expect(z.refusal).toBeNull();
+    expect(z.maxTraverseLengthIn).toBeGreaterThan(z.minTraverseLengthIn + 1);
+    /* Unraked, for contrast: one length everywhere. */
+    const flat = plan();
+    expect(flat.maxTraverseLengthIn).toBeCloseTo(flat.minTraverseLengthIn, 9);
+  });
+
+  /**
+   * ⚠⚠ **A BAY MAY TURN THE CHAIN ROUND TO GET INSIDE THE BAND, and on a
+   * tapered panel it is worth a great deal.** Inheriting the direction left
+   * the Square Courtyard's hip panel bays at 15.3deg — 14.7deg under his
+   * band — because the direction it inherited could not climb the bay at any
+   * angle the joists allow. Turning round reaches 27-33deg.
+   */
+  it("⚠⚠ turns the chain round when that is what gets a bay into the band", () => {
+    const z = planRoofZigzag({ ...RING_HIP, ...RING_BAND });
+    expect(z.refusal).toBeNull();
+    expect(z.bandMissDeg).toBeLessThan(6);
+    for (const bay of z.bays) {
+      expect(bay.angleDeg).toBeGreaterThan(ROOF_ZIGZAG_MIN_ANGLE_DEG - 6);
+      expect(bay.angleDeg).toBeLessThan(ROOF_ZIGZAG_MAX_ANGLE_DEG + 6);
+    }
+    /* On a rectangular panel the two directions ARE mirrors, so the
+       continuous one keeps winning the tie and nothing moves. */
+    const flat = plan();
+    const startsFar = flat.pieces.map((piece) => piece.x1In > piece.x2In);
+    for (const [index, isFar] of startsFar.entries()) expect(isFar).toBe(index % 2 === 1);
+  });
+
+  it("keeps every girt gap inside his maximum on a raked panel too", () => {
+    for (const where of [RING_MID, RING_HIP]) {
+      const z = planRoofZigzag({ ...where, ...RING_BAND });
+      const stations = [RING_BAND.regionFromIn, ...z.girtStationsIn, RING_BAND.regionToIn];
+      for (let i = 1; i < stations.length; i++) {
+        expect(stations[i]! - stations[i - 1]!).toBeLessThanOrEqual(ROOF_ZIGZAG_MAX_BAY_IN + 1e-9);
+      }
+      expect(z.girtStationsIn).toHaveLength(z.bayCount - 1);
+    }
+  });
+
+  /**
+   * ⚠ **REPORTED, NEVER THROWN.** A ring narrow enough that its joists meet
+   * inside the braced band has nowhere to put a diagonal, and the panel says
+   * so with its other members intact.
+   */
+  it("⚠ refuses in words when the joists converge to nothing inside the band", () => {
+    const z = planRoofZigzag({
+      clearXFromIn: 1.5,
+      clearXToIn: 17.75,
+      clearXFromSlopePerIn: 0.1,
+      clearXToSlopePerIn: -0.1,
+      ...RING_BAND,
+    });
+    expect(z.pieces).toHaveLength(0);
+    expect(z.refusal).toMatch(/converge to nothing/);
   });
 });

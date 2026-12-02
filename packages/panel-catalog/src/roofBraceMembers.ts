@@ -186,17 +186,39 @@ export interface RoofBraceMemberPlan {
    * 38deg piece.
    */
   trimmedIn: number;
+  /**
+   * ⚠ **THE STEEPEST AND SHALLOWEST END CUT IN THE PANEL, off square — a
+   * FABRICATION cost, and on a raked panel it is the expensive one.**
+   *
+   * On a rectangular panel this is the brace's own angle off the eave, 30-45deg
+   * inside Tommy's band, and the waste triangle at each end is an inch or two
+   * long. On a TAPERED panel a brace runs nearly parallel to the joist it is
+   * cut on, so the cut can reach 77deg off square and the waste is a 12in
+   * feather. Reported rather than buried in the cut list's own rows, because
+   * it is the number that decides whether a shop wants to cut these at all.
+   */
+  minEndBevelDeg: number;
+  maxEndBevelDeg: number;
 }
 
 /**
  * A flat board of `boardWidthIn` centred on the line `(x1,z1)–(x2,z2)`, cut
- * at both ends on the plane of constant x through its own endpoints.
+ * at both ends on the joist face through its own endpoint.
  *
- * ⚠ **IT IS A PARALLELOGRAM AND BOTH LONG EDGES ARE EXACTLY THE CENTRELINE'S
- * LENGTH.** Both cuts are parallel, so the shape has no long point and no
- * short point: the figure's own length is the length the shop cuts. That is
- * worth stating because every other brace in this repo has a long point, and
- * a cut list that printed one here would be inventing it.
+ * ⚠ **ON A RECTANGULAR PANEL IT IS A PARALLELOGRAM AND BOTH LONG EDGES ARE
+ * EXACTLY THE CENTRELINE'S LENGTH.** Both cuts are then planes of constant x
+ * and therefore parallel, so the shape has no long point and no short point:
+ * the figure's own length is the length the shop cuts. That is worth stating
+ * because every other brace in this repo has a long point, and a cut list
+ * that printed one here would be inventing it.
+ *
+ * ⚠⚠ **ON A TAPERED PANEL IT IS A PLAIN QUADRILATERAL, because the two
+ * joists are not parallel to each other.** `cutSlope1In`/`cutSlope2In` are
+ * each end's joist face as dx per inch of z — 0 is the constant-x plane and
+ * leaves every number below exactly as it was. With a rake the two cuts
+ * diverge, the two long edges come out DIFFERENT lengths, and the board has a
+ * long point at each end. `roofBraceLongPointIn` is what the cut list must
+ * print for it; the centreline length alone would under-cut the board.
  *
  * ⚠ The corners come back in perimeter order, as
  * `trapezoidCornersIn` requires — near-low, far-low, far-high, near-high
@@ -208,6 +230,8 @@ export function roofBraceBoardCornersIn(
   x2In: number,
   z2In: number,
   boardWidthIn: number,
+  cutSlope1In: number = 0,
+  cutSlope2In: number = 0,
 ): [PanelSpacePoint2D, PanelSpacePoint2D, PanelSpacePoint2D, PanelSpacePoint2D] {
   const dx = x2In - x1In;
   const dz = z2In - z1In;
@@ -217,9 +241,9 @@ export function roofBraceBoardCornersIn(
       `A roof brace piece from (${x1In}, ${z1In}) to (${x2In}, ${z2In}) has no length. A piece with no run cannot be built, and the slicer must not emit one.`,
     );
   }
-  if (Math.abs(dx) < 1e-9) {
+  if (Math.abs(dx - cutSlope1In * dz) < 1e-9 || Math.abs(dx - cutSlope2In * dz) < 1e-9) {
     throw new Error(
-      `A roof brace piece from (${x1In}, ${z1In}) to (${x2In}, ${z2In}) runs straight up the panel, so a cut on a plane of constant x cannot end it. Every member of the plane figure is a diagonal; the caller must not pass a member that is not.`,
+      `A roof brace piece from (${x1In}, ${z1In}) to (${x2In}, ${z2In}) runs PARALLEL to the joist face that has to end it (slopes ${cutSlope1In} and ${cutSlope2In}), so that cut never crosses the board. Every member of the figure is a diagonal across the panel; the caller must not pass one that is not.`,
     );
   }
 
@@ -229,15 +253,37 @@ export function roofBraceBoardCornersIn(
   const offZIn = (dx / lengthIn) * (boardWidthIn / 2);
 
   /* Each long edge, shifted along the board's own direction until it crosses
-     the cut plane. `t` is that shift as a fraction of the centreline. */
-  const cornerOn = (signum: number, atXIn: number): PanelSpacePoint2D => {
+     the cut line `x = atXIn + slope x (z - atZIn)`. `t` is that shift as a
+     fraction of the centreline, and with `slope` 0 it is the old
+     `(atX - edgeX) / dx`. */
+  const cornerOn = (signum: number, atXIn: number, atZIn: number, slopeIn: number): PanelSpacePoint2D => {
     const edgeXIn = x1In + signum * offXIn;
     const edgeZIn = z1In + signum * offZIn;
-    const t = (atXIn - edgeXIn) / dx;
-    return { xIn: atXIn, zIn: edgeZIn + t * dz };
+    const t = (atXIn - edgeXIn + slopeIn * (edgeZIn - atZIn)) / (dx - slopeIn * dz);
+    return { xIn: edgeXIn + t * dx, zIn: edgeZIn + t * dz };
   };
 
-  return [cornerOn(-1, x1In), cornerOn(-1, x2In), cornerOn(1, x2In), cornerOn(1, x1In)];
+  return [
+    cornerOn(-1, x1In, z1In, cutSlope1In),
+    cornerOn(-1, x2In, z2In, cutSlope2In),
+    cornerOn(1, x2In, z2In, cutSlope2In),
+    cornerOn(1, x1In, z1In, cutSlope1In),
+  ];
+}
+
+/**
+ * The LONG POINT of a brace board — the longer of its two long edges.
+ *
+ * ⚠ **It is the centreline's own length on a rectangular panel and longer on
+ * a raked one**, because two non-parallel cuts leave one edge longer than the
+ * other. The shop cuts to the long point, so this is what a cut list prints.
+ */
+export function roofBraceLongPointIn(
+  corners: readonly [PanelSpacePoint2D, PanelSpacePoint2D, PanelSpacePoint2D, PanelSpacePoint2D],
+): number {
+  const lowIn = Math.hypot(corners[1].xIn - corners[0].xIn, corners[1].zIn - corners[0].zIn);
+  const highIn = Math.hypot(corners[2].xIn - corners[3].xIn, corners[2].zIn - corners[3].zIn);
+  return Math.max(lowIn, highIn);
 }
 
 /**
@@ -250,10 +296,25 @@ export function roofBraceBoardCornersIn(
  * brace is cut at 38deg off square at both ends, and the shop needs one jig
  * setting for the piece rather than two.
  */
-export function roofBraceEndBevelDeg(x1In: number, z1In: number, x2In: number, z2In: number): number {
-  const dx = Math.abs(x2In - x1In);
-  const dz = Math.abs(z2In - z1In);
-  return (Math.atan2(dz, dx) * 180) / Math.PI;
+export function roofBraceEndBevelDeg(
+  x1In: number,
+  z1In: number,
+  x2In: number,
+  z2In: number,
+  cutSlopeIn: number = 0,
+): number {
+  const dx = x2In - x1In;
+  const dz = z2In - z1In;
+  if (cutSlopeIn === 0) return (Math.atan2(Math.abs(dz), Math.abs(dx)) * 180) / Math.PI;
+  /* ⚠ **ON A RAKED JOIST THE TWO ENDS DO NOT SHARE A BEVEL, so this takes
+     the cut's own slope.** The bevel is the angle between the cut line
+     `(slope, 1)` and the square crosscut `(-dz, dx)`; with `slope` 0 that
+     reduces to `atan2(|dz|, |dx|)` above, which is why the deck roof's one
+     jig setting still does both of its ends and a ring panel's does not. */
+  const lengthIn = Math.hypot(dx, dz);
+  const cutLengthIn = Math.hypot(cutSlopeIn, 1);
+  const cosine = Math.min(1, Math.abs(dx - cutSlopeIn * dz) / (lengthIn * cutLengthIn));
+  return (Math.acos(cosine) * 180) / Math.PI;
 }
 
 /**
@@ -276,9 +337,19 @@ export interface RoofBraceMemberOptions {
   regionFromIn: number;
   /** Where its ridge end sits. */
   regionToIn: number;
-  /** The clear band across the panel's width: the joists' inner faces. */
+  /** The clear band across the panel's width: the joists' inner faces, read
+   *  at `regionFromIn`. */
   clearXFromIn: number;
   clearXToIn: number;
+  /**
+   * ⚠ **EACH JOIST'S RAKE, as dx per inch of span, measured from
+   * `regionFromIn`.** Both default to 0 — the rectangular deck panel, whose
+   * joists are parallel to the span. A tapered ring panel's joists splay, so
+   * a board's two ends are cut on two different planes and the board's own
+   * clip to the clear band follows those planes rather than two fixed x's.
+   */
+  clearXFromSlopePerIn?: number;
+  clearXToSlopePerIn?: number;
 }
 
 /**
@@ -288,7 +359,16 @@ export function buildRoofBraceMembers(
   pieces: readonly RoofBracePiece[],
   options: RoofBraceMemberOptions,
 ): RoofBraceMemberPlan {
-  const { panelDepthIn, panelSpanIn, regionFromIn, regionToIn, clearXFromIn, clearXToIn } = options;
+  const {
+    panelDepthIn,
+    panelSpanIn,
+    regionFromIn,
+    regionToIn,
+    clearXFromIn,
+    clearXToIn,
+    clearXFromSlopePerIn: pSlope = 0,
+    clearXToSlopePerIn: qSlope = 0,
+  } = options;
   if (!(panelDepthIn > PLATE_2X4_THICKNESS_IN)) {
     throw new Error(
       `A roof panel ${panelDepthIn}in deep cannot carry a brace lying flat in its outermost ${PLATE_2X4_THICKNESS_IN}in. The caller must not ask for bracing on a panel shallower than the board.`,
@@ -322,6 +402,8 @@ export function buildRoofBraceMembers(
   let zToIn = Number.NEGATIVE_INFINITY;
 
   let trimmedIn = 0;
+  let minEndBevelDeg = Number.POSITIVE_INFINITY;
+  let maxEndBevelDeg = 0;
   for (const piece of pieces) {
     const rawZ1In = piece.y1In + regionFromIn;
     const rawZ2In = piece.y2In + regionFromIn;
@@ -336,22 +418,38 @@ export function buildRoofBraceMembers(
        one panel to the next anyway. A brace that reached the seam plane would
        end in end grain against the next panel's brace with nothing between
        them. */
-    const [x1In, z1In, x2In, z2In] = trimToClearX(
+    const [x1In, z1In, x2In, z2In] = trimToClearJoists(
       piece.x1In,
       rawZ1In,
       piece.x2In,
       rawZ2In,
-      clearXFromIn,
-      clearXToIn,
+      { atXIn: clearXFromIn, atZIn: regionFromIn, slopeIn: pSlope },
+      { atXIn: clearXToIn, atZIn: regionFromIn, slopeIn: qSlope },
     );
     trimmedIn = Math.max(
       trimmedIn,
       Math.hypot(piece.x2In - piece.x1In, rawZ2In - rawZ1In) - Math.hypot(x2In - x1In, z2In - z1In),
     );
 
-    const corners = roofBraceBoardCornersIn(x1In, z1In, x2In, z2In, PLATE_2X4_WIDTH_IN);
-    const lengthIn = Math.hypot(x2In - x1In, z2In - z1In);
-    const bevelDeg = roofBraceEndBevelDeg(x1In, z1In, x2In, z2In);
+
+    /* ⚠ **WHICH JOIST EACH END IS CUT ON, from the piece's own direction.**
+       Every traverse crosses the panel, so the end at the smaller x is on the
+       near joist and the other on the far one — and on a tapered panel they
+       carry different rakes, so getting this backwards would cut both ends on
+       one joist's plane and leave the board short at one end and long at the
+       other. */
+    const towardFar = x2In > x1In;
+    const cutSlope1In = towardFar ? pSlope : qSlope;
+    const cutSlope2In = towardFar ? qSlope : pSlope;
+
+    const corners = roofBraceBoardCornersIn(x1In, z1In, x2In, z2In, PLATE_2X4_WIDTH_IN, cutSlope1In, cutSlope2In);
+    const lengthIn = roofBraceLongPointIn(corners);
+    const centrelineIn = Math.hypot(x2In - x1In, z2In - z1In);
+    const bevel1Deg = roofBraceEndBevelDeg(x1In, z1In, x2In, z2In, cutSlope1In);
+    const bevel2Deg = roofBraceEndBevelDeg(x1In, z1In, x2In, z2In, cutSlope2In);
+    const oneJigSetting = Math.abs(bevel1Deg - bevel2Deg) < 1e-9;
+    minEndBevelDeg = Math.min(minEndBevelDeg, bevel1Deg, bevel2Deg);
+    maxEndBevelDeg = Math.max(maxEndBevelDeg, bevel1Deg, bevel2Deg);
 
     /* ⚠ The recorded centre must agree with the corners, or the 3D view, the
        OBJ export and the cut list describe different objects — the lesson
@@ -394,16 +492,34 @@ export function buildRoofBraceMembers(
           piece.figure === "x" ? "leg of the X" : piece.figure === "carrot" ? "carrot" : "traverse of the zigzag"
         } in bay ${piece.bayIndex + 1}` +
         (piece.pieceCount > 1 ? `, piece ${piece.pieceIndex} of ${piece.pieceCount}` : "") +
-        `. 2x4 laid flat on the panel's exterior (top) face. Both ends cut on the panel's own side face at ${
-          Math.round(bevelDeg * 10) / 10
-        }deg off square — the brace's own angle off the eave, so one jig setting does both. Both long edges are the full ${
-          Math.round(lengthIn * 100) / 100
-        }in: parallel cuts leave no long point.`,
+        `. 2x4 laid flat on the panel's exterior (top) face. ` +
+        (oneJigSetting
+          ? `Both ends cut on the panel's own side face at ${
+              Math.round(bevel1Deg * 10) / 10
+            }deg off square — the brace's own angle off the eave, so one jig setting does both. Both long edges are the full ${
+              Math.round(lengthIn * 100) / 100
+            }in: parallel cuts leave no long point.`
+          : `⚠ TWO jig settings: the joists are RAKED, so one end is cut ${
+              Math.round(bevel1Deg * 10) / 10
+            }deg off square and the other ${
+              Math.round(bevel2Deg * 10) / 10
+            }deg. Cut to the LONG POINT, ${Math.round(lengthIn * 100) / 100}in — the centreline measures ${
+              Math.round(centrelineIn * 100) / 100
+            }in and the two cuts diverge, so the shorter edge is shorter than both.`),
     });
   }
 
   if (members.length === 0) {
-    return { members, zFromIn: 0, zToIn: 0, lidBiteIn: 0, withinPanelSpan: true, trimmedIn: 0 };
+    return {
+      members,
+      zFromIn: 0,
+      zToIn: 0,
+      lidBiteIn: 0,
+      withinPanelSpan: true,
+      trimmedIn: 0,
+      minEndBevelDeg: 0,
+      maxEndBevelDeg: 0,
+    };
   }
 
   const lidBiteIn = Math.max(0, regionFromIn - zFromIn, zToIn - regionToIn);
@@ -415,35 +531,64 @@ export function buildRoofBraceMembers(
     lidBiteIn,
     withinPanelSpan: zFromIn >= -1e-9 && zToIn <= panelSpanIn + 1e-9,
     trimmedIn,
+    minEndBevelDeg,
+    maxEndBevelDeg,
   };
 }
 
+/** One joist's inner face as a line in the panel's own (x, z): `x = atX +
+ *  slope x (z - atZ)`. A slope of 0 is the plane of constant x a rectangular
+ *  panel's joist stands on. */
+interface JoistFaceLine {
+  atXIn: number;
+  atZIn: number;
+  slopeIn: number;
+}
+
 /**
- * One piece's centreline, clipped to the clear x band between the joists.
+ * One piece's centreline, clipped to the clear band between the joists.
  *
- * The z at each clip follows the piece's own line, so the trimmed piece lies
- * exactly on the figure — shorter, never moved.
+ * ⚠ **IT IS AN INTERSECTION WITH EACH JOIST'S OWN LINE, not a clamp on x.**
+ * Clamping x was right while both joists stood on planes of constant x, and
+ * wrong the moment one rakes: a raked joist's face is at a different x at
+ * every z, so a single bound would cut the piece at the wrong place by the
+ * rake over the piece's own rise. The z at each clip follows the piece's own
+ * line either way, so the trimmed piece lies exactly on the figure — shorter,
+ * never moved — and with both slopes 0 this returns what the clamp did.
  */
-function trimToClearX(
+function trimToClearJoists(
   x1In: number,
   z1In: number,
   x2In: number,
   z2In: number,
-  clearFromIn: number,
-  clearToIn: number,
+  nearFace: JoistFaceLine,
+  farFace: JoistFaceLine,
 ): [number, number, number, number] {
   const dx = x2In - x1In;
   const dz = z2In - z1In;
-  const zAt = (xIn: number) => z1In + ((xIn - x1In) / dx) * dz;
-  const clamp = (xIn: number) => Math.min(Math.max(xIn, clearFromIn), clearToIn);
-  const a = clamp(x1In);
-  const b = clamp(x2In);
-  if (!(Math.abs(b - a) > 1e-9)) {
+
+  /** Where along the piece (0 at end 1, 1 at end 2) it crosses a joist face,
+   *  or null when it runs parallel to that face and is never cut by it. */
+  const crossingAt = (face: JoistFaceLine): number | null => {
+    const denominator = dx - face.slopeIn * dz;
+    if (Math.abs(denominator) < 1e-12) return null;
+    return (face.atXIn - x1In + face.slopeIn * (z1In - face.atZIn)) / denominator;
+  };
+
+  let loT = 0;
+  let hiT = 1;
+  const tNear = crossingAt(nearFace);
+  const tFar = crossingAt(farFace);
+  if (tNear !== null && tFar !== null) {
+    loT = Math.max(loT, Math.min(tNear, tFar));
+    hiT = Math.min(hiT, Math.max(tNear, tFar));
+  }
+  if (!(hiT - loT > 1e-12)) {
     throw new Error(
-      `A roof brace piece from x=${x1In}in to x=${x2In}in leaves nothing between the joists at x=${clearFromIn}in and x=${clearToIn}in. Every piece spans a whole panel, so the caller has passed a clear band wider than the panel.`,
+      `A roof brace piece from (${x1In}, ${z1In}) to (${x2In}, ${z2In}) leaves nothing between the joist faces at x=${nearFace.atXIn}in and x=${farFace.atXIn}in. Every piece spans a whole panel, so the caller has passed a clear band wider than the panel.`,
     );
   }
-  return [a, zAt(a), b, zAt(b)];
+  return [x1In + loT * dx, z1In + loT * dz, x1In + hiT * dx, z1In + hiT * dz];
 }
 
 /**

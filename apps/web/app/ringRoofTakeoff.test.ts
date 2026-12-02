@@ -508,3 +508,123 @@ describe("⚠⚠ a ring roof panel's two end cuts, as the building gets them", (
     }
   });
 });
+
+/**
+ * ⚠⚠ **THE RING ROOF'S BRACING, AS THE BUILDING GETS IT (2026-12-01).**
+ *
+ * The figure is per PANEL, so unlike the deck roof's it does not need a run
+ * to be laid on — which is exactly why a courtyard roof can be braced where
+ * an octagon deck roof still cannot. These assert what reaches the sheets,
+ * the cut list, the weight and the 3D view, not what the planner computed.
+ */
+describe("⚠⚠ a ring roof panel's bracing, as the building gets it", () => {
+  for (const id of ["square-courtyard", "octagon-courtyard"] as StarterTemplateId[]) {
+    describe(id, () => {
+      it("braces every panel drawing on the roof, with no refusal", () => {
+        const takeoff = takeoffFor(id);
+        expect(takeoff.groups.length).toBeGreaterThan(0);
+        for (const group of takeoff.groups) {
+          expect(group.bracing, group.key).not.toBeNull();
+          expect(group.bracing!.refusal, group.key).toBeNull();
+          expect(group.bracing!.pieceCount, group.key).toBeGreaterThan(0);
+          /* His odd-traverse rule, bay by bay, on every drawing. */
+          for (const traverses of group.bracing!.traversesPerBay) expect(traverses % 2).toBe(1);
+          expect(group.bracing!.anglesDeg).toHaveLength(group.bracing!.bayCount);
+        }
+      });
+
+      /**
+       * ⚠⚠ **THE AUDIT IS THE GATE.** The figure shares the panel's outermost
+       * 1 1/2in with the girts' ties and their OSB webs, and the only thing
+       * keeping them apart is that the girts sit on its own bay boundaries.
+       */
+      it("⚠⚠ leaves nothing overlapping anything, on any panel, panel plus cap", () => {
+        const takeoff = takeoffFor(id);
+        for (const group of takeoff.groups) {
+          expect(overlappingMemberPairs([...group.members, ...group.capMembers]), group.key).toEqual([]);
+        }
+      });
+
+      it("puts the braces in the group's own members, so every document sees them", () => {
+        const takeoff = takeoffFor(id);
+        for (const group of takeoff.groups) {
+          const braces = group.members.filter((m) => m.role === "brace");
+          expect(braces, group.key).toHaveLength(group.bracing!.pieceCount);
+          /* Flat in the exterior 1 1/2in, and carrying a plan quad each. */
+          for (const brace of braces) {
+            expect(brace.position.yIn).toBeCloseTo(0.75, 9);
+            expect(brace.position.trapezoidCornersIn).toHaveLength(4);
+          }
+          /* Not in the cap: the cap is the eave's own L, and it carries no
+             bracing. */
+          expect(group.capMembers.filter((m) => m.role === "brace")).toHaveLength(0);
+        }
+      });
+
+      /**
+       * ⚠ **HIS 5FT MAXIMUM, MEASURED GAP BY GAP** rather than trusted from
+       * the spacing the girts were placed at — because they are no longer
+       * placed at a spacing at all. They are placed on the figure.
+       */
+      it("⚠ keeps every anti-twist girt gap inside his 5ft maximum", () => {
+        const takeoff = takeoffFor(id);
+        for (const group of takeoff.groups) {
+          const webZs = group.members
+            .filter((m) => m.memberId.endsWith("_web"))
+            .map((m) => m.position.zIn)
+            .sort((a, b) => a - b);
+          expect(webZs, group.key).toHaveLength(group.bracing!.bayCount - 1);
+          for (let i = 1; i < webZs.length; i++) {
+            expect(webZs[i]! - webZs[i - 1]!, group.key).toBeLessThanOrEqual(60 + 1e-9);
+          }
+        }
+      });
+
+      /**
+       * ⚠ **THE BAND MISS IS REAL AND IS REPORTED.** A tapered panel's clear
+       * width is not one number, so one bay height cannot hold his 30-45deg
+       * band across it. The bound here is a measurement of what the tile
+       * really does, not a target.
+       */
+      it("⚠ reports how far its worst bay falls outside his 30-45deg band", () => {
+        const takeoff = takeoffFor(id);
+        const misses = takeoff.groups.map((group) => group.bracing!.bandMissDeg);
+        const angles = takeoff.groups.flatMap((group) => group.bracing!.anglesDeg);
+        expect(Math.max(...misses)).toBeLessThan(7);
+        expect(Math.min(...angles)).toBeGreaterThan(20);
+        expect(Math.max(...angles)).toBeLessThan(55);
+      });
+
+      /** ⚠ A raked brace has a long point, which a deck roof's never does. */
+      it("⚠ cuts every brace to a long point past its own centreline", () => {
+        const takeoff = takeoffFor(id);
+        for (const group of takeoff.groups) {
+          for (const brace of group.members.filter((m) => m.role === "brace")) {
+            const corners = brace.position.trapezoidCornersIn!;
+            const lowIn = Math.hypot(corners[1]!.xIn - corners[0]!.xIn, corners[1]!.zIn - corners[0]!.zIn);
+            const highIn = Math.hypot(corners[2]!.xIn - corners[3]!.xIn, corners[2]!.zIn - corners[3]!.zIn);
+            expect(brace.actualDimsIn.lengthIn).toBeCloseTo(Math.max(lowIn, highIn), 9);
+          }
+        }
+      });
+    });
+  }
+
+  /**
+   * ⚠ **THE FIGURE DOES NOT CHANGE WHAT THE ROOF COVERS OR COSTS**, and that
+   * is worth pinning: bracing is boards inside a panel, not more panel.
+   */
+  it("⚠ adds boards without moving the roof's coverage or its panel count", () => {
+    const takeoff = takeoffFor("square-courtyard");
+    expect(takeoff.instances).toHaveLength(40);
+    expect(takeoff.coverageSqFt).toBeCloseTo(
+      takeoff.groups.reduce(
+        (total, group) =>
+          total +
+          ringRoofPanelCoverageSqFt(group.innerWidthIn, group.outerWidthIn, group.lengthIn) * group.instances.length,
+        0,
+      ),
+      6,
+    );
+  });
+});

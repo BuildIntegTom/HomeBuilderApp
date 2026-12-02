@@ -11,6 +11,7 @@ import {
   divideRingFacet,
   roofTopAboveRooflineIn,
   type PanelMember,
+  type TaperedPanelBracing,
   type TaperedPanelOptions,
   type TaperedPanelResult,
 } from "@building-integrity/panel-catalog";
@@ -165,6 +166,10 @@ export interface RingRoofTakeoffGroup {
   /** What the eave's bird's mouth could not be drawn exactly, or null. See
    *  `TaperedPanelResult.eaveBirdsMouthApproximation`. */
   eaveBirdsMouthApproximation: TaperedPanelResult["eaveBirdsMouthApproximation"];
+  /** What the zigzag did in this panel, or null when it was never asked
+   *  for. Non-null with its own `refusal` when it was asked for and could
+   *  not be laid. */
+  bracing: TaperedPanelBracing | null;
   /** Exactly what built `members`, so a consumer can re-read it without
    * reconstructing the options and risking a different panel. */
   options: TaperedPanelOptions;
@@ -383,6 +388,13 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
           startJoistCutLengthIn: built.startJoistCutLengthIn,
           endJoistCutLengthIn: built.endJoistCutLengthIn,
           eaveBirdsMouthApproximation: built.eaveBirdsMouthApproximation,
+          /* ⚠ **THE DIAPHRAGM FIGURE THIS PANEL CARRIES — and it is part of
+             the group rather than a building-wide number because every panel
+             on a facet solves its own.** A ring facet tapers, so the panel at
+             a hip and the panel at the centre take different traverse counts
+             at different angles out of the same figure. One number for the
+             roof would be the hip panel's or the middle one's, never both. */
+          bracing: built.bracing,
           options,
           members: built.members,
           capMembers: buildTaperedPanelCapMembers(options),

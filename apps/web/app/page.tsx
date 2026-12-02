@@ -14678,19 +14678,74 @@ export default function LayoutEditor() {
       });
     }
     if (ringRoofTakeoff.instances.length > 0) {
-      entries.push({
-        label: "A ring roof panel carries no bracing at all, where a deck roof plane gets the zigzag",
-        status: "pending-BI-confirmation" as const,
-        note:
-          `A deck roof plane gets the zigzag figure (2026-11-22) laid across the whole run and cut at the panel ` +
-          `seams, and its panels get the girt dodge that goes with it. Each of this roof's ` +
-          `${ringRoofTakeoff.instances.length} panels gets its joists, its two structural lids, its anti-twist ` +
-          `girts and its two end cuts — and nothing diagonal at all, so nothing resists racking in the plane of ` +
-          `the roof. ` +
-          `⚠ The figure is refused on a ring for the same reason it is refused on an octagon: it is planned for a ` +
-          `RUN of equal-width panels across one rectangular plane, and a ring facet tapers, so every bay boundary ` +
-          `would land at a different place on each panel. A ring needs its own figure, not this one re-pointed.`,
-      });
+      /* ⚠ The band miss is the one honest thing to report about the ring's
+         bracing now that the figure is laid, so it is read off the panels
+         themselves rather than named here. */
+      const bracedGroups = ringRoofFabricationGroups.filter(
+        (group) => group.bracing !== null && group.bracing.refusal === null,
+      );
+      const unbracedGroups = ringRoofFabricationGroups.filter(
+        (group) => group.bracing === null || group.bracing.refusal !== null,
+      );
+      const worstMissDeg = bracedGroups.reduce((worst, group) => Math.max(worst, group.bracing?.bandMissDeg ?? 0), 0);
+      const anglesDeg = bracedGroups.flatMap((group) => group.bracing?.anglesDeg ?? []);
+      const braceCount = ringRoofTakeoff.instances.reduce((total, instance) => {
+        const group = ringRoofFabricationGroups.find((candidate) => candidate.key === instance.groupKey);
+        return total + (group?.bracing?.pieceCount ?? 0);
+      }, 0);
+      if (unbracedGroups.length > 0) {
+        entries.push({
+          label: "Some ring roof panels carry no diagonal bracing, and each says why on its own sheet",
+          status: "pending-BI-confirmation" as const,
+          note:
+            `${unbracedGroups.length} of this roof's ${ringRoofFabricationGroups.length} panel drawings could not ` +
+            `take the zigzag. The figure is REPORTED as missing rather than drawn wrong: ` +
+            `${unbracedGroups
+              .map((group) => group.bracing?.refusal ?? "It was never asked for — this is not a pitched roof panel.")
+              .join(" ")} ` +
+            `⚠ WHAT IT COSTS: nothing on those panels resists racking in the plane of the roof except their two ` +
+            `plywood lids and the girts' OSB webs. Every other panel on this roof is braced.`,
+        });
+      }
+      if (anglesDeg.length > 0 && worstMissDeg > 1e-9) {
+        entries.push({
+          label: "A ring roof panel's zigzag misses his 30-45deg band, because the panel tapers",
+          status: "pending-BI-confirmation" as const,
+          note:
+            `A ring roof panel is braced now — ${braceCount} diagonals across the roof's ` +
+            `${ringRoofTakeoff.instances.length} panels, one continuous zigzag per panel between its two joists, ` +
+            `with the anti-twist girts moved onto the figure's own bay boundaries so no diagonal runs into one. ` +
+            `The audit reports zero overlapping members on both courtyard templates. ` +
+            `⚠ WHAT DOES NOT HOLD: his 30-45deg band. The angles on this roof run ` +
+            `${Math.min(...anglesDeg).toFixed(1)}-${Math.max(...anglesDeg).toFixed(1)}deg and the worst bay is ` +
+            `${worstMissDeg.toFixed(1)}deg outside it. ` +
+            `⚠ AND WHAT IT COSTS IN THE SHOP, which is the part worth his eye: a deck roof panel's brace is cut ` +
+            `at its own 30-45deg angle off the eave at BOTH ends, because both land on a joist that runs square to ` +
+            `the eave. On a tapered panel the joists are raked, so a diagonal near a hip runs nearly ALONG the one ` +
+            `it bears on and the cut goes as steep as ` +
+            `${Math.max(...bracedGroups.map((group) => group.bracing?.maxEndBevelDeg ?? 0)).toFixed(1)}deg off ` +
+            `square on this roof. Each such end comes off as a long feather rather than a short wedge, and the two ` +
+            `ends of one board are different angles, so each needs its own jig block. The cut list carries both ` +
+            `bevels and both waste triangles on every brace row. ` +
+            `⚠ WHY THE BAND CANNOT BE CHASED HERE: a bay's angle is set by its height and the clear width across it, ` +
+            `and on a tapered panel that width is not one number — it grows from about ` +
+            `${formatLengthIn(
+              Math.min(...ringRoofFabricationGroups.map((group) => group.innerWidthIn)),
+              unitSystem,
+            )} at the courtyard to ` +
+            `${formatLengthIn(
+              Math.max(...ringRoofFabricationGroups.map((group) => group.outerWidthIn)),
+              unitSystem,
+            )} at the eave. An in-band diagonal across the wide end needs two to three times the rise one across ` +
+            `the narrow end needs, and a bay is one height. Narrower bays make the wide end worse, not better, and ` +
+            `the traverse count can only move in ODD steps because that is what leaves each chain on the opposite ` +
+            `joist from where it started. ` +
+            `⚠ IT IS A PREFERENCE, NOT A GATE — his "where possible", and he took a 1.7deg miss on a 24in deck ` +
+            `panel over doubling its girts to chase the band (2026-11-22). Shallower is also the efficient side for ` +
+            `a diaphragm. What is wanted from him is whether a miss this size is still acceptable on a ring, or ` +
+            `whether a tapered panel should get a different figure altogether.`,
+        });
+      }
     }
     entries.push({
       label: "A ring roof is drawn at the default pitch, because it has no pitch control of its own",
@@ -14708,7 +14763,7 @@ export default function LayoutEditor() {
         `dial.`,
     });
     return entries;
-  }, [footprint, ringRoofTakeoff, deckPanelTakeoff, unitSystem]);
+  }, [footprint, ringRoofTakeoff, ringRoofFabricationGroups, deckPanelTakeoff, unitSystem]);
 
   const girtBraceDodgeReviewEntries = useMemo(() => {
     const groups = deckPanelTakeoff.groups.filter(
@@ -22823,6 +22878,63 @@ export default function LayoutEditor() {
                             of space between the plate and the panel&apos;s own level seat.{" "}
                           </>
                         )}
+                        {group.bracing !== null && group.bracing.refusal === null && (
+                          <>
+                            <strong>
+                              It carries {group.bracing.pieceCount} diagonal
+                              {group.bracing.pieceCount === 1 ? "" : "s"} — one continuous zigzag between its two
+                              joists
+                            </strong>{" "}
+                            — {group.bracing.bayCount} bay
+                            {group.bracing.bayCount === 1 ? "" : "s"} of{" "}
+                            {new Set(group.bracing.traversesPerBay).size === 1
+                              ? `${group.bracing.traversesPerBay[0]} traverse${
+                                  group.bracing.traversesPerBay[0] === 1 ? "" : "s"
+                                } each`
+                              : `${group.bracing.traversesPerBay.join(" then ")} traverses`}
+                            , each bay at one angle: {Math.min(...group.bracing.anglesDeg).toFixed(1)}
+                            &deg;
+                            {group.bracing.anglesDeg.length > 1
+                              ? ` to ${Math.max(...group.bracing.anglesDeg).toFixed(1)}°`
+                              : ""}{" "}
+                            off the eave. Every bay carries an <em>odd</em> number of traverses, so its chain
+                            enters at one corner and leaves at the diagonally opposite one — which is what keeps
+                            every diagonal clear of every girt. <strong>So the girts sit on the bay boundaries</strong>,
+                            not on a plain 5ft stride: a girt off a bay boundary is a girt a diagonal runs into.{" "}
+                            <strong>
+                              ⚠ A traverse here needs TWO jig settings and is cut to its LONG POINT
+                            </strong>{" "}
+                            — both ends are cut flush on a joist and these joists are <em>raked</em>, so the two
+                            cuts are not the same angle and the board&apos;s two long edges are not the same length.{" "}
+                            <strong>
+                              ⚠ And those cuts run {group.bracing.minEndBevelDeg.toFixed(1)}&ndash;
+                              {group.bracing.maxEndBevelDeg.toFixed(1)}&deg; off square, which is STEEP
+                            </strong>{" "}
+                            — a deck roof panel&apos;s brace is cut at its own 30&ndash;45&deg; angle off the eave,
+                            because both its ends land on a joist that runs square to the eave. A diagonal here runs
+                            nearly <em>along</em>{" "}
+                            the raked joist it bears on, so each end comes off as a long
+                            feather rather than a short wedge. Every brace row in the cut list gives both bevels, the
+                            long point, and the waste triangle to build each end&apos;s jig block to. Traverses run{" "}
+                            {formatLengthIn(group.bracing.minTraverseLengthIn, unitSystem)} to{" "}
+                            {formatLengthIn(group.bracing.maxTraverseLengthIn, unitSystem)}: on a rectangular deck
+                            panel every traverse is one length, and on a tapered one the two directions differ
+                            because a board running with the splay reaches further than one running against it.{" "}
+                            {group.bracing.bandMissDeg > 1e-9 && (
+                              <>
+                                ⚠ Its worst bay sits {group.bracing.bandMissDeg.toFixed(1)}&deg; outside
+                                Tommy&apos;s 30–45&deg; band, which is reported rather than chased — his{" "}
+                                <em>&quot;where possible&quot;</em>. See the Review Log.{" "}
+                              </>
+                            )}
+                          </>
+                        )}
+                        {group.bracing !== null && group.bracing.refusal !== null && (
+                          <>
+                            <strong>⚠ THIS PANEL CARRIES NO DIAGONAL BRACING</strong>, and the reason is on the
+                            sheet rather than hidden: {group.bracing.refusal} See the Review Log.{" "}
+                          </>
+                        )}
                         Every anti-twist girt is cut to the panel&apos;s width <em>at its own station</em>, which
                         changes all the way down — one cut length for all of them would be right in at most one
                         place. Both lids are structural, as on every deck panel: a plywood skin faced with 2x4s laid
@@ -22855,7 +22967,19 @@ export default function LayoutEditor() {
                     }}
                     shearValue={{
                       status: "pending-BI-confirmation",
-                      note: "No shear figure either, and no diagonal bracing — the roof bracing figure is refused on a ring, for the same reason it is refused on an octagon. Whatever diaphragm value this panel has would come from its two plywood lids and their nailing.",
+                      note:
+                        group.bracing !== null && group.bracing.refusal === null
+                          ? `No shear figure for a tapered panel exists yet, but this one IS braced in its own ` +
+                            `plane: ${group.bracing.pieceCount} diagonal${
+                              group.bracing.pieceCount === 1 ? "" : "s"
+                            } in a continuous zigzag between its two joists, at ${Math.min(
+                              ...group.bracing.anglesDeg,
+                            ).toFixed(1)}-${Math.max(...group.bracing.anglesDeg).toFixed(
+                              1,
+                            )} degrees off the eave. Whatever diaphragm value it has comes from those, from its two ` +
+                            `plywood lids and from the girts' OSB webs, and nobody has put a number on the ` +
+                            `combination.`
+                          : "No shear figure either, and no diagonal bracing on this panel — see the sheet and the Review Log for why the figure could not be laid here. Whatever diaphragm value this panel has would come from its two plywood lids and their nailing.",
                     }}
                     role={role}
                   />

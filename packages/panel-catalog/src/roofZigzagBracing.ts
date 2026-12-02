@@ -84,9 +84,31 @@ export const ROOF_ZIGZAG_GIRT_THICKNESS_IN = ANTI_TWIST_WEB_THICKNESS_IN + PLATE
 const MAX_TRAVERSES_PER_BAY = 21;
 
 export interface RoofZigzagInput {
-  /** The joists' inner faces — the clear width a board really spans. */
+  /** The joists' inner faces — the clear width a board really spans, **read
+   *  at the braced region's own start** (`regionFromIn`, where a piece's
+   *  `y1In` is 0). On an unraked panel that is the clear width everywhere. */
   clearXFromIn: number;
   clearXToIn: number;
+  /**
+   * ⚠ **HOW FAR EACH JOIST'S INNER FACE MOVES ACROSS THE PANEL PER INCH OF
+   * SPAN — the one addition that lets a TAPERED panel carry this figure.**
+   *
+   * A ring roof panel's two joists are not parallel: they splay from the
+   * courtyard outward, so the clear width between them grows down the span
+   * (19 1/4in to 48in on the Square Courtyard, over a 151.8in span). Both
+   * default to 0, which is the rectangular deck panel and leaves every
+   * number this planner returns exactly as it was.
+   *
+   * ⚠ **A traverse's RUN is not the perpendicular width once these are
+   * non-zero.** A board from one raked joist to the other crosses a sheared
+   * strip, so its run is `(width + widthSlope x y) / (1 -+ slope x tan)` —
+   * longer than the perpendicular width when it runs WITH the lean, shorter
+   * when it runs against it. That is also why the two directions alternate
+   * in length on a raked panel where they are one length on a rectangular
+   * one.
+   */
+  clearXFromSlopePerIn?: number;
+  clearXToSlopePerIn?: number;
   /** The clear band on the panel's exterior face, from
    *  `roofBraceTopFaceClearZIn`. */
   regionFromIn: number;
@@ -103,6 +125,31 @@ export interface RoofZigzagInput {
   startAtFarJoist?: boolean;
 }
 
+/**
+ * ⚠ **ONE BAY'S OWN SOLVE, because a tapered panel's bays are not alike.**
+ *
+ * On a rectangular panel every bay sees the same clear width, so every bay
+ * takes the same traverse count at the same angle and this array is N copies
+ * of one row. On a ring panel the clear width grows down the span, so the
+ * narrow bay near the courtyard wants more, steeper traverses and the wide
+ * bay near the eave wants fewer, and each bay is solved on its own.
+ */
+export interface RoofZigzagBay {
+  index: number;
+  /** Where the bay starts in the braced region's own span. */
+  fromIn: number;
+  heightIn: number;
+  traverses: number;
+  /** The ONE angle every traverse in this bay sits at. */
+  angleDeg: number;
+  insetIn: number;
+  bandMissDeg: number;
+  /** The shortest and longest traverse in the bay — the same number on an
+   *  unraked panel, two numbers on a raked one. */
+  minLengthIn: number;
+  maxLengthIn: number;
+}
+
 export interface RoofZigzagPlan {
   /** Ready for `buildRoofBraceMembers` — x across the panel, y from the
    *  region's eave end. */
@@ -112,17 +159,31 @@ export interface RoofZigzagPlan {
   girtStationsIn: number[];
   bayCount: number;
   bayHeightIn: number;
+  /** ⚠ Every bay's own solve. On a rectangular panel they are identical and
+   *  the scalars below say the same thing; on a tapered one THIS is the
+   *  truth and the scalars are the first bay's. */
+  bays: RoofZigzagBay[];
+  /** ⚠ The FIRST bay's count. Identical in every bay on a rectangular
+   *  panel; on a tapered panel read `bays`. */
   traversesPerBay: number;
   /** How far the chain is held off each bay's two ends so a board's CORNERS
-   *  clear the girts — `(boardWidth/2) / cos(angle)`. */
+   *  clear the girts — `(boardWidth/2) / cos(angle)`. The first bay's. */
   insetIn: number;
-  /** The one angle off the eave every piece in the panel sits at. */
+  /** The first bay's angle off the eave. */
   angleDeg: number;
+  /** The shallowest and steepest angle any bay of this panel sits at. */
+  minAngleDeg: number;
+  maxAngleDeg: number;
+  /** The shortest and longest traverse anywhere in the panel. */
+  minTraverseLengthIn: number;
+  maxTraverseLengthIn: number;
   /** How far two boards at a node are pulled apart along the joist so their
-   *  corners touch rather than overlap — a full end face, `width/cos(angle)`. */
+   *  corners touch rather than overlap — a full end face, `width/cos(angle)`.
+   *  The first bay's. */
   stepIn: number;
-  /** 0 when the angle is inside his 30-45 band; otherwise how far outside, in
-   *  degrees. A MISS IS REPORTED, never refused — his *"where possible"*. */
+  /** 0 when every bay's angle is inside his 30-45 band; otherwise how far the
+   *  WORST bay falls outside, in degrees. A MISS IS REPORTED, never refused —
+   *  his *"where possible"*. */
   bandMissDeg: number;
   /** In words, never an empty list standing in for "nothing to say". */
   refusal: string | null;
@@ -133,13 +194,31 @@ const nothing = (refusal: string): RoofZigzagPlan => ({
   girtStationsIn: [],
   bayCount: 0,
   bayHeightIn: 0,
+  bays: [],
   traversesPerBay: 0,
   insetIn: 0,
   angleDeg: 0,
+  minAngleDeg: 0,
+  maxAngleDeg: 0,
+  minTraverseLengthIn: 0,
+  maxTraverseLengthIn: 0,
   stepIn: 0,
   bandMissDeg: 0,
   refusal,
 });
+
+/** One traverse as the walk works it out, before it becomes a piece. */
+interface Traverse {
+  y1In: number;
+  y2In: number;
+  runIn: number;
+  fromFar: boolean;
+  /** How far this board's corners reach past each of its own endpoints along
+   *  the span. Equal to each other, and to every other traverse's, only on an
+   *  unraked panel. */
+  halfReachStartIn: number;
+  halfReachEndIn: number;
+}
 
 /**
  * Lay the chain in one roof panel.
@@ -150,11 +229,21 @@ const nothing = (refusal: string): RoofZigzagPlan => ({
  * so a panel needs only its own clear band and its own clear width — which is
  * what collapses a 48ft plane from 25 distinct parts to the two or three its
  * widths really give.
+ *
+ * ⚠ **AND IT IS WHY A TAPERED RING PANEL CAN CARRY IT AT ALL.** The deck
+ * roof's own path (`planRoofRunBracing`) refuses a mitred run outright,
+ * because it lays ONE figure on the run's full rectangle and a panel pulled
+ * back from that rectangle would get boards hanging past the building. A ring
+ * panel is not pulled back from anything — its two joists ARE its shape — so
+ * once this planner knows their rake it can lay the chain inside the real
+ * quadrilateral and every board lands on a joist by construction.
  */
 export function planRoofZigzag(input: RoofZigzagInput): RoofZigzagPlan {
   const {
     clearXFromIn,
     clearXToIn,
+    clearXFromSlopePerIn: pSlope = 0,
+    clearXToSlopePerIn: qSlope = 0,
     regionFromIn,
     regionToIn,
     maxBayIn = ROOF_ZIGZAG_MAX_BAY_IN,
@@ -162,10 +251,11 @@ export function planRoofZigzag(input: RoofZigzagInput): RoofZigzagPlan {
     startAtFarJoist = false,
   } = input;
 
-  const clearWidthIn = clearXToIn - clearXFromIn;
+  const widthAtZeroIn = clearXToIn - clearXFromIn;
+  const widthSlopeIn = qSlope - pSlope;
   const bandIn = regionToIn - regionFromIn;
 
-  if (!(clearWidthIn > 0)) {
+  if (!(widthAtZeroIn > 0)) {
     return nothing(
       "⚠ This roof panel is NOT braced. Its joists leave no clear width between them, so there is nowhere for a diagonal to run.",
     );
@@ -173,6 +263,15 @@ export function planRoofZigzag(input: RoofZigzagInput): RoofZigzagPlan {
   if (!(bandIn > 0)) {
     return nothing(
       "⚠ This roof panel is NOT braced. Its end lids leave no clear band on the exterior face, so there is nothing to lay a figure on.",
+    );
+  }
+  if (!(widthAtZeroIn + widthSlopeIn * bandIn > 0)) {
+    return nothing(
+      `⚠ This roof panel is NOT braced. Its joists converge to nothing inside the braced band: ${widthAtZeroIn.toFixed(
+        2,
+      )}in of clear width at the band's start closes to ${(widthAtZeroIn + widthSlopeIn * bandIn).toFixed(
+        2,
+      )}in at its end, so a diagonal there would have no run.`,
     );
   }
 
@@ -185,6 +284,10 @@ export function planRoofZigzag(input: RoofZigzagInput): RoofZigzagPlan {
       `⚠ This roof panel is NOT braced. Dividing its ${bandIn.toFixed(2)}in clear band into ${bayCount} bays under ${maxBayIn}in leaves no room between the ${girtCount} girts.`,
     );
   }
+
+  /** Each joist's inner face at a position in the braced region's own span. */
+  const xFromAt = (yIn: number) => clearXFromIn + pSlope * yIn;
+  const xToAt = (yIn: number) => clearXToIn + qSlope * yIn;
 
   /* ⚠ **A BOARD'S CORNER REACHES PAST ITS OWN ENDPOINT, and that governs
      BOTH ends of a bay AND every joint in between.**
@@ -202,80 +305,131 @@ export function planRoofZigzag(input: RoofZigzagInput): RoofZigzagPlan {
      just touch. That separation is a full end face, `width / cos(angle)`, and
      it really does vary with the angle exactly as he says.
 
-     The chain therefore advances by a rise AND a step at every node, which is
-     what makes this a fixed point: the step depends on the angle, the angle
-     on the rise, and the rise on the step. Solved per candidate n below. */
-  const halfReachAt = (deg: number) => PLATE_2X4_WIDTH_IN / 2 / Math.cos((deg * Math.PI) / 180);
-
+     ⚠ **THE BAY IS SOLVED FOR ITS ANGLE, NOT FOR ITS RISE, and on an unraked
+     panel the two are the same equation.** Fixing ONE angle per bay is what
+     keeps a tapered panel's bay down to one jig setting: every traverse in it
+     is cut at the same bevel and only the lengths alternate. Walking the
+     chain at a trial angle gives a bay height that rises strictly with that
+     angle — a steeper traverse rises more AND reaches further across a
+     widening panel — so the angle that closes the bay exactly is found by
+     bisection. With both slopes 0 the walk reduces to
+     `rise = bayHeight / n - 2 x halfReach`, which is the fixed point this
+     used to solve directly, and a test pins the two against each other. */
   /**
-   * For n traverses in a bay: a half reach of lead-in, then n rises with a
-   * full end face of step between consecutive ones, then a half reach of
-   * lead-out. That makes `rise = bayHeight / n - 2 * halfReach`.
+   * ⚠⚠ **HOW FAR A BOARD'S CORNERS REACH PAST ITS OWN ENDPOINT ALONG THE
+   * SPAN — and on a RAKED joist it is not `(width/2) / cos(angle)`.**
+   *
+   * That formula is the z-extent of an end face cut on a plane of CONSTANT X.
+   * A raked joist's face is a tilted line, so the end face is tilted with it
+   * and its reach along the span changes: measured out, it is
+   * `(width/2) x sec(angle) / |s - slope x tan(angle)|`, where `s` is +1 when
+   * the board runs toward the far joist and -1 when it runs back. With
+   * `slope` 0 it collapses to the old `(width/2) / cos(angle)`.
+   *
+   * ⚠ **The two ends of ONE board do not share it**, because they are cut on
+   * two different joists. Getting this wrong is not subtle and not invisible:
+   * laying the chain with one inset everywhere put four overlapping member
+   * pairs in a ring panel — two boards burying their corners in each other at
+   * a node, and two more driven into the girt at a bay boundary. The whole
+   * point of the inset is that those corners only TOUCH.
    */
-  const settle = (n: number): { halfReachIn: number; riseIn: number; deg: number } | null => {
-    let halfReachIn = 0;
-    for (let k = 0; k < 80; k++) {
-      const riseIn = bayHeightIn / n - 2 * halfReachIn;
-      if (riseIn <= 0) return null;
-      const deg = (Math.atan(riseIn / clearWidthIn) * 180) / Math.PI;
-      const next = halfReachAt(deg);
-      if (Math.abs(next - halfReachIn) < 1e-14) {
-        halfReachIn = next;
-        break;
-      }
-      halfReachIn = next;
-    }
-    const riseIn = bayHeightIn / n - 2 * halfReachIn;
-    if (riseIn <= 0) return null;
-    return { halfReachIn, riseIn, deg: (Math.atan(riseIn / clearWidthIn) * 180) / Math.PI };
+  const halfReachIn = (tanT: number, s: number, slopeIn: number): number | null => {
+    const denominator = Math.abs(s - slopeIn * tanT);
+    if (!(denominator > 1e-9)) return null;
+    return ((PLATE_2X4_WIDTH_IN / 2) * Math.sqrt(1 + tanT * tanT)) / denominator;
   };
 
-  /* ⚠ **THE BAND IS A PREFERENCE, NOT A GATE** — his *"where possible"*. The
-     smallest odd count inside it wins; if none is, the closest one is taken
-     and the miss is REPORTED rather than the panel refused. On a 24in field
-     panel his corner-to-corner rule puts three traverses at 28.3deg, 1.7deg
-     under the band, and he chose that over doubling the girts to chase it
-     (2026-11-22). Shallower is also the efficient side for a diaphragm: a
-     flatter diagonal puts more of its axial force along the plane. */
-  let traversesPerBay = 0;
-  let angleDeg = 0;
-  let insetIn = 0;
-  let riseIn = 0;
-  let bandMissDeg = 0;
-  let bestMiss = Number.POSITIVE_INFINITY;
+  const walk = (
+    n: number,
+    tanT: number,
+    bayFromIn: number,
+    firstAtFar: boolean,
+  ): { consumedIn: number; traverses: Traverse[] } | null => {
+    const traverses: Traverse[] = [];
+    let yIn = bayFromIn;
+    let atFar = firstAtFar;
+    for (let t = 0; t < n; t++) {
+      /* The board leaves the joist it is standing on and arrives at the other
+         one, so its two end faces are cut on two different rakes. */
+      const s = atFar ? -1 : 1;
+      const leavesSlope = atFar ? qSlope : pSlope;
+      const arrivesSlope = atFar ? pSlope : qSlope;
+      const halfReachStartIn = halfReachIn(tanT, s, leavesSlope);
+      const halfReachEndIn = halfReachIn(tanT, s, arrivesSlope);
+      if (halfReachStartIn === null || halfReachEndIn === null) return null;
 
-  for (let n = 1; n <= MAX_TRAVERSES_PER_BAY; n += 2) {
-    const got = settle(n);
-    if (got === null) continue;
-    const miss =
-      got.deg > ROOF_ZIGZAG_MAX_ANGLE_DEG
-        ? got.deg - ROOF_ZIGZAG_MAX_ANGLE_DEG
-        : got.deg < ROOF_ZIGZAG_MIN_ANGLE_DEG
-          ? ROOF_ZIGZAG_MIN_ANGLE_DEG - got.deg
-          : 0;
-    if (miss === 0) {
-      traversesPerBay = n;
-      angleDeg = got.deg;
-      insetIn = got.halfReachIn;
-      riseIn = got.riseIn;
-      bandMissDeg = 0;
-      break;
+      const y1In = yIn + halfReachStartIn;
+      /* ⚠ The numerator is the clear width at the traverse's STARTING node
+         and the denominator is what the lean does to it. Running toward the
+         far joist, that joist runs away at `qSlope`; running back toward the
+         near one, the near joist runs away at `pSlope`. A denominator at or
+         below zero means the board is PARALLEL to the joist it is reaching
+         for and never meets it — real geometry on a steeply raked panel, and
+         the reason the search is bounded rather than trusted. */
+      const numeratorIn = widthAtZeroIn + widthSlopeIn * y1In;
+      const denominator = atFar ? 1 + pSlope * tanT : 1 - qSlope * tanT;
+      if (!(numeratorIn > 0) || !(denominator > 1e-9)) return null;
+      const runIn = numeratorIn / denominator;
+      const riseIn = runIn * tanT;
+      traverses.push({
+        y1In,
+        y2In: y1In + riseIn,
+        runIn,
+        fromFar: atFar,
+        halfReachStartIn,
+        halfReachEndIn,
+      });
+      yIn = y1In + riseIn + halfReachEndIn;
+      atFar = !atFar;
     }
-    if (miss < bestMiss) {
-      bestMiss = miss;
-      traversesPerBay = n;
-      angleDeg = got.deg;
-      insetIn = got.halfReachIn;
-      riseIn = got.riseIn;
-      bandMissDeg = miss;
-    }
-  }
+    const last = traverses[n - 1]!;
+    return { consumedIn: last.y2In + last.halfReachEndIn - bayFromIn, traverses };
+  };
 
-  if (traversesPerBay === 0) {
-    return nothing(
-      `⚠ This roof panel is NOT braced. No odd number of traverses leaves any rise at all across its ${clearWidthIn.toFixed(2)}in clear width in a ${bayHeightIn.toFixed(2)}in bay — the end faces alone fill the bay.`,
-    );
-  }
+  /** The steepest trial angle at which a board is still not parallel to any
+   *  of the four joist faces it has to meet or leave, so neither the run nor
+   *  the half reach ever walks into the parallel case. */
+  const tanCeiling = (() => {
+    let ceiling = Math.tan((89.5 * Math.PI) / 180);
+    for (const slope of [pSlope, qSlope]) {
+      if (slope !== 0) ceiling = Math.min(ceiling, 0.999 / Math.abs(slope));
+    }
+    return ceiling;
+  })();
+
+  /** The angle that closes one bay with `n` traverses, or null when none in
+   *  range does. */
+  const settle = (
+    n: number,
+    bayFromIn: number,
+    firstAtFar: boolean,
+  ): { tanT: number; deg: number; traverses: Traverse[] } | null => {
+    let loTan = 1e-12;
+    let hiTan = tanCeiling;
+    const lo = walk(n, loTan, bayFromIn, firstAtFar);
+    const hi = walk(n, hiTan, bayFromIn, firstAtFar);
+    if (lo === null || hi === null) return null;
+    if (lo.consumedIn >= bayHeightIn) return null;
+    if (hi.consumedIn <= bayHeightIn) return null;
+    for (let k = 0; k < 200; k++) {
+      const midTan = (loTan + hiTan) / 2;
+      const mid = walk(n, midTan, bayFromIn, firstAtFar);
+      if (mid === null || mid.consumedIn > bayHeightIn) hiTan = midTan;
+      else loTan = midTan;
+      if (hiTan - loTan < 1e-15 * Math.max(1, hiTan)) break;
+    }
+    const tanT = (loTan + hiTan) / 2;
+    const got = walk(n, tanT, bayFromIn, firstAtFar);
+    if (got === null) return null;
+    return { tanT, deg: (Math.atan(tanT) * 180) / Math.PI, traverses: got.traverses };
+  };
+
+  const missFor = (deg: number) =>
+    deg > ROOF_ZIGZAG_MAX_ANGLE_DEG
+      ? deg - ROOF_ZIGZAG_MAX_ANGLE_DEG
+      : deg < ROOF_ZIGZAG_MIN_ANGLE_DEG
+        ? ROOF_ZIGZAG_MIN_ANGLE_DEG - deg
+        : 0;
 
   const pitchIn = bayHeightIn + girtThicknessIn;
   const girtStationsIn: number[] = [];
@@ -283,43 +437,114 @@ export function planRoofZigzag(input: RoofZigzagInput): RoofZigzagPlan {
     girtStationsIn.push(regionFromIn + b * pitchIn + bayHeightIn);
   }
 
-  const stepIn = 2 * insetIn;
   const pieces: RoofBracePiece[] = [];
+  const bays: RoofZigzagBay[] = [];
   let atFarJoist = startAtFarJoist;
 
   for (let bay = 0; bay < bayCount; bay++) {
-    const bayStartIn = bay * pitchIn;
-    for (let t = 0; t < traversesPerBay; t++) {
-      const fromFar = atFarJoist;
+    const bayFromIn = bay * pitchIn;
+
+    /* ⚠ **THE BAND IS A PREFERENCE, NOT A GATE** — his *"where possible"*.
+       The smallest odd count inside it wins; if none is, the closest one is
+       taken and the miss is REPORTED rather than the panel refused. On a 24in
+       field panel his corner-to-corner rule puts three traverses at 28.3deg,
+       1.7deg under the band, and he chose that over doubling the girts to
+       chase it (2026-11-22). Shallower is also the efficient side for a
+       diaphragm: a flatter diagonal puts more of its axial force along the
+       plane. */
+    /* ⚠⚠ **AND THE BAY MAY TURN THE CHAIN ROUND TO GET INSIDE THE BAND —
+       which costs nothing on a rectangular panel and is worth a lot on a
+       raked one.**
+
+       On an unraked panel the two directions are mirror images, so this loop
+       finds the same angle either way and the continuous one wins the tie:
+       every number is as it was. On a raked panel they are NOT mirrors. A
+       board running WITH the lean has its run multiplied by
+       `1 / (1 - slope x tan)` and a board running against it divided, so one
+       direction can climb a bay that the other cannot reach at any angle the
+       joists allow — measured on the Square Courtyard, inheriting the
+       direction left bays at 15.3deg where turning round reaches 28deg, and
+       the worst band miss on the tile fell from 14.8deg. */
+    let chosen:
+      | { n: number; startAtFar: boolean; got: NonNullable<ReturnType<typeof settle>>; miss: number }
+      | null = null;
+    for (let n = 1; n <= MAX_TRAVERSES_PER_BAY; n += 2) {
+      for (const startAtFar of [atFarJoist, !atFarJoist]) {
+        const got = settle(n, bayFromIn, startAtFar);
+        if (got === null) continue;
+        const miss = missFor(got.deg);
+        /* The continuous direction is tried first, so a strict improvement is
+           what it takes to turn the chain round. */
+        if (chosen === null || miss < chosen.miss - 1e-12) chosen = { n, startAtFar, got, miss };
+        if (chosen.miss === 0) break;
+      }
+      if (chosen !== null && chosen.miss === 0) break;
+    }
+
+    if (chosen === null) {
+      return nothing(
+        `⚠ This roof panel is NOT braced. No odd number of traverses closes its ${bayHeightIn.toFixed(
+          2,
+        )}in bay ${bay + 1} across the ${(widthAtZeroIn + widthSlopeIn * bayFromIn).toFixed(
+          2,
+        )}in of clear width there — the end faces alone fill the bay, or its joists lean too hard for a diagonal to reach them.`,
+      );
+    }
+
+    let minLengthIn = Number.POSITIVE_INFINITY;
+    let maxLengthIn = 0;
+    atFarJoist = chosen.startAtFar;
+    for (const [t, traverse] of chosen.got.traverses.entries()) {
+      const lengthIn = Math.hypot(traverse.runIn, traverse.y2In - traverse.y1In);
+      minLengthIn = Math.min(minLengthIn, lengthIn);
+      maxLengthIn = Math.max(maxLengthIn, lengthIn);
       pieces.push({
         figure: "zigzag",
         bayIndex: bay,
         braceIndex: t,
         pieceIndex: 1,
         pieceCount: 1,
-        x1In: fromFar ? clearXToIn : clearXFromIn,
-        y1In: bayStartIn + insetIn + t * (riseIn + stepIn),
-        x2In: fromFar ? clearXFromIn : clearXToIn,
-        y2In: bayStartIn + insetIn + t * (riseIn + stepIn) + riseIn,
+        x1In: traverse.fromFar ? xToAt(traverse.y1In) : xFromAt(traverse.y1In),
+        y1In: traverse.y1In,
+        x2In: traverse.fromFar ? xFromAt(traverse.y2In) : xToAt(traverse.y2In),
+        y2In: traverse.y2In,
       });
       atFarJoist = !atFarJoist;
     }
-    /* ⚠ No flip between bays, deliberately: an ODD traverse count has already
-       left the chain on the opposite joist, so the next bay simply carries on
-       from where this one finished. That continuity is the whole reason the
-       count is odd. */
+
+    bays.push({
+      index: bay,
+      fromIn: bayFromIn,
+      heightIn: bayHeightIn,
+      traverses: chosen.n,
+      angleDeg: chosen.got.deg,
+      insetIn: chosen.got.traverses[0]!.halfReachStartIn,
+      bandMissDeg: chosen.miss,
+      minLengthIn,
+      maxLengthIn,
+    });
+    /* ⚠ No flip between bays beyond the one each traverse already did: an ODD
+       traverse count has left the chain on the opposite joist, so the next bay
+       simply carries on from where this one finished. That continuity is the
+       whole reason the count is odd. */
   }
 
+  const first = bays[0]!;
   return {
     pieces,
     girtStationsIn,
     bayCount,
     bayHeightIn,
-    traversesPerBay,
-    insetIn,
-    angleDeg,
-    stepIn,
-    bandMissDeg,
+    bays,
+    traversesPerBay: first.traverses,
+    insetIn: first.insetIn,
+    angleDeg: first.angleDeg,
+    minAngleDeg: Math.min(...bays.map((b) => b.angleDeg)),
+    maxAngleDeg: Math.max(...bays.map((b) => b.angleDeg)),
+    minTraverseLengthIn: Math.min(...bays.map((b) => b.minLengthIn)),
+    maxTraverseLengthIn: Math.max(...bays.map((b) => b.maxLengthIn)),
+    stepIn: 2 * first.insetIn,
+    bandMissDeg: Math.max(...bays.map((b) => b.bandMissDeg)),
     refusal: null,
   };
 }

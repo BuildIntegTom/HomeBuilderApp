@@ -143,7 +143,14 @@ describe("both ends cut on the panel's own side face", () => {
   it("refuses a piece with no length and one that runs straight up the panel", () => {
     expect(() => roofBraceBoardCornersIn(4, 10, 4, 10, PLATE_2X4_WIDTH_IN)).toThrow(/no length/);
     expect(() => roofBraceBoardCornersIn(4, 10, 4, 30, PLATE_2X4_WIDTH_IN)).toThrow(
-      /runs straight up the panel/,
+      /runs PARALLEL to the joist face/,
+    );
+    /* ⚠ And the same refusal for a board that is diagonal but parallel to a
+       RAKED joist — which is the case a ring panel can really reach, and the
+       reason the message no longer says "straight up the panel". The board
+       runs 20 across and 20 up; a joist face at slope 1 is the same line. */
+    expect(() => roofBraceBoardCornersIn(4, 10, 24, 30, PLATE_2X4_WIDTH_IN, 1, 0)).toThrow(
+      /runs PARALLEL to the joist face/,
     );
   });
 
@@ -218,7 +225,7 @@ describe("the piece stops at the joists, not at the seam", () => {
         clearXFromIn: 12,
         clearXToIn: 12,
       }),
-    ).toThrow(/leaves nothing between the joists/);
+    ).toThrow(/leaves nothing between the joist faces/);
   });
 });
 

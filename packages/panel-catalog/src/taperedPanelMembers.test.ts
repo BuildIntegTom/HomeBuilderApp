@@ -418,3 +418,161 @@ describe("⚠⚠ a ring roof panel's end cuts", () => {
     expect(Math.abs(built.startJoistCutLengthIn - built.endJoistCutLengthIn)).toBeGreaterThan(1);
   });
 });
+
+/**
+ * ⚠⚠ **A RING ROOF PANEL'S DIAPHRAGM FIGURE — the last of the three things
+ * the courtyard roof audit left open, built 2026-12-01.**
+ *
+ * Before this a ring roof panel had its joists, its two structural lids, its
+ * anti-twist girts and (from the same morning) its two end cuts, and nothing
+ * diagonal at all: nothing in it resisted racking in the plane of the roof,
+ * while every deck roof plane had carried the zigzag since 2026-11-22.
+ */
+describe("⚠⚠ a ring roof panel's bracing", () => {
+  const bracesOf = (members: ReturnType<typeof buildTaperedPanelMembers>["members"]) =>
+    members.filter((m) => m.role === "brace");
+
+  it("⚠ is ON by default for a pitched ROOF panel, and `braced: false` is byte-identical to before", () => {
+    const on = buildTaperedPanelMembers(MID);
+    const off = buildTaperedPanelMembers({ ...MID, braced: false });
+    expect(on.bracing).not.toBeNull();
+    expect(on.bracing!.refusal).toBeNull();
+    expect(bracesOf(on.members).length).toBeGreaterThan(0);
+    expect(off.bracing).toBeNull();
+    expect(bracesOf(off.members)).toHaveLength(0);
+    /* Everything that is not a brace is the same board in the same place: the
+       figure ADDS members and moves the girts, and touches nothing else. */
+    const notBrace = (m: { role: string }) => m.role !== "brace";
+    expect(JSON.stringify(on.members.filter(notBrace).filter((m) => !m.memberId.includes("anti_twist")))).toBe(
+      JSON.stringify(off.members.filter((m) => !m.memberId.includes("anti_twist"))),
+    );
+  });
+
+  it("⚠ is never asked for on a FLOOR panel, or on a roof with no pitch", () => {
+    const floor = buildTaperedPanelMembers({ ...MID, kind: "floor" });
+    expect(floor.bracing).toBeNull();
+    expect(bracesOf(floor.members)).toHaveLength(0);
+    const flat = buildTaperedPanelMembers({ kind: "roof", innerWidthIn: 19.25, outerWidthIn: 48, depthIn: DEPTH, lengthIn: 151.79 });
+    expect(flat.bracing).toBeNull();
+    expect(bracesOf(flat.members)).toHaveLength(0);
+  });
+
+  /**
+   * ⚠⚠ **NOTHING OVERLAPS ANYTHING, at a facet's middle AND at its hip.** The
+   * figure shares the panel's outermost 1 1/2in with the girts' own ties and
+   * their OSB webs, so the only thing keeping them apart is that the girts
+   * sit on the figure's own bay boundaries and every board's corners are held
+   * off them. Four pairs overlapped the first time this ran.
+   */
+  it("⚠⚠ puts nothing inside anything — panel, cap, braces, girts, both panels", () => {
+    for (const options of [MID, HIP]) {
+      const built = buildTaperedPanelMembers(options);
+      expect(built.refusal).toBeNull();
+      expect(bracesOf(built.members).length).toBeGreaterThan(0);
+      expect(overlappingMemberPairs(built.members)).toEqual([]);
+      expect(overlappingMemberPairs([...built.members, ...buildTaperedPanelCapMembers(options)])).toEqual([]);
+    }
+  });
+
+  /**
+   * ⚠ **THE GIRTS MOVE ONTO THE FIGURE, which is the point of planning it
+   * first.** A girt off a bay boundary is a girt a diagonal runs into — the
+   * same rule `planRoofRunBracing` hands a rectangular panel through
+   * `girtStationsIn`. On this panel they are no longer on a plain 5ft stride
+   * from the tall-end cut.
+   */
+  it("⚠ sits its anti-twist girts on the figure's bay boundaries, not on a stride", () => {
+    const braced = buildTaperedPanelMembers(MID);
+    const unbraced = buildTaperedPanelMembers({ ...MID, braced: false });
+    const webZs = (built: typeof braced) =>
+      built.members.filter((m) => m.memberId.endsWith("_web")).map((m) => m.position.zIn);
+    expect(webZs(braced)).not.toEqual(webZs(unbraced));
+    /* There are exactly as many girts as there are bay boundaries. */
+    expect(webZs(braced)).toHaveLength(braced.bracing!.bayCount - 1);
+    /* And his 5ft maximum still holds, measured gap by gap rather than
+       trusted from the spacing they were placed at. */
+    const sorted = [...webZs(braced)].sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++) expect(sorted[i]! - sorted[i - 1]!).toBeLessThanOrEqual(60 + 1e-9);
+  });
+
+  /**
+   * ⚠ **A BRACE LIES FLAT IN THE PANEL'S EXTERIOR 1 1/2in, and `yIn` is
+   * measured FROM the exterior face.** The deck roof put every roof brace on
+   * the INTERIOR for months on exactly this premise being inverted, and it
+   * was invisible to every gate but Tommy's own eye.
+   */
+  it("⚠ lays every brace flat in the panel's exterior 1 1/2in", () => {
+    const built = buildTaperedPanelMembers(MID);
+    for (const brace of bracesOf(built.members)) {
+      expect(brace.position.yIn).toBeCloseTo(0.75, 9);
+      expect(brace.actualDimsIn.thicknessIn).toBeCloseTo(1.5, 9);
+      expect(brace.actualDimsIn.widthIn).toBeCloseTo(3.5, 9);
+      expect(brace.position.trapezoidCornersIn).toHaveLength(4);
+    }
+  });
+
+  /**
+   * ⚠⚠ **TWO JIG SETTINGS AND A LONG POINT, where a deck roof's brace has one
+   * setting and no long point at all.** Both ends are cut flush on a joist;
+   * these joists are RAKED and not parallel to each other, so the two cuts
+   * diverge. A cut list that printed the centreline length here would
+   * under-cut the board.
+   */
+  it("⚠⚠ cuts a raked brace at TWO bevels, and to a long point past its centreline", () => {
+    const built = buildTaperedPanelMembers(HIP);
+    const braces = bracesOf(built.members);
+    expect(braces.length).toBeGreaterThan(0);
+    for (const brace of braces) {
+      const corners = brace.position.trapezoidCornersIn!;
+      const lowIn = Math.hypot(corners[1]!.xIn - corners[0]!.xIn, corners[1]!.zIn - corners[0]!.zIn);
+      const highIn = Math.hypot(corners[2]!.xIn - corners[3]!.xIn, corners[2]!.zIn - corners[3]!.zIn);
+      /* The two long edges differ, which is what a long point MEANS. */
+      expect(Math.abs(lowIn - highIn)).toBeGreaterThan(0.01);
+      expect(brace.actualDimsIn.lengthIn).toBeCloseTo(Math.max(lowIn, highIn), 9);
+      expect(brace.notes).toMatch(/TWO jig settings/);
+      expect(brace.notes).toMatch(/LONG POINT/);
+    }
+  });
+
+  it("reports its angles, its bays and its band miss rather than hiding them", () => {
+    const built = buildTaperedPanelMembers(MID);
+    const bracing = built.bracing!;
+    expect(bracing.refusal).toBeNull();
+    expect(bracing.pieceCount).toBe(bracing.traversesPerBay.reduce((n, t) => n + t, 0));
+    expect(bracing.anglesDeg).toHaveLength(bracing.bayCount);
+    for (const traverses of bracing.traversesPerBay) expect(traverses % 2).toBe(1);
+    /* A tapered panel cannot hold his whole band in one bay height — the
+       clear width across it is not one number — so the miss is real and
+       reported. It is small, and the Review Log carries the why. */
+    expect(bracing.bandMissDeg).toBeGreaterThanOrEqual(0);
+    expect(bracing.bandMissDeg).toBeLessThan(10);
+    expect(bracing.maxTraverseLengthIn).toBeGreaterThan(bracing.minTraverseLengthIn);
+    /* No board reaches out of the braced region into an end lid. */
+    expect(bracing.lidBiteIn).toBeCloseTo(0, 9);
+  });
+
+  /**
+   * ⚠ **REPORTED, NEVER REFUSED.** A panel whose braced band is too short for
+   * the figure keeps its joists, its lids and its girts and says in words
+   * that it has no diagonals — the house pattern for a part that is wanted
+   * and cannot be built.
+   */
+  it("⚠ keeps its other members and REPORTS a refusal when the figure cannot be laid", () => {
+    /* A panel whose joists CONVERGE: 60in of width at the courtyard closing
+       to 3in at the eave over a 40in rafter. It frames — its narrow end still
+       holds two joists — and the two joists meet before the braced band ends,
+       so there is nowhere inside it for a diagonal to run. */
+    const pinched = buildTaperedPanelMembers({
+      ...MID,
+      innerWidthIn: 60,
+      outerWidthIn: 3.1,
+      lengthIn: 40,
+    });
+    expect(pinched.refusal).toBeNull();
+    expect(pinched.members.length).toBeGreaterThan(0);
+    expect(bracesOf(pinched.members)).toHaveLength(0);
+    expect(pinched.bracing).not.toBeNull();
+    expect(pinched.bracing!.refusal).toMatch(/NOT braced/);
+    expect(pinched.bracing!.pieceCount).toBe(0);
+  });
+});
