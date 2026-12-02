@@ -424,6 +424,7 @@ import {
   ROOF_CATCHER_BEAM_MAX_SPAN_IN,
   decideRoofForm,
   MAX_PANEL_LENGTH_IN,
+  maxRingRoofPitchIn12,
   roofPanelLengthForGroundRunIn,
   FLOOR_ROOF_MIN_PANEL_WIDTH_IN,
   overlappingMemberPairs,
@@ -724,6 +725,25 @@ const WALL_PANEL_SLOT_TYPES = new Set(["corner", "safety-oct-corner", "standard"
  * that was never chosen as one — it was picked so the ridge always sat
  * above the eave, and only became a 24:12 roof once gables auto-spawned. */
 const DEFAULT_ROOF_PITCH_IN12 = 4;
+/**
+ * ⚠⚠ **HOW STEEP A RING ROOF MAY BE ASKED FOR — his number, 2026-12-01.**
+ *
+ * > *"Pitch dial probably should be fairly limited to not go over... Maybe
+ * > 9/12? Depends on what think think would be a good line to draw for shop
+ * > build ability."*
+ *
+ * It is a PREFERENCE, and it is not the binding limit on most rings —
+ * `maxRingRoofPitchIn12` is, and it is derived from his own 18ft maximum
+ * panel. A 12ft ring could geometrically take 13:12; a 14ft ring tops out at
+ * exactly 9:12 and a 16ft one at 6:12. So this caps the dial and the ring's
+ * own width caps it again, lower, whenever the ring is wide.
+ *
+ * ⚠ It does NOT touch `ROOF_PITCH_OPTIONS_IN12`, which is the gable
+ * roof's dial and still runs to 12:12. A gable roof splits at a ridge, so
+ * its panel is half the building rather than the whole ring, and narrowing
+ * it would change existing projects drawn at 10, 11 or 12.
+ */
+const RING_ROOF_MAX_PITCH_IN12 = 9;
 
 /* ⚠ U3 — `FootprintCanvas`'s own stage size, and a SIXTH copy of the number
    `elevationViewport.ts` already calls "five copies of the same problem".
@@ -1508,6 +1528,23 @@ export default function LayoutEditor() {
      rather than why it is the default. On a rectangle the two are the same
      roof. */
   const [roofCutToFootprint, setRoofCutToFootprint] = useState(true);
+  /**
+   * ⚠⚠ **A RING ROOF'S PITCH — the dial, 2026-12-02.**
+   *
+   * > *"bracing sounds great let's do that and pitch dial soon after."*
+   *
+   * Every other roof in this app reads its pitch off the gable walls' own
+   * rise, through `roofTrussLayoutContext`. A ring has no gable ends — they
+   * are blocked on it, because there is no pair of opposite walls for a
+   * roof-catcher beam to span — so there was nothing to read a pitch off and
+   * every courtyard in the app was drawn at `DEFAULT_ROOF_PITCH_IN12`: a
+   * default nobody chose, deciding the panel length, the roof area, the
+   * price and how far the inner ring stands above the outer one.
+   *
+   * ⚠ It starts AT that default, so every courtyard already drawn reopens
+   * as the same building. The dial moves it; nothing moves it silently.
+   */
+  const [ringRoofPitchIn12, setRingRoofPitchIn12] = useState(DEFAULT_ROOF_PITCH_IN12);
   /* ⚠ **B15 — which pattern the wall brace overlay lays.** It really is
      one setting for the whole building: the overlay pairs panels along a
      wall, and two walls on different patterns would meet at a corner with
@@ -3128,6 +3165,7 @@ export default function LayoutEditor() {
       densityLbFt3,
       gableEndsFullHeight,
       roofCutToFootprint,
+      ringRoofPitchIn12,
       wallBracePattern,
       wallHeightFt,
       maxPanelHeightIn,
@@ -3319,7 +3357,11 @@ export default function LayoutEditor() {
        one now re-draws it the new way — the alternative is a silent
        second default that nobody can see in the UI. */
     setGableEndsFullHeight(s.gableEndsFullHeight ?? true);
-    setRoofCutToFootprint(s.roofCutToFootprint ?? true);
+    /* ⚠ A file saved before the ring had a dial was DRAWN at the catalog
+       default, so that is what it reopens at — the opposite choice from
+       `roofCutToFootprint` above, and for the same reason: load a project as
+       the building it was. */
+    setRingRoofPitchIn12(s.ringRoofPitchIn12 ?? DEFAULT_ROOF_PITCH_IN12);
     /* ⚠ A file saved before the overlay had a control was drawn with the
        only pattern it had. */
     setWallBracePattern(s.wallBracePattern ?? "superbrace");
@@ -9319,18 +9361,23 @@ export default function LayoutEditor() {
          rule at every setting but 48. */
       fieldPanelWidthIn: deckFieldWidthForStandardWidthIn(standardWidthIn),
       roofForm: roofFormFromProfile,
-      /* ⚠ A ring has no gable ends — they are blocked on it, so
-         roofTrussLayoutContext is null and there is no pitch to read. It
-         falls back to the default until a ring roof has a pitch control of
-         its own, which it still does not. */
+      /* ⚠⚠ **A RING READS ITS OWN DIAL — 2026-12-02, and this is the ONE
+         place that happens.** A ring has no gable ends, so
+         `roofTrussLayoutContext` is null and there is no wall rise to read a
+         pitch off. It fell back to `DEFAULT_ROOF_PITCH_IN12` until the dial
+         existed; `ringRoofPitchIn12` now stands in exactly where that
+         constant did, which is what makes ONE value reach the ring roof's
+         panels, the cross-tilted row that carries them, the 3D view, the
+         price and every sheet. A second path for any of those would be a
+         building whose picture and paperwork are at different pitches. */
       roofPitchIn12:
         roofTrussLayoutContext?.pitchIn12 ??
-        (footprint && ringRoofGableBlockReason(footprint) !== null ? DEFAULT_ROOF_PITCH_IN12 : undefined),
+        (footprint && ringRoofGableBlockReason(footprint) !== null ? ringRoofPitchIn12 : undefined),
       roofEaveHeightFt: gableEaveHeightIn / 12,
       roofGableEndInsetIn: gableEndsFullHeight ? thicknessIn : 0,
       roofCutToFootprint,
     }),
-    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableEndsFullHeight, roofCutToFootprint],
+    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableEndsFullHeight, roofCutToFootprint, ringRoofPitchIn12],
   );
 
   const deckPanelTakeoff = useMemo(() => computeDeckPanelTakeoff(deckPanelTakeoffInput), [deckPanelTakeoffInput]);
@@ -9483,6 +9530,40 @@ export default function LayoutEditor() {
    * object — so the picture and the paperwork cannot be handed different
    * numbers.
    */
+  /**
+   * ⚠⚠ **WHAT THIS RING'S OWN WIDTH LETS THE DIAL OFFER — 2026-12-02.**
+   *
+   * Two ceilings, and the lower one wins. `RING_ROOF_MAX_PITCH_IN12` is his
+   * stated preference; `maxRingRoofPitchIn12` is derived from the 18ft
+   * longest panel the shop will build, and on a wide ring it is far lower —
+   * a 14ft ring tops out at exactly 9:12, a 16ft one at 6:12, and an 18ft
+   * ring has no pitch at all because the ring alone already needs an 18ft
+   * panel. The courtyard width is typed freely (`CourtyardPanel`), so all of
+   * those are reachable.
+   *
+   * ⚠ `spanFt` is null the moment the two loops stop being parallel, which
+   * is exactly when there is no single ring width to answer about. Then the
+   * dial offers his preference ceiling and `divideRingFacet` reports per
+   * facet, which is the only honest split of the question.
+   */
+  const ringRoofPitchLimit = useMemo(() => {
+    const isRing = footprint !== null && ringRoofGableBlockReason(footprint) !== null;
+    const spanFt = isRing && footprint !== null ? ringRoofUniformSpanFt(footprint) : null;
+    const derivedIn12 =
+      spanFt === null
+        ? null
+        : maxRingRoofPitchIn12(spanFt * 12, { hardCeilingIn12: RING_ROOF_MAX_PITCH_IN12 });
+    return {
+      isRing,
+      spanFt,
+      /** The steepest the dial will offer. Null on a ring too wide to roof at
+       *  any pitch — the dial then offers nothing and says why. */
+      ceilingIn12: spanFt === null ? RING_ROOF_MAX_PITCH_IN12 : derivedIn12,
+      /** True when the ring's own width, not his preference, is the limit. */
+      widthIsTheLimit: derivedIn12 !== null && derivedIn12 < RING_ROOF_MAX_PITCH_IN12,
+    };
+  }, [footprint]);
+
   const ringRoofTakeoff = useMemo(
     () =>
       computeRingRoofTakeoff({
@@ -14747,23 +14828,70 @@ export default function LayoutEditor() {
         });
       }
     }
+    /* ⚠⚠ **THE RING'S PITCH CEILING IS NOT HIS 9/12 — it is the panel
+       length, and on a wide ring it is far lower.** This replaces the entry
+       that said a ring had no pitch control at all; it has one now, so what
+       is left for him is the LINE, which is the question he actually asked. */
+    const ringCeilingIn12 = ringRoofPitchLimit.ceilingIn12;
+    const ringSpanIn = ringRoofPitchLimit.spanFt === null ? null : ringRoofPitchLimit.spanFt * 12;
+    const geometricCeilingIn12 = ringSpanIn === null ? null : maxRingRoofPitchIn12(ringSpanIn, { hardCeilingIn12: 40 });
+    /* ⚠⚠ **A REFUSED RING ROOF IS A BUILDING WITH NO ROOF, and until
+       2026-12-02 the only place that was said was one paragraph in the roof
+       editor — a page a reader of the Review Log has no reason to be on.**
+       Found in the browser: a 16ft ring at 9:12 took its roof from 40 panels
+       to ZERO, the price fell by the whole roof, and the log went on
+       describing four facets as though they were built. The panel count is
+       the tell and nothing was reading it. */
+    if (ringRoofTakeoff.refusal !== null) {
+      entries.push({
+        label: "This ring has NO ROOF at the pitch it is set to",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `⚠ ZERO ring roof panels are built on this building, and every number that counts the roof — the panel ` +
+          `count, the coverage, the price, the weight, the fastener schedule — is the building WITHOUT one. ` +
+          `In words: ${ringRoofTakeoff.refusal} ` +
+          (ringCeilingIn12 === null
+            ? `There is no pitch at which this ring can be roofed; a narrower ring is the only lever. `
+            : `Setting the pitch to ${ringCeilingIn12}/12 or shallower on the Panelizer tab builds it. `) +
+          `⚠ It is reported rather than clamped on purpose: a pitch nobody asked for is exactly the fault the ` +
+          `dial was built to end, so the app will not quietly pick a different roof from the one that was set.`,
+      });
+    }
     entries.push({
-      label: "A ring roof is drawn at the default pitch, because it has no pitch control of its own",
+      label: `A ring roof's pitch is capped at ${RING_ROOF_MAX_PITCH_IN12}/12, and on a wide ring the panel length caps it lower`,
       status: "pending-BI-confirmation" as const,
       note:
-        `Every other roof in this app takes its pitch from the gable walls' own rise. A ring has no gable ends — ` +
-        `they are blocked on it, since there is no pair of opposite walls for a roof-catcher beam to span between — ` +
-        `so there is nothing to read a pitch off, and the whole ring falls back to the catalog default of ` +
-        `${DEFAULT_ROOF_PITCH_IN12}/12. Its ${ringRoofTakeoff.facets.length} facets are therefore all at ` +
-        `${DEFAULT_ROOF_PITCH_IN12}/12 with the courtyard side ` +
-        `${(ringRoofTakeoff.facets[0]?.innerHeightFt ?? 0).toFixed(1)}ft up and the outer eave at ` +
-        `${(ringRoofTakeoff.facets[0]?.outerHeightFt ?? 0).toFixed(1)}ft. ` +
-        `⚠ That is a DEFAULT NOBODY CHOSE for this building, not a decision — it decides the panel length, the ` +
-        `roof area, the price and how far the inner ring stands above the outer one. A ring needs its own pitch ` +
-        `dial.`,
+        `A ring roof has its own pitch dial as of 2026-12-02, and this building is set to ` +
+        `${ringRoofPitchIn12}/12 — its ${ringRoofTakeoff.facets.length} facets all at that pitch, with the ` +
+        `courtyard side ${(ringRoofTakeoff.facets[0]?.innerHeightFt ?? 0).toFixed(1)}ft up and the outer eave at ` +
+        `${(ringRoofTakeoff.facets[0]?.outerHeightFt ?? 0).toFixed(1)}ft` +
+        (ringRoofTakeoff.refusal === null
+          ? `. `
+          : ` — ⚠ AND NONE OF THEM IS BUILT AT THAT PITCH, which the entry above this one is about. `) +
+        `The dial stops at ` +
+        `${RING_ROOF_MAX_PITCH_IN12}/12, which is HIS number (2026-12-01, "fairly limited to not go over... maybe ` +
+        `9/12") and a preference about shop buildability rather than a measured limit. ` +
+        `⚠ THE MEASURED LIMIT IS THE PANEL, and it is a curve rather than a number: every panel on a ring ` +
+        `reaches from the inner wall to the outer wall — Scheme B's rule, because a panel that stops short of ` +
+        `either wall leaves its joist hanging — so a ring roof cannot be split at a ridge the way a wide gable ` +
+        `roof is, and the panel IS the ring's width divided by the cosine of the pitch against his own ` +
+        `${(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft maximum. That puts a 12ft ring at 13/12, a 14ft ring at ` +
+        `exactly 9/12, a 16ft ring at 6/12 and an 18ft ring at no pitch at all. ` +
+        (ringSpanIn === null
+          ? `This ring's two loops are not parallel, so it has no single width to answer about and each facet ` +
+            `reports for itself. `
+          : `This ring is ${(ringSpanIn / 12).toFixed(1)}ft wide, so the panel reaches ` +
+            `${geometricCeilingIn12 ?? 0}/12 and ` +
+            (ringCeilingIn12 !== null && ringCeilingIn12 < RING_ROOF_MAX_PITCH_IN12
+              ? `the dial is held to ${ringCeilingIn12}/12 by the panel, not by the preference. `
+              : `the ${RING_ROOF_MAX_PITCH_IN12}/12 preference is what binds. `)) +
+        `⚠ What is wanted from him is whether ${RING_ROOF_MAX_PITCH_IN12}/12 is the line he wants where the ` +
+        `panel would allow more — a steeper ring means a taller tilted row on the inner wall (` +
+        `${formatLengthIn(ringSpanIn === null ? 0 : ringSpanIn * (ringRoofPitchIn12 / 12), unitSystem)} of it at ` +
+        `this pitch), a deeper eave cap, and a longer panel to lift.`,
     });
     return entries;
-  }, [footprint, ringRoofTakeoff, ringRoofFabricationGroups, deckPanelTakeoff, unitSystem]);
+  }, [footprint, ringRoofTakeoff, ringRoofFabricationGroups, ringRoofPitchIn12, ringRoofPitchLimit, deckPanelTakeoff, unitSystem]);
 
   const girtBraceDodgeReviewEntries = useMemo(() => {
     const groups = deckPanelTakeoff.groups.filter(
@@ -16143,6 +16271,86 @@ export default function LayoutEditor() {
           set independently without drawing something unbuildable: gable tops
           that stop under a roof that is not there, or a roof over a gable
           that already closed above it. */}
+      {/* ⚠⚠ **THE RING ROOF'S PITCH DIAL — 2026-12-02, his own next item.**
+          Only on a ring, because only a ring has no other place to set one:
+          every other roof's pitch is the gable walls' own rise, set by
+          dragging a roofline point or by the per-wall pitch pickers in the
+          elevation view. A second control for THAT pitch would be two
+          answers to one question. */}
+      {roofEnabled && ringRoofPitchLimit.isRing && (
+        <>
+          <h3>Ring roof pitch</h3>
+          <label>
+            Pitch{" "}
+            <select
+              value={ringRoofPitchIn12}
+              aria-label="Ring roof pitch, rise per 12 of run"
+              onChange={(e) => setRingRoofPitchIn12(Number(e.target.value))}
+              title="Rise per 12 of run, high at the courtyard and falling to the outer eave"
+            >
+              {ROOF_PITCH_OPTIONS_IN12.filter((p) => p <= RING_ROOF_MAX_PITCH_IN12).map((p) => (
+                <option key={p} value={p} disabled={ringRoofPitchLimit.ceilingIn12 === null || p > ringRoofPitchLimit.ceilingIn12}>
+                  {p}/12
+                  {ringRoofPitchLimit.ceilingIn12 !== null && p > ringRoofPitchLimit.ceilingIn12
+                    ? " — panel too long"
+                    : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className={styles.note}>
+            The roof is high at the courtyard and falls to the outer eave, so this is also how far the inner ring
+            stands above the outer one:{" "}
+            <strong>
+              {ringRoofPitchLimit.spanFt === null
+                ? "the ring's own width"
+                : formatLengthIn(ringRoofPitchLimit.spanFt * 12 * (ringRoofPitchIn12 / 12), unitSystem)}
+            </strong>{" "}
+            of rise across a{" "}
+            {ringRoofPitchLimit.spanFt === null ? "ring" : `${ringRoofPitchLimit.spanFt.toFixed(1)}ft`} ring, which
+            every panel of the tilted row on the inner wall is built to carry.
+          </p>
+          <p className={styles.note}>
+            {ringRoofPitchLimit.ceilingIn12 === null ? (
+              <>
+                ⚠ <strong>This ring is too wide to roof at any pitch.</strong> Every panel on a ring reaches
+                from the inner wall to the outer wall — it cannot be split at a ridge the way a wide gable roof is
+                — so the ring&apos;s own width is already past the{" "}
+                {(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft longest panel the shop will build. A narrower ring is what
+                gives.
+              </>
+            ) : ringRoofPitchLimit.widthIsTheLimit ? (
+              <>
+                ⚠ <strong>
+                  This ring stops at {ringRoofPitchLimit.ceilingIn12}/12, and it is the ring&apos;s WIDTH that says
+                  so rather than a preference.
+                </strong>{" "}
+                A ring roof panel reaches the full width of the ring, so its length is that width divided by the
+                cosine of the pitch — and {(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft is the longest panel the shop
+                will build. At {ringRoofPitchLimit.ceilingIn12}/12 this ring&apos;s panels come out{" "}
+                {ringRoofPitchLimit.spanFt === null
+                  ? ""
+                  : formatLengthIn(
+                      roofPanelLengthForGroundRunIn(ringRoofPitchLimit.spanFt * 12, ringRoofPitchLimit.ceilingIn12),
+                      unitSystem,
+                    )}
+                . A narrower ring buys a steeper roof.
+              </>
+            ) : (
+              <>
+                Capped at {RING_ROOF_MAX_PITCH_IN12}/12 by Tommy, 2026-12-01, on shop buildability. This ring is
+                narrow enough that the cap is the limit rather than the panel length — the{" "}
+                {(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft maximum panel would reach{" "}
+                {ringRoofPitchLimit.spanFt === null
+                  ? "further"
+                  : `${maxRingRoofPitchIn12(ringRoofPitchLimit.spanFt * 12, { hardCeilingIn12: 40 }) ?? 0}/12`}{" "}
+                here.
+              </>
+            )}
+          </p>
+        </>
+      )}
+
       {roofEnabled && (
         <>
           <h3>Gable ends and roof</h3>
@@ -18109,8 +18317,16 @@ export default function LayoutEditor() {
             whole {formatLengthIn(thicknessIn, unitSystem)}{" "}
             of the inner wall, and the eave is cut back to a level
             seat on the outer wall&apos;s truss plate with its own L-shaped cap filling the space underneath.{" "}
-            ⚠ It is drawn at the default {DEFAULT_ROOF_PITCH_IN12}/12; a ring roof has no pitch control of its own
-            yet, it has no diagonal bracing at all, and the Review Log says what both of those decide.
+            It is drawn at <strong>{ringRoofPitchIn12}/12</strong>, set on the Panelizer tab — a ring has no gable
+            walls to read a pitch off, so that dial is the only place it comes from, and it sets the panel length,
+            the roof area, the price and how far the inner ring stands above the outer one.{" "}
+            {ringRoofPitchLimit.widthIsTheLimit && ringRoofPitchLimit.ceilingIn12 !== null ? (
+              <>
+                ⚠ This ring will not take more than {ringRoofPitchLimit.ceilingIn12}/12, because a ring roof
+                panel reaches the full width of the ring and {(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft is the
+                longest panel the shop will build.{" "}
+              </>
+            ) : null}
           </p>
         )}
         {roofEnabled && ringRoofTakeoff.refusal !== null && (
@@ -18118,7 +18334,8 @@ export default function LayoutEditor() {
         )}
         {roofEnabled && crossTiltTakeoff.instances.length > 0 && (
           <p className={styles.note}>
-            This shed&apos;s tall wall carries {crossTiltTakeoff.instances.length} panels tilted front to back, so
+            This shed&apos;s tall wall carries {crossTiltTakeoff.instances.length}{" "}
+            panels tilted front to back, so
             the roof lands flush on them rather than on a corner. They look level head-on — the slope runs
             through the wall&apos;s depth, not along its length, every top member ripped to the one{" "}
             {crossTiltTakeoff.groups[0]?.tiltDeg.toFixed(2)}&deg; plane. They are counted, weighed, priced and
@@ -22854,7 +23071,7 @@ export default function LayoutEditor() {
                         <strong>
                           BOTH ENDS ARE PLUMB CUT, so each stands vertical once the panel is on the roof
                         </strong>{" "}
-                        — {((Math.atan2(DEFAULT_ROOF_PITCH_IN12, 12) * 180) / Math.PI).toFixed(1)}&deg; off
+                        — {((Math.atan2(group.options.pitchIn12 ?? 0, 12) * 180) / Math.PI).toFixed(1)}&deg; off
                         square, cut through the panel&apos;s depth so the top face is the long point at the
                         courtyard end and the underside is the long point at the eave. At the{" "}
                         <strong>courtyard end</strong> the underside bears flush across the whole{" "}
@@ -22874,7 +23091,7 @@ export default function LayoutEditor() {
                             of truss plate, a plumb
                             leg standing on it flush with the wall&apos;s exterior face, and 2x4 stiffeners edge to
                             edge behind that leg. It fills the{" "}
-                            {formatLengthIn((group.depthIn * DEFAULT_ROOF_PITCH_IN12) / 12, unitSystem)}{" "}
+                            {formatLengthIn((group.depthIn * (group.options.pitchIn12 ?? 0)) / 12, unitSystem)}{" "}
                             of space between the plate and the panel&apos;s own level seat.{" "}
                           </>
                         )}
@@ -23004,10 +23221,10 @@ export default function LayoutEditor() {
                       width
                     </strong>{" "}
                     (Tommy, 2026-11-20: GRKs at 18in o.c. on all the seams plus a truss screw at each), which is the
-                    schedule a roof panel has rather than one written for a trapezoid. And the whole ring is drawn at
-                    the default {DEFAULT_ROOF_PITCH_IN12}/12 pitch, because a ring roof has no pitch control of its
-                    own yet — that number sets this panel&apos;s {formatLengthIn(group.lengthIn, unitSystem)}
-                    length. See the Review Log.
+                    schedule a roof panel has rather than one written for a trapezoid. And the whole ring is drawn
+                    at <strong>{group.options.pitchIn12 ?? 0}/12</strong>, which is what sets this panel&apos;s{" "}
+                    {formatLengthIn(group.lengthIn, unitSystem)} length — the pitch dial on the Panelizer tab moves
+                    it, and {(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft is as long as a panel may get.
                   </p>
                 </StickyNote>
               );

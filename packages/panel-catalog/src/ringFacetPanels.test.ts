@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { divideRingFacet, MAX_PANEL_WIDTH_IN } from "./ringFacetPanels";
+import { divideRingFacet, MAX_PANEL_LENGTH_IN, MAX_PANEL_WIDTH_IN } from "./ringFacetPanels";
 
 /* The facets measured off `ringRoofPlanes` for real octagon rings — inner
    edge, outer edge, span, and what the building is. */
@@ -162,6 +162,52 @@ describe("dividing a ring facet into tapered panels", () => {
       expect(p.outerWidthIn).toBe(48);
       expect(p.startRakeDeg).toBeCloseTo(0, 9);
       expect(p.endRakeDeg).toBeCloseTo(0, 9);
+    }
+  });
+});
+
+describe("⚠⚠ the 18ft panel LENGTH, which nothing checked until 2026-12-02", () => {
+  /* `spanIn` here is the facet's IN-PLANE run — the panel's own length — so
+     it is the dimension his *"tentitive maximum ... 4' x 18'"* caps, and the
+     width half was enforced from the start while this half was not. */
+  it("refuses a facet whose panels would be longer than the shop will build", () => {
+    const got = divideRingFacet({ innerEdgeIn: 200, outerEdgeIn: 400, spanIn: MAX_PANEL_LENGTH_IN + 0.5 });
+    expect(got.panels).toHaveLength(0);
+    expect(got.refusal).not.toBeNull();
+    expect(got.refusal).toContain("18ft");
+    /* It names the two levers, because they are the only two. */
+    expect(got.refusal).toContain("narrower ring");
+    expect(got.refusal).toContain("shallower pitch");
+  });
+
+  it("accepts exactly 18ft, and the half inch past it is what refuses", () => {
+    expect(divideRingFacet({ innerEdgeIn: 200, outerEdgeIn: 400, spanIn: MAX_PANEL_LENGTH_IN }).refusal).toBeNull();
+    expect(divideRingFacet({ innerEdgeIn: 200, outerEdgeIn: 400, spanIn: MAX_PANEL_LENGTH_IN + 0.5 }).refusal).not.toBeNull();
+  });
+
+  it("⚠ a 12ft ring passes at 4:12 and FAILS at 14:12, which is the pitch dial's ceiling in one assertion", () => {
+    const ringIn = 12 * 12;
+    const lengthAt = (pitchIn12: number) => ringIn * (Math.hypot(12, pitchIn12) / 12);
+    expect(divideRingFacet({ innerEdgeIn: 79.5, outerEdgeIn: 198.75, spanIn: lengthAt(4) }).refusal).toBeNull();
+    expect(divideRingFacet({ innerEdgeIn: 79.5, outerEdgeIn: 198.75, spanIn: lengthAt(13) }).refusal).toBeNull();
+    expect(divideRingFacet({ innerEdgeIn: 79.5, outerEdgeIn: 198.75, spanIn: lengthAt(14) }).refusal).not.toBeNull();
+  });
+
+  it("the limit is overridable, because it is a shop capacity rather than a law", () => {
+    const got = divideRingFacet({
+      innerEdgeIn: 200,
+      outerEdgeIn: 400,
+      spanIn: 260,
+      maxLengthIn: 24 * 12,
+    });
+    expect(got.refusal).toBeNull();
+    expect(got.panels.length).toBeGreaterThan(0);
+  });
+
+  it("every REAL facet in this file is inside the limit, so nothing above moved", () => {
+    for (const [, innerEdgeIn, outerEdgeIn, spanIn] of REAL_FACETS) {
+      expect(spanIn).toBeLessThanOrEqual(MAX_PANEL_LENGTH_IN);
+      expect(divideRingFacet({ innerEdgeIn, outerEdgeIn, spanIn }).refusal).toBeNull();
     }
   });
 });

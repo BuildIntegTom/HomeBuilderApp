@@ -1886,3 +1886,106 @@ and its test lint at 0/0. `page.tsx` is 1.29MB: its four reporting rules are
 byte-identical to HEAD at **15 / 11 / 4 / 3 = 33 and 33**, and the React
 Compiler family is UNMEASURED on both sides, as it has been since the file
 passed the analyser's size limit.
+
+
+## Addendum 23 — the ring roof's PITCH DIAL (2026-12-02)
+
+> *"bracing sounds great let's do that and pitch dial soon after. Pitch dial
+> probably should be fairly limited to not go over... Maybe 9/12? Depends on
+> what think think would be a good line to draw for shop build ability."*
+> — Tommy, 2026-12-01
+
+Last of the three things the courtyard-roof audit left open, and the first
+half of his question was easy: a ring roof had **no pitch control of any
+kind**, so every courtyard the app has ever drawn was at the catalog default
+of 4/12 — a number nobody chose, deciding the panel length, the roof area,
+the price and how far the inner ring stands above the outer one.
+
+### The dial
+
+One value, `ringRoofPitchIn12`, standing exactly where `DEFAULT_ROOF_PITCH_IN12`
+used to inside `deckPanelTakeoffInput`. That is the whole wiring, and it is
+deliberate: ONE substitution reaches the ring roof's panels, the cross-tilted
+row that carries them, the 3D view, the price and every sheet, because they
+all read that one input. A second path for any of them would be a building
+whose picture and paperwork are at different pitches.
+
+Measured on the Square Courtyard, 4/12 → 9/12:
+
+| | 4/12 | 9/12 |
+|---|---|---|
+| panel length | 151.8in | **180.0in** |
+| roof coverage | 1,440 sq ft | **1,680 sq ft** |
+| inner ring top | 14.2ft | **19.2ft** |
+| tilted row rise | 48in | **108in** |
+| eave cap leg | 5¼ in | **11⅝ in** |
+| brace end bevels | up to 76.6° | 31.2–37.7° on the mid panel |
+
+### ⚠⚠ The answer to his question: the ceiling is a CURVE, not a number
+
+His 9/12 is in. It is a **preference**, and it is not what binds on most
+rings. A ring roof panel reaches from the inner wall to the outer wall —
+Scheme B's rule, because a panel that stops short of either wall leaves its
+joist hanging — so **a ring roof cannot be split at a ridge the way a wide
+gable roof is**. The panel IS the ring's width over the cosine of the pitch,
+against his own 18ft maximum:
+
+| ring width | steepest pitch an 18ft panel reaches |
+|---|---|
+| 8ft | 24:12 |
+| 10ft | 17:12 |
+| 12ft | 13:12 |
+| **14ft** | **9:12** |
+| 16ft | 6:12 |
+| 18ft | none — an 18ft ring needs an 18ft panel at a DEAD FLAT roof |
+
+So **his 9/12 is exactly a 14ft ring's own ceiling**, generous on a 12ft one
+(the courtyard default) and far too generous on anything wider. The dial
+offers the LOWER of the two and says which one is binding.
+
+### ⚠⚠ And nothing was checking the panel length at all
+
+`MAX_PANEL_LENGTH_IN` is declared in `ringFacetPanels.ts` and was used only
+by `roofPanelSpanLimit.ts`. `divideRingFacet` checked the panel's WIDTH from
+the start — both ends of his *"tentitive maximum ... 4' x 18'"* — and never
+its LENGTH. Measured before the fix: a 12ft ring at 14:12 drew forty 221.3in
+panels, weighed them, priced them and printed their sheets without a word.
+The courtyard width is typed freely, so an 18ft ring was already past the
+limit at a flat roof. It refuses now, in words naming the only two levers.
+
+### ⚠ The browser found the one that mattered, for the thirteenth time
+
+A 16ft ring at 9/12 takes the roof from 40 panels to **ZERO**, and the Review
+Log went on describing four facets as though they were built — the only
+report was one paragraph in the roof editor, a page a reader of the Review
+Log has no reason to be on. Every gate passed. It now gets its own entry
+("This ring has NO ROOF at the pitch it is set to"), which also covers the
+PRE-EXISTING taper refusal that was silent the same way.
+
+⚠ **Reported, not clamped.** The app will not quietly pick a different roof
+from the one that was set; a pitch nobody asked for is the fault the dial was
+built to end.
+
+### Also fixed in passing
+
+`27panels` on the cross-tilt paragraph — the JSX leading-space trap again,
+found by reading the rendered sheet.
+
+### Still open on a ring roof
+
+- ⚠ **Whether 9/12 is the line he wants** where the panel would allow more.
+  A steeper ring means a taller tilted row on the inner wall, a deeper eave
+  cap, and a longer panel to lift. In the Review Log, his call.
+- ⚠ The eave bird's mouth's fifth corner — needs `trapezoidCornersIn` /
+  `trapezoidFarCornersIn` widened from a 4-tuple to an n-gon.
+- ⚠ Whether a 5.9° brace band miss is acceptable on a ring.
+- ⚠ Ring roof joists do not land on the tilted row's studs (`task_956eee06`).
+
+### Gates
+
+282 files / **5,669 tests** (up 17). `tsc --noEmit` clean in all four
+packages. The five non-`page.tsx` app files lint at **0**. `page.tsx` is
+1.30MB: its four reporting rules are byte-identical to HEAD at
+**4 / 11 / 3 / 15 = 33 and 33**, and the React Compiler family is UNMEASURED
+on both sides, as it has been since the file passed the analyser's size
+limit.

@@ -78,6 +78,20 @@ export interface RingFacetDivisionOptions {
   maxWidthIn?: number;
   minWidthIn?: number;
   /**
+   * The longest panel the shop will build, against which `spanIn` is judged.
+   * Defaults to `MAX_PANEL_LENGTH_IN`.
+   *
+   * ⚠⚠ **A RING'S PANEL LENGTH IS ITS PITCH DIAL'S REAL CEILING, and
+   * nothing checked it until 2026-12-02.** `spanIn` here is the facet's
+   * IN-PLANE run — the panel's own length — so it grows as `1 / cos` of the
+   * pitch over a ring width that never changes. A 12ft ring at 4:12 wants a
+   * 151.8in panel and at 14:12 wants 221.3in, past the 18ft maximum, and
+   * before this was added the takeoff drew it and priced it without a word.
+   * The width limits below were checked from the start; the length was the
+   * one dimension of the *"tentitive maximum ... 4' x 18'"* nobody enforced.
+   */
+  maxLengthIn?: number;
+  /**
    * Where the outer edge STARTS relative to the inner edge's start, measured
    * across the facet. Omitted, the facet is taken as an isosceles trapezoid
    * and this is `-(outerEdgeIn - innerEdgeIn) / 2` — true of every ring the
@@ -117,6 +131,7 @@ export interface RingFacetDivisionOptions {
 export function divideRingFacet(options: RingFacetDivisionOptions): RingFacetDivision {
   const maxWidthIn = options.maxWidthIn ?? MAX_PANEL_WIDTH_IN;
   const minWidthIn = options.minWidthIn ?? FLOOR_ROOF_MIN_PANEL_WIDTH_IN;
+  const maxLengthIn = options.maxLengthIn ?? MAX_PANEL_LENGTH_IN;
   const { innerEdgeIn, outerEdgeIn, spanIn } = options;
 
   const empty = { panels: [], effectivelyIdentical: false };
@@ -125,6 +140,20 @@ export function divideRingFacet(options: RingFacetDivisionOptions): RingFacetDiv
   }
   if (outerEdgeIn < innerEdgeIn) {
     return { ...empty, refusal: "The outer edge of a ring facet cannot be shorter than its inner edge." };
+  }
+  /* ⚠ Every panel on a ring reaches the full width by construction — that
+     is Scheme B's whole rule — so there is no dividing this facet into
+     shorter ones. Either the ring is narrower or the pitch is shallower. */
+  if (spanIn > maxLengthIn + 1e-9) {
+    return {
+      ...empty,
+      refusal:
+        `Every panel on a ring reaches the full width of the ring, and across this facet that is ` +
+        `${(spanIn / 12).toFixed(1)}ft up the slope — longer than the ${(maxLengthIn / 12).toFixed(0)}ft ` +
+        `maximum panel the shop will build. A ring roof panel's length is its own width divided by the cosine of ` +
+        `the pitch, so what gives is a narrower ring or a shallower pitch; it cannot be split, because a panel ` +
+        `that stops short of either wall leaves its joist hanging.`,
+    };
   }
 
   /* The outer edge sets the floor on the count (no panel wider than the

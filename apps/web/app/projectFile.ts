@@ -191,6 +191,24 @@ export interface ProjectState {
    */
   roofCutToFootprint?: boolean;
   /**
+   * ⚠⚠ **THE RING ROOF'S OWN PITCH — rise per 12 of run, 2026-12-02.**
+   *
+   * Every other roof in this app reads its pitch off the gable walls' own
+   * rise. A ring has no gable ends at all (`ringRoofGableBlockReason`), so
+   * there was nothing to read one off and every courtyard in the app was
+   * drawn at the catalog default. This is the dial, and it is **the only
+   * place a ring roof's pitch is stored**.
+   *
+   * OPTIONAL, and a file saved before it existed loads as the catalog
+   * default — which is the pitch that file was drawn at, so an old
+   * courtyard reopens unchanged. Same choice `roofCutToFootprint` above made
+   * for the opposite reason: there the old default moved, here it did not.
+   *
+   * ⚠ It is read ONLY on a ring. A non-ring project carries whatever is in
+   * this field and nothing looks at it.
+   */
+  ringRoofPitchIn12?: number;
+  /**
    * ⚠ Which pattern the wall brace overlay lays on every standard panel
    * (B15). The union is spelled out rather than imported for the same
    * reason `shapeTool` below is: this is a FILE SCHEMA, and importing a

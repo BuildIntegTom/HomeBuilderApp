@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   decideRoofForm,
+  maxRingRoofPitchIn12,
   maxRoofPanelGroundRunIn,
   roofPanelLengthForGroundRunIn,
 } from "./roofPanelSpanLimit";
+import { MAX_PANEL_LENGTH_IN } from "./ringFacetPanels";
 
 describe("⚠ 16ft is a HORIZONTAL number and a roof panel is not horizontal", () => {
   it("what 18ft of panel actually reaches, pitch by pitch", () => {
@@ -88,5 +90,68 @@ describe("which roof a building gets", () => {
     expect(d.kind).toBe("peaked");
     expect(d.panelLengthIn).toBeCloseTo(roofPanelLengthForGroundRunIn(12 * 12, 6), 9);
     expect(d.panelLengthIn).toBeGreaterThan(12 * 12);
+  });
+});
+
+describe("⚠⚠ a ring roof's pitch ceiling is a CURVE, not a number", () => {
+  /* The answer to his own 2026-12-01 question. A ring roof panel reaches the
+     full width of the ring — it cannot be split at a ridge — so the only
+     ceiling is the 18ft panel, and it falls away fast as the ring widens. */
+  const TABLE: [number, number | null][] = [
+    [8, 24],
+    [10, 17],
+    [12, 13],
+    [14, 9],
+    [16, 6],
+    [18, null],
+    [20, null],
+  ];
+
+  it("the steepest pitch each ring width reaches, measured", () => {
+    for (const [ringFt, expected] of TABLE) {
+      expect(maxRingRoofPitchIn12(ringFt * 12, { hardCeilingIn12: 40 })).toBe(expected);
+    }
+  });
+
+  it("the panel at that pitch fits and the next one up does not", () => {
+    for (const [ringFt, expected] of TABLE) {
+      if (expected === null) {
+        /* ⚠ Even 1:12 overruns — the ring alone is already the whole panel. */
+        expect(roofPanelLengthForGroundRunIn(ringFt * 12, 1)).toBeGreaterThan(MAX_PANEL_LENGTH_IN);
+        continue;
+      }
+      expect(roofPanelLengthForGroundRunIn(ringFt * 12, expected)).toBeLessThanOrEqual(MAX_PANEL_LENGTH_IN + 1e-9);
+      expect(roofPanelLengthForGroundRunIn(ringFt * 12, expected + 1)).toBeGreaterThan(MAX_PANEL_LENGTH_IN);
+    }
+  });
+
+  it("⚠ HIS 9/12 IS EXACTLY A 14FT RING'S OWN CEILING — which is why it is a sound line", () => {
+    expect(maxRingRoofPitchIn12(14 * 12, { hardCeilingIn12: 40 })).toBe(9);
+    /* And a 12ft ring, the courtyard default, could take more than he asked
+       for — so his cap binds there and the panel binds on anything wider. */
+    expect(maxRingRoofPitchIn12(12 * 12, { hardCeilingIn12: 40 })).toBe(13);
+  });
+
+  it("returns the LOWER of his preference ceiling and what the ring allows", () => {
+    /* A narrow ring: the preference binds. */
+    expect(maxRingRoofPitchIn12(12 * 12, { hardCeilingIn12: 9 })).toBe(9);
+    /* A wide one: the panel binds, below the preference. */
+    expect(maxRingRoofPitchIn12(16 * 12, { hardCeilingIn12: 9 })).toBe(6);
+  });
+
+  it("a ring with no width has no answer", () => {
+    expect(maxRingRoofPitchIn12(0)).toBeNull();
+    expect(maxRingRoofPitchIn12(-10)).toBeNull();
+  });
+
+  it("⚠ a ring cannot borrow the gable roof's way out, and that is the reason it is capped lower", () => {
+    /* `decideRoofForm` halves a too-wide building at a ridge. A 16ft ring at
+       9:12 needs a 240in panel; halving it would be a 120in panel, well
+       inside the limit — and it is not available, because a panel that stops
+       short of either wall leaves its joist hanging. */
+    const ringIn = 16 * 12;
+    expect(roofPanelLengthForGroundRunIn(ringIn, 9)).toBeGreaterThan(MAX_PANEL_LENGTH_IN);
+    expect(roofPanelLengthForGroundRunIn(ringIn / 2, 9)).toBeLessThan(MAX_PANEL_LENGTH_IN);
+    expect(decideRoofForm({ buildingWidthIn: ringIn, pitchIn12: 9 }).refusal).toBeNull();
   });
 });

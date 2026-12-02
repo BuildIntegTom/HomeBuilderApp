@@ -203,9 +203,20 @@ export interface RingRoofTakeoffInput {
   depthIn: number;
   /** Rise per 12 of run. Undefined and there is no roof to take off.
    *
-   * ⚠ A ring roof still has **no pitch control of its own**, so in practice
-   * `page.tsx` hands this the catalog default. That is a real gap and the
-   * Review Log says so; it is not this module's to invent. */
+   * ⚠ **A ring roof has its own pitch dial as of 2026-12-02** —
+   * `ringRoofPitchIn12` in `page.tsx`, which stands exactly where the catalog
+   * default used to and reaches this through `deckPanelTakeoffInput`, so the
+   * ring's panels, the tilted row that carries them, the 3D view and every
+   * sheet are at one pitch by construction.
+   *
+   * ⚠⚠ **A STEEP PITCH CAN MAKE THE PANEL UNBUILDABLE, and that is the
+   * dial's real ceiling.** This is the ring's horizontal width over the
+   * cosine of the pitch, and the panel reaches the whole way across by
+   * Scheme B's rule — so a ring roof cannot be split the way a wide gable
+   * roof splits at a ridge. `divideRingFacet` judges it against
+   * `MAX_PANEL_LENGTH_IN` and this takeoff reports the refusal; nothing here
+   * clamps the pitch down, because a pitch nobody asked for is the fault the
+   * dial was built to end. */
   roofPitchIn12: number | undefined;
   /** Height of the OUTER eave above the floor, in feet — the LOW side. */
   outerEaveHeightFt: number | undefined;

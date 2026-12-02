@@ -1673,3 +1673,60 @@ ring panel is not pulled back from anything: its two joists ARE its shape, so
 the per-panel planner can work inside the real quadrilateral and every board
 lands on a joist by construction. The refusal is about the RUN rectangle, not
 about mitres as such.
+
+
+## A ring roof's pitch, and the limit that is NOT a preference (2026-12-02)
+
+⚠⚠ **A RING ROOF PANEL CANNOT BE SPLIT, so the pitch has a hard ceiling
+that a gable roof does not have.** Every panel on a ring reaches from the
+inner wall to the outer wall — Scheme B's rule, because a panel that stops
+short of either wall leaves its joist hanging — so `decideRoofForm`'s way
+out, halving a too-wide roof at a ridge, is **not available**. The panel IS
+the ring's width over the cosine of the pitch, against the 18ft
+`MAX_PANEL_LENGTH_IN`:
+
+| ring width | steepest pitch an 18ft panel reaches |
+|---|---|
+| 10ft | 17:12 |
+| 12ft | 13:12 |
+| **14ft** | **9:12** |
+| 16ft | 6:12 |
+| 18ft | none, at any pitch |
+
+`maxRingRoofPitchIn12` answers it and takes the caller's preference ceiling
+(his 9/12) as a floor on the answer. **The curve is the fact; 9/12 is a
+preference that happens to sit on it at 14ft.**
+
+⚠⚠ **`divideRingFacet` CHECKED THE PANEL'S WIDTH AND NEVER ITS LENGTH**,
+from the day it was written until 2026-12-02 — and `MAX_PANEL_LENGTH_IN` is
+declared in that very file. A 12ft ring at 14:12 drew forty 221.3in panels,
+weighed, priced and sheeted, with no refusal. The general shape: **when a
+constant names two dimensions of an envelope, grep for both.** Checking one
+and declaring the other reads as enforcement.
+
+⚠⚠ **A REFUSED TAKEOFF IS A BUILDING MISSING THAT WHOLE SYSTEM, and the
+Review Log has to say so by name.** `ringRoofTakeoff.refusal` had exactly one
+reader: a paragraph in the roof editor. So a 16ft ring at 9:12 went from 40
+roof panels to **zero** while the Review Log described four facets as though
+they were built, the price fell silently by the whole roof, and `tsc`,
+`vitest` and lint all passed. **An entry that describes a part must be
+conditioned on that part existing** — and the panel COUNT is the cheap tell.
+
+⚠ **Report, do not clamp.** When a control can be set past what the geometry
+allows, refuse in words and leave the setting alone. Clamping it would mean
+drawing a roof nobody asked for, which is the exact fault the dial was added
+to end.
+
+⚠ **One substitution is the whole wiring.** `ringRoofPitchIn12` stands
+precisely where `DEFAULT_ROOF_PITCH_IN12` stood inside `deckPanelTakeoffInput`
+— and that one place reaches the ring's panels, the cross-tilted row that
+carries them, `Building3DView` (which is handed
+`deckPanelTakeoffInput.roofPitchIn12` as a prop), the price and every sheet.
+Before adding a second path for a value like this, check whether the input
+object already carries it.
+
+⚠ **Read the pitch off the GROUP, not off the constant.** Three places on
+the ring sheets printed `DEFAULT_ROOF_PITCH_IN12` — the plumb-cut angle, the
+eave cap's depth and the panel's own pitch line — and all three would have
+gone stale the moment the dial moved. `group.options.pitchIn12` is what built
+the members, so it is what the sheet describing them has to quote.

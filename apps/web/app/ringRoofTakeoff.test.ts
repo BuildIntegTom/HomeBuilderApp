@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { footprintAreaWithHolesSqFt, footprintHoleAreaSqFt } from "@building-integrity/geometry";
-import { overlappingMemberPairs, roofTopAboveRooflineIn } from "@building-integrity/panel-catalog";
+import {
+  MAX_PANEL_LENGTH_IN,
+  maxRingRoofPitchIn12,
+  overlappingMemberPairs,
+  roofTopAboveRooflineIn,
+} from "@building-integrity/panel-catalog";
 import { computeRingRoofTakeoff, ringRoofPanelCoverageSqFt } from "./ringRoofTakeoff";
 import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import { footprintForPlan, STARTER_TEMPLATES, type StarterTemplateId } from "./starterTemplates";
@@ -626,5 +631,114 @@ describe("⚠⚠ a ring roof panel's bracing, as the building gets it", () => {
       ),
       6,
     );
+  });
+});
+
+describe("⚠⚠ the ring roof's PITCH DIAL (2026-12-02)", () => {
+  /* His 2026-12-01 ask, and the measured answer to the question he attached
+     to it: *"Pitch dial probably should be fairly limited to not go over...
+     Maybe 9/12? Depends on what think think would be a good line to draw for
+     shop build ability."* */
+  const ringAt = (pitchIn12: number, id: StarterTemplateId = "square-courtyard") =>
+    computeRingRoofTakeoff({
+      footprint: tile(id),
+      depthIn: DEPTH_IN,
+      roofPitchIn12: pitchIn12,
+      outerEaveHeightFt: EAVE_FT,
+    });
+
+  it("the pitch reaches the panels: every number that depends on it moves", () => {
+    const shallow = ringAt(2);
+    const steep = ringAt(9);
+    /* The panel gets LONGER, because its length is the ring width over the
+       cosine of the pitch — the opposite of a deck roof panel, whose span is
+       halved at a ridge when it will not reach. */
+    expect(steep.groups[0]!.lengthIn).toBeGreaterThan(shallow.groups[0]!.lengthIn);
+    /* So does the real sloped area, so the price moves with it. */
+    expect(steep.coverageSqFt).toBeGreaterThan(shallow.coverageSqFt);
+    /* And the courtyard side climbs while the eave stays put — the ring is
+       high at the court and falls outward. */
+    expect(steep.facets[0]!.outerHeightFt).toBeCloseTo(shallow.facets[0]!.outerHeightFt, 9);
+    expect(steep.facets[0]!.innerHeightFt).toBeGreaterThan(shallow.facets[0]!.innerHeightFt + 4);
+  });
+
+  it("⚠ the panel length is EXACTLY the ring width over the cosine, at every pitch", () => {
+    const spanIn = ringAt(4).facets[0]!.spanIn;
+    for (const pitchIn12 of [1, 2, 4, 6, 9, 12]) {
+      const facet = ringAt(pitchIn12).facets[0]!;
+      expect(facet.spanIn).toBeCloseTo(spanIn, 6);
+      expect(facet.rafterLengthIn).toBeCloseTo(spanIn * (Math.hypot(12, pitchIn12) / 12), 6);
+    }
+  });
+
+  it("the whole dial range builds both courtyards, with no refusal and no overlaps", () => {
+    /* ⚠ The gate his no-overlapping-members rule is, swept across the dial
+       rather than at the one pitch the app used to be stuck at. The brace
+       figure re-solves per pitch, so this is the assertion that says a
+       steeper ring is still a buildable ring. */
+    for (const id of ["square-courtyard", "octagon-courtyard"] as StarterTemplateId[]) {
+      for (let pitchIn12 = 2; pitchIn12 <= 9; pitchIn12 += 1) {
+        const takeoff = ringAt(pitchIn12, id);
+        expect(takeoff.refusal, `${id} at ${pitchIn12}:12`).toBeNull();
+        expect(takeoff.instances.length, `${id} at ${pitchIn12}:12`).toBeGreaterThan(0);
+        for (const group of takeoff.groups) {
+          expect(overlappingMemberPairs(group.members), `${id} at ${pitchIn12}:12, ${group.key}`).toHaveLength(0);
+          expect(group.bracing, `${id} at ${pitchIn12}:12, ${group.key}`).not.toBeNull();
+          expect(group.bracing!.refusal, `${id} at ${pitchIn12}:12, ${group.key}`).toBeNull();
+          /* And every panel stays inside the shop's 18ft. */
+          expect(group.lengthIn, `${id} at ${pitchIn12}:12, ${group.key}`).toBeLessThanOrEqual(MAX_PANEL_LENGTH_IN);
+        }
+      }
+    }
+  });
+
+  it("⚠⚠ REFUSES when the pitch makes the panel longer than 18ft, which NOTHING checked before", () => {
+    /* A 12ft ring reaches 13:12 and no further. Before 2026-12-02 the takeoff
+       drew a 221in panel at 14:12 and priced it without a word, because
+       `divideRingFacet` checked the panel's WIDTH and never its LENGTH. */
+    expect(ringAt(13).refusal).toBeNull();
+    const over = ringAt(14);
+    expect(over.refusal).not.toBeNull();
+    expect(over.refusal).toContain("18ft");
+    expect(over.instances).toHaveLength(0);
+    /* The facets are still reported — report, never silently drop. */
+    expect(over.facets).toHaveLength(4);
+    expect(over.facets[0]!.refusal).not.toBeNull();
+  });
+
+  it("⚠ A WIDE RING HAS NO PITCH AT ALL, and the refusal is the same one", () => {
+    /* An 18ft ring needs an 18ft panel at a dead flat roof, so there is no
+       pitch it can be built at. The courtyard width is typed freely, so this
+       is reachable, and it was silent until now. */
+    const wide = computeRingRoofTakeoff({
+      footprint: footprintForPlan({ shape: "rectangle", widthFt: 60, depthFt: 60, courtyardBuildingWidthFt: 18 })
+        .footprint,
+      depthIn: DEPTH_IN,
+      roofPitchIn12: 2,
+      outerEaveHeightFt: EAVE_FT,
+    });
+    expect(wide.isRing).toBe(true);
+    expect(wide.refusal).not.toBeNull();
+    expect(wide.instances).toHaveLength(0);
+    expect(maxRingRoofPitchIn12(18 * 12, { hardCeilingIn12: 40 })).toBeNull();
+  });
+
+  it("the derived ceiling and the takeoff agree, ring width by ring width", () => {
+    /* ⚠ The helper the dial reads and the builder that refuses are two
+       different modules; a dial offering a pitch the builder refuses would be
+       the worst of both. Swept rather than argued. */
+    for (const ringFt of [8, 10, 12, 14, 16]) {
+      const footprint = footprintForPlan({
+        shape: "rectangle",
+        widthFt: 60,
+        depthFt: 60,
+        courtyardBuildingWidthFt: ringFt,
+      }).footprint;
+      const ceiling = maxRingRoofPitchIn12(ringFt * 12, { hardCeilingIn12: 40 })!;
+      const at = (pitchIn12: number) =>
+        computeRingRoofTakeoff({ footprint, depthIn: DEPTH_IN, roofPitchIn12: pitchIn12, outerEaveHeightFt: EAVE_FT });
+      expect(at(ceiling).refusal, `${ringFt}ft ring at its ceiling ${ceiling}:12`).toBeNull();
+      expect(at(ceiling + 1).refusal, `${ringFt}ft ring one past its ceiling`).not.toBeNull();
+    }
   });
 });

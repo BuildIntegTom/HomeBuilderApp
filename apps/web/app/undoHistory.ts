@@ -128,6 +128,9 @@ export const UNDO_CLASSIFICATION = {
      it is part of the document and belongs under undo. */
   gableEndsFullHeight: "document",
   roofCutToFootprint: "document",
+  /* It sets a ring roof's panel length, its area, its price and how far the
+     inner ring stands above the outer one — as document as a wall height. */
+  ringRoofPitchIn12: "document",
   wallBracePattern: "document",
   /**
    * ⚠ **TRANSIENT, and this one is NOT a judgement call about tidiness.**

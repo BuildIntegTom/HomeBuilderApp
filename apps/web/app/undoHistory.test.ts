@@ -68,9 +68,15 @@ describe("what counts as the document", () => {
     // with the overhang kept as his option). Classified `document`: it
     // changes the shape of every roof panel on a chamfered plan, the panel
     // count, and the coverage area that feeds the price.
-    expect(all.length).toBe(85);
-    // ...76 -> 77 document keys. (The two Tip4urTime keys above are not.)
-    expect(DOCUMENT_KEYS.length).toBe(77);
+    // 85 -> 86 on 2026-12-02: `ringRoofPitchIn12`, a ring roof's own pitch
+    // (his *"pitch dial soon after"*). Classified `document` for the same
+    // reason as the key above it and then some — it sets every ring roof
+    // panel's LENGTH, the real sloped area that feeds the price, and how far
+    // the inner ring stands above the outer one. Before it existed every
+    // courtyard in the app was drawn at the catalog default.
+    expect(all.length).toBe(86);
+    // ...77 -> 78 document keys. (The two Tip4urTime keys above are not.)
+    expect(DOCUMENT_KEYS.length).toBe(78);
   });
 
   it("where the user is standing is NOT the document", () => {

@@ -162,6 +162,7 @@ export const MONEY_CLASSIFICATION = {
   tilingBasis: "not-money",
   gableEndsFullHeight: "not-money",
   roofCutToFootprint: "not-money",
+  ringRoofPitchIn12: "not-money",
   wallBracePattern: "not-money",
   /* A permanent project id and a set of opaque join keys. Neither is a price
      and neither names a client — which is the point of the Tip4urTime export

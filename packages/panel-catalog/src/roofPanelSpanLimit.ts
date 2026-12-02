@@ -122,6 +122,54 @@ export function decideRoofForm(options: {
   };
 }
 
+/**
+ * ⚠⚠ **THE STEEPEST PITCH A RING OF THIS WIDTH CAN BE ROOFED AT — the
+ * pitch dial's real ceiling, and it is DERIVED rather than chosen.**
+ *
+ * > *"Pitch dial probably should be fairly limited to not go over... Maybe
+ * > 9/12? Depends on what think think would be a good line to draw for shop
+ * > build ability."* — Tommy, 2026-12-01
+ *
+ * Every panel on a ring reaches from the inner wall to the outer wall, which
+ * is Scheme B's whole rule (`divideRingFacet`), so a ring roof cannot be
+ * split into a second course the way a wide gable roof is split at a ridge.
+ * The panel IS the ring width divided by the cosine of the pitch, and the
+ * only ceiling is his own 18ft shop maximum:
+ *
+ * | ring width | steepest pitch an 18ft panel reaches |
+ * |---|---|
+ * | 8ft  | 24:12 |
+ * | 10ft | 17:12 |
+ * | 12ft | 13:12 |
+ * | **14ft** | **9:12** |
+ * | 16ft | 6:12 |
+ * | 18ft | none — an 18ft ring needs an 18ft panel at a DEAD FLAT roof |
+ *
+ * ⚠ **So his 9/12 is exactly the ceiling a 14ft ring has, and a ring wider
+ * than that has LESS** — a 16ft ring tops out at 6:12 and an 18ft ring has
+ * no pitch at all. The honest answer to *"what is a good line to draw"* is
+ * that it is not one number: it is a curve, and his 9/12 sits on it.
+ *
+ * ⚠ `hardCeilingIn12` is the preference ceiling the caller brings — his
+ * 9/12 — and this returns the LOWER of that and what the ring allows, which
+ * is what a dial should offer. Pass a higher one to see the geometry alone.
+ *
+ * Returns null when even 1:12 will not reach, which is a ring wider than the
+ * panel itself.
+ */
+export function maxRingRoofPitchIn12(
+  ringSpanIn: number,
+  options?: { maxPanelLengthIn?: number; hardCeilingIn12?: number },
+): number | null {
+  const maxPanelLengthIn = options?.maxPanelLengthIn ?? MAX_PANEL_LENGTH_IN;
+  const hardCeilingIn12 = options?.hardCeilingIn12 ?? 12;
+  if (!(ringSpanIn > 0)) return null;
+  for (let pitchIn12 = hardCeilingIn12; pitchIn12 >= 1; pitchIn12 -= 1) {
+    if (roofPanelLengthForGroundRunIn(ringSpanIn, pitchIn12) <= maxPanelLengthIn + 1e-9) return pitchIn12;
+  }
+  return null;
+}
+
 /** Re-exported so callers reasoning about roof panels have the envelope to
  * hand without reaching into the ring-roof module for it. */
 export { MAX_PANEL_LENGTH_IN, MAX_PANEL_WIDTH_IN };
