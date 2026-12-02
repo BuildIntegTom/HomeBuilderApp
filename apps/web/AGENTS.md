@@ -1730,3 +1730,41 @@ the ring sheets printed `DEFAULT_ROOF_PITCH_IN12` — the plumb-cut angle, the
 eave cap's depth and the panel's own pitch line — and all three would have
 gone stale the moment the dial moved. `group.options.pitchIn12` is what built
 the members, so it is what the sheet describing them has to quote.
+
+
+## A pitch dial has MORE THAN ONE ceiling, and they are set by different parts (2026-12-02)
+
+⚠⚠ **RAISING A CAP IS NOT A ONE-LINE CHANGE, because the number that was
+binding may not be the number that binds next.** The ring dial's cap went
+from 9 to 13 on his word; within the hour a 12ft ring at 13:12 was measured
+building **all forty roof panels and ZERO panels of the cross-tilted row they
+bear on**. The roof's own limit is the 18ft panel and does not bite until
+14:12. The row's limit is its TOP PLATE — it lies flat with the roof's slope
+ripped into its top face, the rip takes `3.5in x pitch/12`, and at 12:12 that
+is the whole 3.5in of a 4x4. So the real ceiling is **11:12**, lower than
+either of the two anybody was reasoning about.
+
+**Before raising any limit, list every part that reads the value and find
+each one's own ceiling.** Here there were three and the lowest belonged to a
+different system from the one the dial is named after.
+
+⚠ **A REFUSAL THAT HAS BEEN IN A COMMENT FOR A YEAR IS NOT A GUARD.**
+`crossTiltPanelMembers.ts` has said *"Past 12:12 this detail needs a
+different plate, and which one is a decision nobody has made"* since the 4x4
+was added. It refused correctly the whole time. Nothing upstream asked it
+what its ceiling was, so a dial was free to offer a pitch it would refuse.
+**Export the limit as a function and have the control read it** —
+`maxCrossTiltRowPitchIn12`, computed from the plate stock rather than written
+as 11, so it moves if the stock does.
+
+⚠ **THE PANEL COUNT IS THE CHEAP TELL, and it is the second time in one day
+it was the only one.** Both failures this stride — the ring roof refusing
+outright, and the row refusing under a roof that built — changed no screen
+layout, threw no error, and passed `tsc`, `vitest` and lint. Both showed as a
+category silently missing from `51 wall + 30 floor + 40 ring roof + ...` on
+the Price page. **After any change to a limit, read that line.**
+
+⚠ **When a control is disabled, say WHICH limit disabled it.** The ring
+dial's greyed options read "— panel too long" for one build, which is wrong
+on a 12ft ring: there the panel has room to spare and it is the plate that
+ran out. A wrong reason sends the reader to the wrong lever.

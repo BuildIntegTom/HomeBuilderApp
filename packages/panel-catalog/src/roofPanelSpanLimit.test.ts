@@ -125,18 +125,31 @@ describe("⚠⚠ a ring roof's pitch ceiling is a CURVE, not a number", () => {
     }
   });
 
-  it("⚠ HIS 9/12 IS EXACTLY A 14FT RING'S OWN CEILING — which is why it is a sound line", () => {
+  it("⚠ WHY THE APP'S CAP IS 13 — it is what a 12ft ring reaches, so the PANEL decides from there up", () => {
+    /* His first guess, 9/12, is exactly a 14ft ring's own ceiling — a sound
+       line, and one that would have held a 12ft ring below what it can
+       build. Shown the curve he moved the cap to 13 (2026-12-02). */
     expect(maxRingRoofPitchIn12(14 * 12, { hardCeilingIn12: 40 })).toBe(9);
-    /* And a 12ft ring, the courtyard default, could take more than he asked
-       for — so his cap binds there and the panel binds on anything wider. */
     expect(maxRingRoofPitchIn12(12 * 12, { hardCeilingIn12: 40 })).toBe(13);
+    /* At the app's cap of 13, every ring 12ft and wider is limited by its
+       own panel rather than by the cap. That is the property the number was
+       chosen for, so it is the one asserted. */
+    for (const ringFt of [12, 13, 14, 15, 16, 17]) {
+      const geometric = maxRingRoofPitchIn12(ringFt * 12, { hardCeilingIn12: 40 });
+      expect(geometric === null || geometric <= 13, `${ringFt}ft ring`).toBe(true);
+    }
+    /* And below 12ft the cap IS doing work — without it the dial would offer
+       a 17:12 or a 24:12 roof. */
+    expect(maxRingRoofPitchIn12(10 * 12, { hardCeilingIn12: 40 })).toBe(17);
+    expect(maxRingRoofPitchIn12(10 * 12, { hardCeilingIn12: 13 })).toBe(13);
   });
 
-  it("returns the LOWER of his preference ceiling and what the ring allows", () => {
+  it("returns the LOWER of the preference ceiling and what the ring allows", () => {
     /* A narrow ring: the preference binds. */
     expect(maxRingRoofPitchIn12(12 * 12, { hardCeilingIn12: 9 })).toBe(9);
     /* A wide one: the panel binds, below the preference. */
     expect(maxRingRoofPitchIn12(16 * 12, { hardCeilingIn12: 9 })).toBe(6);
+    expect(maxRingRoofPitchIn12(16 * 12, { hardCeilingIn12: 13 })).toBe(6);
   });
 
   it("a ring with no width has no answer", () => {

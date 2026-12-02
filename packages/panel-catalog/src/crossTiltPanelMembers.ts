@@ -74,6 +74,39 @@ export function crossTiltTopPlateStock(pitchIn12: number): { nominalSize: "2x4" 
 }
 
 /**
+ * ⚠⚠ **THE STEEPEST PITCH THIS ROW CAN BE BUILT AT AT ALL — 11:12, and
+ * it is the TOP PLATE that says so rather than anything about the roof.**
+ *
+ * The rip takes `3 1/2in x pitch/12` out of the plate's thickness, and at
+ * 12:12 that is 3.5in out of a 4x4's 3.5in: the board is gone. 11:12 leaves
+ * 0.292in at the thin edge, which feathers but exists.
+ *
+ * | pitch | removed | plate | thin edge |
+ * |---|---|---|---|
+ * | 5:12 | 1.458in | 2x4 | 0.042in |
+ * | 6:12 | 1.750in | 4x4 | 1.750in |
+ * | **11:12** | 3.208in | 4x4 | **0.292in** |
+ * | 12:12 | 3.500in | 4x4 | **0 — refuses** |
+ *
+ * ⚠ **THIS IS A HARDER CEILING THAN THE ROOF PANEL'S, and anything with a
+ * pitch dial has to read it.** Measured 2026-12-02: a 12ft ring at 13:12
+ * builds all forty roof panels and **zero** panels of the row they bear on,
+ * because the roof's own limit (the 18ft panel) does not bite until 14:12.
+ * A roof standing on a wall that was not built is worse than no roof.
+ *
+ * ⚠ Going past it is a DECISION, not a calculation — the detail needs a
+ * different plate and nobody has chosen which. See `buildCrossTiltPanelMembers`'s
+ * own refusal, which has said so since the 4x4 was added.
+ */
+export function maxCrossTiltRowPitchIn12(hardCeilingIn12 = 24): number | null {
+  for (let pitchIn12 = hardCeilingIn12; pitchIn12 >= 1; pitchIn12 -= 1) {
+    const removedIn = PLATE_2X4_WIDTH_IN * (pitchIn12 / 12);
+    if (crossTiltTopPlateStock(pitchIn12).thicknessIn - removedIn > 0) return pitchIn12;
+  }
+  return null;
+}
+
+/**
  * ⚠ **A real stud in the exterior wythe, which is what sets the low edge.**
  *
  * > *"Tall enough for a real stud in both wythes."* — Tommy, 2026-11-01

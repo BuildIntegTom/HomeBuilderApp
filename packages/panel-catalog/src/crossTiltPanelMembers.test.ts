@@ -3,6 +3,7 @@ import {
   buildCrossTiltPanelMembers,
   crossTiltMinimumLowHeightIn,
   crossTiltTopPlateStock,
+  maxCrossTiltRowPitchIn12,
 } from "./crossTiltPanelMembers";
 import { buildGablePanelMembers } from "./gablePanelMembers";
 
@@ -328,5 +329,34 @@ describe("⚠ a panel tilted FRONT TO BACK, not left to right", () => {
     expect(buildCrossTiltPanelMembers({ widthIn: 0, depthIn: D, lowHeightIn: 96, pitchIn12: 4 }).refusal).toContain("width");
     expect(buildCrossTiltPanelMembers({ widthIn: W, depthIn: D, lowHeightIn: 0, pitchIn12: 4 }).refusal).toContain("low side");
     expect(buildCrossTiltPanelMembers({ widthIn: W, depthIn: D, lowHeightIn: 96, pitchIn12: Number.NaN }).refusal).toContain("pitch");
+  });
+});
+
+describe("⚠⚠ the top plate is the row's OWN pitch ceiling, at 11:12", () => {
+  /* Found 2026-12-02 by raising the ring dial's cap to 13 and reading the
+     panel count: a 12ft ring at 13:12 built all forty roof panels and ZERO
+     panels of the row they bear on. The roof's 18ft limit does not bite
+     until 14:12, so nothing else was going to catch it. */
+  it("11:12 leaves a thin edge and 12:12 leaves nothing", () => {
+    expect(maxCrossTiltRowPitchIn12()).toBe(11);
+    expect(buildCrossTiltPanelMembers({ widthIn: W, depthIn: D, lowHeightIn: 96, pitchIn12: 11 }).refusal).toBeNull();
+    const refused = buildCrossTiltPanelMembers({ widthIn: W, depthIn: D, lowHeightIn: 96, pitchIn12: 12 });
+    expect(refused.refusal).not.toBeNull();
+    expect(refused.refusal).toContain("top plate");
+    expect(refused.members).toHaveLength(0);
+  });
+
+  it("the helper agrees with the builder at every pitch it answers for", () => {
+    const ceiling = maxCrossTiltRowPitchIn12()!;
+    for (let pitchIn12 = 1; pitchIn12 <= 16; pitchIn12 += 1) {
+      const built = buildCrossTiltPanelMembers({ widthIn: W, depthIn: D, lowHeightIn: 96, pitchIn12 });
+      const plateSurvives = built.refusal === null || !built.refusal.includes("top plate");
+      expect(plateSurvives, `${pitchIn12}:12`).toBe(pitchIn12 <= ceiling);
+    }
+  });
+
+  it("the ceiling can be asked for below its own value, for a caller with a lower cap", () => {
+    expect(maxCrossTiltRowPitchIn12(9)).toBe(9);
+    expect(maxCrossTiltRowPitchIn12(13)).toBe(11);
   });
 });

@@ -1989,3 +1989,77 @@ packages. The five non-`page.tsx` app files lint at **0**. `page.tsx` is
 **4 / 11 / 3 / 15 = 33 and 33**, and the React Compiler family is UNMEASURED
 on both sides, as it has been since the file passed the analyser's size
 limit.
+
+
+## Addendum 24 — the cap moved to 13, and a THIRD ceiling turned up (2026-12-02)
+
+> *"You could move it the cap to 13 for those circumstances."* — Tommy,
+> shown Addendum 23's curve
+
+Done: `RING_ROOF_MAX_PITCH_IN12` is 13, which is what a 12ft ring reaches
+before its panels pass 18ft. The point of 13 rather than 9 is that it hands
+the decision to the PANEL — from 12ft up the ring's own width is lower than
+the cap at every width, so the cap only binds on rings narrower than the
+courtyard default, where it is the only thing between the dial and a 17:12 or
+24:12 roof. `ROOF_PITCH_OPTIONS_IN12` stops at 12, so the ring builds its own
+option list.
+
+### ⚠⚠ And raising it immediately exposed a third ceiling, lower than both
+
+**The tilted row's TOP PLATE runs out at 12:12, so the real line is 11.**
+
+Found in the browser within the hour, by reading the panel count after
+setting a 12ft ring to 13/12:
+
+| | at 11/12 | at 13/12 |
+|---|---|---|
+| ring roof panels | 40 | **40** |
+| tilted gable panels | 27 | **0** |
+
+**All forty roof panels, and none of the wall they bear on.** The row's top
+plate lies flat with the roof's slope ripped into its top face; the rip takes
+`3.5in x pitch/12`, so at 12:12 it takes the whole 3.5in of a 4x4 and
+`buildCrossTiltPanelMembers` refuses. The roof's own limit is the 18ft panel
+and does not bite until 14:12, so nothing was going to catch this — and
+`crossTiltPanelMembers.ts` has carried the sentence *"Past 12:12 this detail
+needs a different plate, and which one is a decision nobody has made"* since
+the 4x4 was added. Nobody was reading it.
+
+| pitch | rip removes | plate | thin edge |
+|---|---|---|---|
+| 5:12 | 1.458in | 2x4 | 0.042in |
+| 6:12 | 1.750in | 4x4 | 1.750in |
+| **11:12** | 3.208in | 4x4 | **0.292in** |
+| 12:12 | 3.500in | 4x4 | **0 — refuses** |
+
+`maxCrossTiltRowPitchIn12` is the new helper, computed from the plate stock
+rather than written as 11, and `ringRoofPitchLimit` now takes the lowest of
+the three. The disabled options say WHICH ceiling stopped them — they read
+"panel too long" on everything for one build, which is wrong on a 12ft ring.
+
+### ⚠ The same hole is still open on a plain shed
+
+`ROOF_PITCH_OPTIONS_IN12` runs to 12, and a shed's tall wall gets a
+cross-tilted row at whatever pitch its roofline resolves. So a non-ring shed
+at 12/12 should lose its whole row the same way. Filed as `task_82e27649`
+rather than widened into this stride — narrowing the gable dial would change
+existing projects drawn at 12.
+
+### So the answer to his question, finally
+
+Three ceilings, and the one that binds on every ring 12ft and under is **not
+the one he or I was reasoning about**:
+
+| | binds at | fixed by |
+|---|---|---|
+| his cap | 13:12 | a preference, 2026-12-02 |
+| the ring's panel | 13:12 at 12ft, 9:12 at 14ft, 6:12 at 16ft | the 18ft shop maximum |
+| **the row's top plate** | **11:12, every ring** | **a detail nobody has decided** |
+
+**The next thing wanted from him on this dial is which plate carries a rip
+past 11:12** — that, not the panel, is what a steeper ring is waiting on.
+
+### Gates
+
+282 files / **5,675 tests** (up 6 more). `tsc --noEmit` clean in all four
+packages. `ringRoofTakeoff.test.ts` lints at 0.

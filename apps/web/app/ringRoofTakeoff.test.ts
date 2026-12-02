@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { footprintAreaWithHolesSqFt, footprintHoleAreaSqFt } from "@building-integrity/geometry";
 import {
+  buildCrossTiltPanelMembers,
   MAX_PANEL_LENGTH_IN,
+  maxCrossTiltRowPitchIn12,
   maxRingRoofPitchIn12,
   overlappingMemberPairs,
   roofTopAboveRooflineIn,
@@ -675,9 +677,16 @@ describe("⚠⚠ the ring roof's PITCH DIAL (2026-12-02)", () => {
     /* ⚠ The gate his no-overlapping-members rule is, swept across the dial
        rather than at the one pitch the app used to be stuck at. The brace
        figure re-solves per pitch, so this is the assertion that says a
-       steeper ring is still a buildable ring. */
+       steeper ring is still a buildable ring.
+
+       ⚠ 2 to 13 — PAST the dial's own ceiling on purpose. He raised his cap
+       from 9 to 13 on 2026-12-02 and the roof is fine all the way there (the
+       Square Courtyard's 12ft ring reaches exactly 13, the Octagon's 10ft
+       ring 17); what actually holds the dial to 11 is the tilted row's top
+       plate, which is the test below this one. Sweeping the roof past the
+       dial is what keeps the two limits from being confused for each other. */
     for (const id of ["square-courtyard", "octagon-courtyard"] as StarterTemplateId[]) {
-      for (let pitchIn12 = 2; pitchIn12 <= 9; pitchIn12 += 1) {
+      for (let pitchIn12 = 2; pitchIn12 <= 13; pitchIn12 += 1) {
         const takeoff = ringAt(pitchIn12, id);
         expect(takeoff.refusal, `${id} at ${pitchIn12}:12`).toBeNull();
         expect(takeoff.instances.length, `${id} at ${pitchIn12}:12`).toBeGreaterThan(0);
@@ -739,6 +748,77 @@ describe("⚠⚠ the ring roof's PITCH DIAL (2026-12-02)", () => {
         computeRingRoofTakeoff({ footprint, depthIn: DEPTH_IN, roofPitchIn12: pitchIn12, outerEaveHeightFt: EAVE_FT });
       expect(at(ceiling).refusal, `${ringFt}ft ring at its ceiling ${ceiling}:12`).toBeNull();
       expect(at(ceiling + 1).refusal, `${ringFt}ft ring one past its ceiling`).not.toBeNull();
+    }
+  });
+});
+
+describe("⚠⚠ the dial must not offer a pitch that builds the roof and not the wall under it", () => {
+  /* THE BUG THIS EXISTS FOR, measured 2026-12-02 in the browser the hour the
+     cap went from 9 to 13: a 12ft ring at 13:12 drew all FORTY roof panels
+     and ZERO panels of the cross-tilted row they bear on. The roof's own
+     limit is the 18ft panel and does not bite until 14:12; the row's limit
+     is its TOP PLATE, which lies flat with the roof's slope ripped into its
+     top face and runs out at 12:12. Nothing was comparing them.
+
+     ⚠ It belongs in `apps/web` because neither package can hold it: the ring
+     roof's panels and the row's panels are built by two different modules
+     that do not know about each other, and the dial in `page.tsx` is the
+     first place both limits are in scope. Same argument as the roof bracing's
+     end-to-end test. */
+  const ROW_SAMPLE = { widthIn: 48, depthIn: DEPTH_IN, lowHeightIn: 96 };
+
+  it("the row's top plate runs out at 11:12, BELOW every ring's own panel limit at 12ft and under", () => {
+    const rowCeiling = maxCrossTiltRowPitchIn12()!;
+    expect(rowCeiling).toBe(11);
+    for (const ringFt of [8, 10, 12]) {
+      const panelCeiling = maxRingRoofPitchIn12(ringFt * 12, { hardCeilingIn12: 40 })!;
+      expect(panelCeiling, `${ringFt}ft ring`).toBeGreaterThan(rowCeiling);
+    }
+  });
+
+  it("⚠ at the row's ceiling BOTH systems build, and one past it the row alone dies", () => {
+    const rowCeiling = maxCrossTiltRowPitchIn12()!;
+    const footprint = tile("square-courtyard");
+    const roofAt = (pitchIn12: number) =>
+      computeRingRoofTakeoff({ footprint, depthIn: DEPTH_IN, roofPitchIn12: pitchIn12, outerEaveHeightFt: EAVE_FT });
+
+    expect(roofAt(rowCeiling).refusal).toBeNull();
+    expect(roofAt(rowCeiling).instances.length).toBeGreaterThan(0);
+    expect(buildCrossTiltPanelMembers({ ...ROW_SAMPLE, pitchIn12: rowCeiling }).refusal).toBeNull();
+
+    /* One past it: the roof is still perfectly happy, which is exactly why
+       this was invisible. */
+    expect(roofAt(rowCeiling + 1).refusal).toBeNull();
+    expect(roofAt(rowCeiling + 1).instances.length).toBeGreaterThan(0);
+    expect(buildCrossTiltPanelMembers({ ...ROW_SAMPLE, pitchIn12: rowCeiling + 1 }).refusal).not.toBeNull();
+  });
+
+  it("the ceiling the dial computes is the LOWEST of the three, at every ring width", () => {
+    /* The same min() `ringRoofPitchLimit` takes in page.tsx. If a fourth
+       ceiling ever appears, this is where it has to be added. */
+    const CAP = 13;
+    const rowCeiling = maxCrossTiltRowPitchIn12(CAP)!;
+    for (const ringFt of [8, 10, 12, 14, 16]) {
+      const panelCeiling = maxRingRoofPitchIn12(ringFt * 12, { hardCeilingIn12: CAP });
+      const offered = Math.min(panelCeiling ?? CAP, rowCeiling, CAP);
+      /* Whatever is offered, BOTH have to build there. */
+      const footprint = footprintForPlan({
+        shape: "rectangle",
+        widthFt: 60,
+        depthFt: 60,
+        courtyardBuildingWidthFt: ringFt,
+      }).footprint;
+      const roof = computeRingRoofTakeoff({
+        footprint,
+        depthIn: DEPTH_IN,
+        roofPitchIn12: offered,
+        outerEaveHeightFt: EAVE_FT,
+      });
+      expect(roof.refusal, `${ringFt}ft ring at ${offered}:12`).toBeNull();
+      expect(
+        buildCrossTiltPanelMembers({ ...ROW_SAMPLE, pitchIn12: offered }).refusal,
+        `${ringFt}ft ring's row at ${offered}:12`,
+      ).toBeNull();
     }
   });
 });

@@ -145,14 +145,21 @@ export function decideRoofForm(options: {
  * | 16ft | 6:12 |
  * | 18ft | none — an 18ft ring needs an 18ft panel at a DEAD FLAT roof |
  *
- * ⚠ **So his 9/12 is exactly the ceiling a 14ft ring has, and a ring wider
- * than that has LESS** — a 16ft ring tops out at 6:12 and an 18ft ring has
- * no pitch at all. The honest answer to *"what is a good line to draw"* is
- * that it is not one number: it is a curve, and his 9/12 sits on it.
+ * ⚠ **The honest answer to *"what is a good line to draw"* is that it is
+ * not one number: it is a curve.** His first guess was 9/12, which is
+ * exactly a 14ft ring's own ceiling; shown this table he moved the app's cap
+ * to **13/12** (*"you could move it the cap to 13 for those
+ * circumstances"*, 2026-12-02), which is what a 12ft ring reaches. From 12ft
+ * up the panel decides at every width and the cap never binds; below 12ft
+ * the cap is the only thing between the dial and a 17:12 or 24:12 roof.
  *
- * ⚠ `hardCeilingIn12` is the preference ceiling the caller brings — his
- * 9/12 — and this returns the LOWER of that and what the ring allows, which
- * is what a dial should offer. Pass a higher one to see the geometry alone.
+ * ⚠ `hardCeilingIn12` is the preference ceiling the caller brings —
+ * `RING_ROOF_MAX_PITCH_IN12` in `page.tsx` — and this returns the LOWER of
+ * that and what the ring allows, which is what a dial should offer. Pass a
+ * higher one to see the geometry alone. **The default is deliberately 12 and
+ * is NOT the app's cap**: a bare call answers "what would a roof pitch
+ * normally be allowed to reach", and anything that means the ring dial has
+ * to say so.
  *
  * Returns null when even 1:12 will not reach, which is a ring wider than the
  * panel itself.
