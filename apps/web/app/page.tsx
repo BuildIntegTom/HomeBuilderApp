@@ -799,6 +799,49 @@ function ringRoofPitchOptionsIn12(): number[] {
   return out;
 }
 
+/**
+ * ⚠⚠ **THE SHED PITCH PICKER'S OWN CEILING — 2026-12-02, and it is the
+ * SAME top plate that holds the ring dial.**
+ *
+ * > *"I don't think we need to build anything steeper than 11/12."*
+ *
+ * A shed's tall wall carries the same cross-tilted row a courtyard ring's
+ * inner wall does, so it has the same plate and the same ceiling. Measured in
+ * the browser on the Tiny House with the SHIPPED dial, which offered 12/12:
+ * picking it took the panel count from
+ *
+ * > `19 wall + 14 gable + 7 tilted gable + 13 floor + 12 roof`
+ *
+ * to
+ *
+ * > `19 wall + 14 gable + 13 floor + 12 roof`
+ *
+ * — the twelve roof panels still built, the seven panels of the wall they
+ * bear on silently gone, and the Review Log still describing that row as
+ * *"counted, weighed, priced, fastened and given its own Shop Fabrication
+ * sheet"*. Two clicks from a starter template.
+ *
+ * ⚠ **The CENTERED PEAK picker beside it keeps its 12 deliberately.**
+ * `crossTiltWallIdsFor` returns an empty set unless the roof form is a shed
+ * (or the building is a ring), so a peaked roof has no such row and nothing
+ * for 12/12 to break. Narrowing that one as well would change peaked
+ * buildings for no reason.
+ *
+ * ⚠⚠ **AND THIS LIST IS NOT THE ONLY WAY PAST THE PLATE.** A roofline
+ * point's height is draggable and typeable, and that input's own title says
+ * *"advisory, nothing clamps this"*. So capping the list is the polite half
+ * of the fix; the half that catches a dragged roofline is
+ * `crossTiltRefusedReviewEntries`, which fires on the refusal itself.
+ *
+ * ⚠ Read from `maxCrossTiltRowPitchIn12()` rather than written as 11, so
+ * it moves if the plate stock does — the same rule `ringRoofPitchLimit`
+ * follows.
+ */
+function shedPitchOptionsIn12(): number[] {
+  const ceilingIn12 = maxCrossTiltRowPitchIn12() ?? ROOF_PITCH_OPTIONS_IN12[0]!;
+  return ROOF_PITCH_OPTIONS_IN12.filter((p) => p <= ceilingIn12);
+}
+
 /* ⚠ U3 — `FootprintCanvas`'s own stage size, and a SIXTH copy of the number
    `elevationViewport.ts` already calls "five copies of the same problem".
    Declared rather than imported because `FootprintCanvas` keeps them private
@@ -15044,6 +15087,58 @@ export default function LayoutEditor() {
   }, [deckPanelTakeoff, unitSystem]);
 
   /**
+   * ⚠⚠ **WHEN THE ROW UNDER A SHED'S ROOF IS NOT BUILT AND THE ROOF
+   * ABOVE IT IS — 2026-12-02.**
+   *
+   * The ring roof's version of this was found the same day and given its own
+   * entry; this is the SHED's, and until now the only place it was said was
+   * one paragraph inside the roof editor — a page a reader of this log has
+   * no reason to be on. Measured on the Tiny House at 12/12: twelve roof
+   * panels built and all seven panels of the wall they bear on gone, with
+   * this log still calling that row *"counted, weighed, priced, fastened and
+   * given its own Shop Fabrication sheet"*.
+   *
+   * ⚠ **Capping the shed dial does not make this unreachable**, which is
+   * why it is an entry rather than a guard: a roofline point's height is
+   * draggable and typeable to any value, so a pitch past the plate can still
+   * be asked for, and `buildCrossTiltPanelMembers` will still refuse it
+   * panel by panel. Report, never clamp — the same rule the ring dial
+   * follows.
+   */
+  const crossTiltRefusedReviewEntries = useMemo(() => {
+    if (crossTiltTakeoff.refusal === null) return [];
+    const plateCeilingIn12 = maxCrossTiltRowPitchIn12();
+    const pitchIn12 = deckPanelTakeoffInput.roofPitchIn12;
+    const pastThePlate =
+      pitchIn12 !== undefined && plateCeilingIn12 !== null && pitchIn12 > plateCeilingIn12;
+    return [
+      {
+        label: "The tilted row this roof bears on is NOT BUILT, and the roof above it IS",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `⚠ ZERO cross-tilted (tilted gable) panels are built on this building, and the roof that lands on ` +
+          `them is built and priced as though they were. In words: ${crossTiltTakeoff.refusal} ` +
+          (pastThePlate
+            ? `⚠⚠ THE PITCH IS THE CAUSE. This roof resolves to ` +
+              `${(pitchIn12 ?? 0).toFixed(2)}/12, past the ${plateCeilingIn12}/12 the row's TOP PLATE can be ` +
+              `built at: the plate lies flat with the roof's slope ripped into its top face, the rip takes ` +
+              `3.5in x pitch/12, and at 12:12 that is the whole 3.5in of a 4x4. The pitch pickers stop at ` +
+              `${plateCeilingIn12}/12 as of 2026-12-02 — "I don't think we need to build anything steeper ` +
+              `than 11/12" — but a roofline point's height is draggable and typeable, and that input says so ` +
+              `itself ("advisory, nothing clamps this"), so this is still reachable and is reported rather than ` +
+              `clamped. Bringing the roof to ${plateCeilingIn12}/12 or shallower builds the row. `
+            : `⚠ The pitch is NOT the cause here — this roof is at ` +
+              `${pitchIn12 === undefined ? "no resolved pitch" : `${pitchIn12.toFixed(2)}/12`}, within the ` +
+              `${plateCeilingIn12 ?? 0}/12 the row's top plate allows, so the refusal above is about the run or ` +
+              `the wall rather than the slope. `) +
+          `⚠ EVERY OTHER CROSS-TILT ENTRY IN THIS LOG describes that row as counted, weighed, priced, ` +
+          `fastened and given its own Shop Fabrication sheet. On this building it is none of those, because it ` +
+          `does not exist — read them against this entry, not instead of it.`,
+      },
+    ];
+  }, [crossTiltTakeoff, deckPanelTakeoffInput.roofPitchIn12]);
+
+  /**
    * ⚠ **WHAT THE ROOF BRACING COST, per plane, in words.**
    *
    * It reports three things nothing on screen would show: that the figure was
@@ -15834,6 +15929,7 @@ export default function LayoutEditor() {
          the app can draw that is not a box. */
       ...jogRoofReviewEntries,
       ...girtBraceDodgeReviewEntries,
+      ...crossTiltRefusedReviewEntries,
       /* Beside it again: this one reports a part that is RIGHT but not as good
          as it could be, which ranks just under one that cannot be built. */
       ...gableBevelRefusedReviewEntries,
@@ -16125,6 +16221,7 @@ export default function LayoutEditor() {
     courtyardReviewEntries,
     jogRoofReviewEntries,
     girtBraceDodgeReviewEntries,
+    crossTiltRefusedReviewEntries,
     gableBevelRefusedReviewEntries,
     gableMitreRefusedReviewEntries,
     headerWithoutWebReviewEntries,
@@ -17953,10 +18050,14 @@ export default function LayoutEditor() {
                           const pitchIn12 = Number(e.target.value);
                           if (pitchIn12) handleSetShedPitch(elevationWall, i, pitchIn12);
                         }}
-                        title="Snaps this point to the wall's start edge, then sets its own height for this pitch across the wall's full width"
+                        title={
+                          `Snaps this point to the wall's start edge, then sets its own height for this pitch ` +
+                          `across the wall's full width. Stops at ${maxCrossTiltRowPitchIn12() ?? 0}/12 — his ` +
+                          `line, and the last pitch the cross-tilted row on the tall wall can be built at`
+                        }
                       >
                         <option value="">Pick a pitch…</option>
-                        {ROOF_PITCH_OPTIONS_IN12.map((p) => (
+                        {shedPitchOptionsIn12().map((p) => (
                           <option key={p} value={p}>
                             {p}/12
                           </option>

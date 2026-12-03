@@ -9,7 +9,8 @@ import {
   simpleRoofPlanes,
   type Footprint,
 } from "@building-integrity/geometry";
-import { buildCrossTiltPanelMembers } from "@building-integrity/panel-catalog";
+import { buildCrossTiltPanelMembers, maxCrossTiltRowPitchIn12 } from "@building-integrity/panel-catalog";
+import { ROOF_PITCH_OPTIONS_IN12 } from "./gableProfilePoints";
 import { crossTiltMinimumLowHeightIn } from "@building-integrity/panel-catalog";
 import { computeCrossTiltTakeoff, crossTiltWallIdsFor, type CrossTiltTakeoffInput } from "./crossTiltTakeoff";
 
@@ -540,5 +541,66 @@ describe("⚠ a courtyard ring's inner walls carry the row", () => {
     });
     expect(withRun.instances.map((i) => i.atIn)).toEqual(plain.instances.map((i) => i.atIn));
     expect(withRun.instances.map((i) => i.widthIn)).toEqual(plain.instances.map((i) => i.widthIn));
+  });
+});
+
+describe("⚠⚠ the SHED pitch picker's ceiling, which is this row's top plate (2026-12-02)", () => {
+  /* WHAT THIS EXISTS FOR, measured in the browser the same day the ring
+     dial's cap was settled. The shipped Shed picker offered 12/12, and
+     picking it on the Tiny House took the panel count from
+
+       19 wall + 14 gable + 7 tilted gable + 13 floor + 12 roof
+     to
+       19 wall + 14 gable + 13 floor + 12 roof
+
+     — twelve roof panels still built, the seven panels of the wall they
+     bear on silently gone, and the Review Log still describing that row as
+     "counted, weighed, priced, fastened and given its own Shop Fabrication
+     sheet". Two clicks from a starter template.
+
+     > *"I don't think we need to build anything steeper than 11/12."*
+     > — Tommy, 2026-12-02
+
+     ⚠ The ring dial had the same hole and was fixed first; this is the
+     SHED's, and the two share one plate. */
+
+  /** What `shedPitchOptionsIn12()` in page.tsx computes. Restated because no
+   *  test can import a 1.3MB client component — and pinned by the two
+   *  tests below rather than by its value. */
+  const shedOptionsIn12 = (): number[] => {
+    const ceilingIn12 = maxCrossTiltRowPitchIn12() ?? ROOF_PITCH_OPTIONS_IN12[0]!;
+    return ROOF_PITCH_OPTIONS_IN12.filter((p) => p <= ceilingIn12);
+  };
+
+  it("⚠ the gable list still runs to 12 and the SHED list stops at the plate", () => {
+    /* Both halves matter. The gable list keeping its 12 is the deliberate
+       part: `crossTiltWallIdsFor` gives a peaked roof no row at all, so
+       narrowing that picker would change peaked buildings for nothing. */
+    expect(ROOF_PITCH_OPTIONS_IN12[ROOF_PITCH_OPTIONS_IN12.length - 1]).toBe(12);
+    expect(shedOptionsIn12()[shedOptionsIn12().length - 1]).toBe(maxCrossTiltRowPitchIn12());
+    expect(shedOptionsIn12()).not.toContain(12);
+  });
+
+  it("⚠⚠ EVERY pitch the picker offers builds the row, and the first one past it does not", () => {
+    const offered = shedOptionsIn12();
+    for (const pitchIn12 of offered) {
+      const takeoff = computeCrossTiltTakeoff(input({ roofPitchIn12: pitchIn12 }));
+      expect(takeoff.refusal, `shed at ${pitchIn12}:12`).toBeNull();
+      expect(takeoff.instances.length, `shed at ${pitchIn12}:12`).toBeGreaterThan(0);
+    }
+    /* And one past the last offered option is the state this cap exists to
+       keep out of the dial: zero panels, with a refusal to report. */
+    const over = computeCrossTiltTakeoff({
+      ...input(),
+      roofPitchIn12: offered[offered.length - 1]! + 1,
+    });
+    expect(over.refusal).not.toBeNull();
+    expect(over.refusal).toContain("different plate");
+    expect(over.instances).toHaveLength(0);
+  });
+
+  it("a PEAKED roof has no cross-tilted row, which is why its picker keeps 12", () => {
+    expect(crossTiltWallIdsFor(footprint, "peaked", 12, EAVE_FT).size).toBe(0);
+    expect(crossTiltWallIdsFor(footprint, "shed", 12, EAVE_FT).size).toBe(1);
   });
 });

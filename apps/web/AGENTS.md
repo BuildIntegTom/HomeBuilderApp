@@ -1814,3 +1814,33 @@ and the greyed-option suffix never reads "over the cap". Both stay, because
 the cap is the one of the three ceilings a person may change, and
 `capAndPlateAgree` is READ from the two numbers rather than written as true —
 so the prose keeps telling the truth if either moves.
+
+
+## A derived ceiling usually holds MORE THAN ONE control, and capping the dial is half the fix (2026-12-02)
+
+`maxCrossTiltRowPitchIn12()` was written for the ring roof's pitch dial. The
+SAME plate holds a shed's tall wall, because `crossTiltWallIdsFor` gives a
+shed the identical cross-tilted row — and the shed's picker had shipped at
+12/12. Two clicks from a starter template took the Tiny House from `7 tilted
+gable` panels to none while its twelve roof panels still built.
+
+**So after fixing a limit on one control, grep for every other control that
+sets the same value.** The ring's bug lived for an hour; this one was live.
+
+⚠ **But do not cap every control that shares a list.** `ROOF_PITCH_OPTIONS_IN12`
+feeds the Shed picker AND the Centered Peak picker, and only the shed grows a
+row — `crossTiltWallIdsFor` returns an empty set for a peaked roof.
+Narrowing both would have changed peaked buildings for nothing. **The
+question is not which control reads the value; it is which control's value
+reaches the part that refuses.**
+
+⚠⚠ **AND A CAPPED DIAL IS NOT A CLAMPED VALUE.** The same pitch is
+reachable by dragging a roofline point or typing into *Ridge rise above
+eave*, whose own title says *"advisory, nothing clamps this"*. Verified: a
+16ft rise over a 16ft run resolves to 12.00/12 and loses the row just as the
+dial did. **When a value has a typeable path, the cap is the courtesy and a
+Review Log entry on the refusal is the actual coverage** — ours names the
+resolved pitch to two decimals, distinguishes the slope from the run as the
+cause, and says outright that the log's other entries describe a row this
+building does not have. A reader who trusts those entries is the person this
+is for.

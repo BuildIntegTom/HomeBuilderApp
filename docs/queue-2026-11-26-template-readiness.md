@@ -2127,10 +2127,80 @@ so nobody deletes it as redundant with the plate.
 `capAndPlateAgree` on `ringRoofPitchLimit` is read rather than assumed, so
 the prose keeps telling the truth if either number moves.
 
-### ⚠ Still open on the gable dial, and NOT closed by his sentence
+### ⚠ The gable dial, measured rather than assumed — see Addendum 26
 
 `ROOF_PITCH_OPTIONS_IN12` runs to 12, and a shed's tall wall gets the same
-cross-tilted row. His sentence is about what the shop needs to build, which
-reads as app-wide — but narrowing that dial changes buildings already drawn
-at 12/12, so it stays `task_82e27649` until the shed case is measured rather
-than assumed.
+cross-tilted row. Measured the same hour: it is a live defect, two clicks
+from a starter template. Fixed in Addendum 26.
+
+
+## Addendum 26 — the SAME plate was holding a second dial, and that one was shipped (2026-12-02)
+
+His *"I don't think we need to build anything steeper than 11/12"* is about
+what the shop builds, which reads app-wide. Addendum 25 filed the shed case
+rather than assuming it behaved like the ring. **Measured, it was worse than
+the ring's**, because the ring's 13 had existed for one hour and this had
+shipped.
+
+### What a shed at 12/12 does
+
+The Tiny House, a shipped starter template. The **Shed** pitch picker offered
+12/12. Picking it:
+
+| | at 11/12 | at 12/12 |
+|---|---|---|
+| roof panels | 12 | **12** |
+| tilted gable panels | 7 | **0** |
+
+Same shape as the ring: the roof builds, the wall it bears on does not. The
+cause is the same plate — `crossTiltWallIdsFor` gives a shed's tall wall
+the identical cross-tilted row a ring's inner wall gets, so it has the
+identical 4x4 top plate and the identical 11:12 ceiling.
+
+⚠ **And the Review Log went on calling that row *"counted, weighed,
+priced, fastened and given its own Shop Fabrication sheet"*.** The refusal
+existed and was correct; the only place it appeared was one paragraph inside
+the roof editor, a page a reader of the log has no reason to be on. That is
+the same complaint that produced the ring's own refusal entry in Addendum 23.
+
+### ⚠⚠ Capping the picker is only HALF the fix
+
+`shedPitchOptionsIn12()` filters `ROOF_PITCH_OPTIONS_IN12` by
+`maxCrossTiltRowPitchIn12()`, so the Shed picker now ends at 11/12 — read
+from the plate stock, not written as 11.
+
+**But the pitch is not only set by that picker.** A roofline point's height
+is draggable, and the Roof tab's *Ridge rise above eave* is typeable; that
+input's own title says *"advisory, nothing clamps this"*. Verified: typing a
+16ft rise over a 16ft run gives 12.00/12 and loses the row exactly as the
+dial did. So the other half is a Review Log entry,
+`crossTiltRefusedReviewEntries`, which fires on `crossTiltTakeoff.refusal`,
+names the resolved pitch to two decimals, says which of the two causes it is
+(the slope, or the run), and tells the reader that the other cross-tilt
+entries in the log describe a row this building does not have.
+
+Report, never clamp — the same rule the ring dial follows.
+
+### ⚠ The CENTERED PEAK picker keeps its 12, deliberately
+
+`crossTiltWallIdsFor` returns an empty set unless the roof form is a shed or
+the building is a ring, so a peaked roof has no such row and nothing for
+12/12 to break. Narrowing that picker as well would have changed peaked
+buildings for no reason — which was the whole reason Addendum 25 declined
+to narrow `ROOF_PITCH_OPTIONS_IN12` wholesale.
+
+| picker | ends at | why |
+|---|---|---|
+| Ring roof pitch | 11/12 | the row's plate (= his cap) |
+| **Shed** | **11/12** | the row's plate |
+| Centered Peak | 12/12 | a peaked roof has no row |
+
+### Verified end to end
+
+Tiny House, after: Shed picker offers 2–11 and Centered Peak still offers
+2–12; at 11/12 the count reads `19 wall + 14 gable + 7 tilted gable + 13
+floor + 12 roof` and the new log entry is absent; typed to 12.00/12 the row
+is gone and the entry appears, naming the pitch and the plate; back at 11/12
+both revert. Zero app console errors, zero server errors.
+
+`task_82e27649` is done.
