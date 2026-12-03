@@ -101,8 +101,13 @@ function roleOf(
   index: number,
   count: number,
   fieldPanelWidthIn: number,
+  /** ⚠ A run that starts a wall thickness inside the building has NO edge
+   *  panel at that end, and calling its first field panel an "edge" would put
+   *  the wrong word on a shop sheet. See `planFloorRoofPanelRun`. */
+  hasLeadEdge = true,
+  hasTrailEdge = true,
 ): FloorRoofPanelRole {
-  if (index === 0 || index === count - 1) return "edge";
+  if ((index === 0 && hasLeadEdge) || (index === count - 1 && hasTrailEdge)) return "edge";
   if (Math.abs(widthIn - fieldPanelWidthIn) < 1e-9) return "field";
   if (Math.abs(widthIn - FLOOR_ROOF_RUN_CLOSER_WIDTH_IN) < 1e-9) return "closer";
   return "remainder";
@@ -162,6 +167,36 @@ export interface FloorRoofPanelRunOptions {
    * above makes the same trade against the wall joints below it.
    */
   forcedWidthsIn?: readonly number[];
+  /**
+   * ⚠⚠ **HOW FAR INSIDE THE BUILDING THIS RUN BEGINS — his ONE GRID rule,
+   * 2026-12-02.**
+   *
+   * > *"I want the center line between joists/seam of panels of the floor to
+   * > be vertically lined up with the studs/seam of wall panels ... And for
+   * > those to be lined up with the [seam] between two joists/ roof
+   * > panels."* — Tommy
+   *
+   * A FLOOR run is the whole building, so it begins at 0 and its first panel
+   * is the wall's own thickness, sitting directly under the wall. A ROOF run
+   * stops at the gable walls' inside faces, so it already begins one wall
+   * thickness along — and it was then starting its OWN edge panel from there,
+   * which put the whole roof a wall thickness out of phase with the floor
+   * under it. Measured on the Tiny House: the roof shared exactly TWO
+   * stations with the floor and both were corners.
+   *
+   * The leading edge panel is therefore `depthIn - runStartInsetIn`, which is
+   * the distance from where this run starts to the building's first grid
+   * station — 15.5in for a floor (inset 0) and **nothing at all** for a roof
+   * inset by the wall. The run's field then lands on the floor's own seams by
+   * construction rather than by luck.
+   *
+   * ⚠ Left out, 0, which is the floor's answer and keeps every existing call
+   * byte-identical.
+   */
+  runStartInsetIn?: number;
+  /** The same at the far end. Defaults to `runStartInsetIn`, because every
+   *  inset this app applies today is symmetric. */
+  runEndInsetIn?: number;
 }
 
 /**
@@ -207,16 +242,34 @@ export function planFloorRoofPanelRun(options: FloorRoofPanelRunOptions): FloorR
     return { ...empty, refusal: "This building has no run or span to lay panels across yet." };
   }
 
-  const widths = options.forcedWidthsIn ?? planFloorRoofPanelWidthsIn(options.runLengthIn, edgeWidthIn, fieldWidthIn);
+  /* ⚠ **THE LEADING PANEL IS THE DISTANCE TO THE BUILDING'S FIRST GRID
+     STATION, not the wall's thickness** — see `runStartInsetIn`. A floor
+     (inset 0) gets the full 15.5in edge panel it always had; a roof already
+     inset by the gable wall gets none, and its field therefore lands on the
+     floor's own seams. */
+  const startInsetIn = options.runStartInsetIn ?? 0;
+  const endInsetIn = options.runEndInsetIn ?? startInsetIn;
+  const leadEdgeIn = Math.max(0, edgeWidthIn - startInsetIn);
+  const trailEdgeIn = Math.max(0, edgeWidthIn - endInsetIn);
+  const widths =
+    options.forcedWidthsIn ?? planFloorRoofPanelWidthsIn(options.runLengthIn, leadEdgeIn, fieldWidthIn, trailEdgeIn);
   if (widths === null || widths.length === 0) {
+    const endsIn = leadEdgeIn + trailEdgeIn;
     return {
       ...empty,
       refusal:
-        `A ${(options.runLengthIn / 12).toFixed(1)}ft run is shorter than the two ` +
-        `${edgeWidthIn}in edge panels it has to start and end with ` +
-        `(${(2 * edgeWidthIn).toFixed(2)}in), so it cannot be panelised at all.`,
+        endsIn > 0
+          ? `A ${(options.runLengthIn / 12).toFixed(1)}ft run is shorter than the ` +
+            `edge panels it has to start and end with (${endsIn.toFixed(2)}in), so it cannot be ` +
+            "panelised at all."
+          : `A ${(options.runLengthIn / 12).toFixed(1)}ft run is too short to be panelised at all.`,
     };
   }
+  /* ⚠ A mitred run (`forcedWidthsIn`) plans its own ends with `depthIn` and
+     has always labelled them "edge" — left exactly as it was, because
+     nothing about this change reaches it. */
+  const hasLeadEdge = options.forcedWidthsIn !== undefined || leadEdgeIn > 0;
+  const hasTrailEdge = options.forcedWidthsIn !== undefined || trailEdgeIn > 0;
 
   const prefix = options.kind === "floor" ? "F" : "R";
   const instances: FloorRoofPanelInstance[] = [];
@@ -226,7 +279,7 @@ export function planFloorRoofPanelRun(options: FloorRoofPanelRunOptions): FloorR
       name: `${prefix}${index + 1}`,
       widthIn,
       atIn,
-      role: roleOf(widthIn, index, widths.length, fieldWidthIn),
+      role: roleOf(widthIn, index, widths.length, fieldWidthIn, hasLeadEdge, hasTrailEdge),
     });
     atIn += widthIn;
   });

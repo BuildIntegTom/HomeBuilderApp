@@ -136,13 +136,22 @@ describe("one takeoff, so a sheet and a drawing describe the same panel", () => 
     }
   });
 
-  it("⚠ a unique panel is a unique sheet: 61 panels on this building, 7 parts", () => {
+  it("⚠ a unique panel is a unique sheet: 59 panels on this building, 6 parts", () => {
     const takeoff = computeDeckPanelTakeoff(input());
     expect(takeoff.instances.filter((i) => i.kind === "floor")).toHaveLength(21);
-    /* Both roof planes are the same length, so their 20 panels are 20 of the
+    /* Both roof planes are the same length, so their 19 panels are 19 of the
        same parts — and because the two planes produce identical options they
        collapse into the SAME groups rather than two parallel sets. */
-    expect(takeoff.instances.filter((i) => i.kind === "roof")).toHaveLength(40);
+    /* ⚠ **20 PER PLANE UNTIL 2026-12-02, AND THE ONE IT LOST WAS AN EDGE
+       PANEL THAT SAT UNDER NOTHING.** His one-grid rule: a roof run already
+       begins one wall thickness inside the building (the gable inset), and
+       it was then laying its OWN 15.5in edge panel from there — so every
+       roof seam stood a wall thickness away from the floor seam beneath it.
+       `runStartInsetIn` drops the panel with nothing to sit under, and the
+       run's field lands on the floor's own seams instead. Fewer, wider
+       panels; identical coverage, weight and price, because an edge panel's
+       area does not vanish, it joins the field. */
+    expect(takeoff.instances.filter((i) => i.kind === "roof")).toHaveLength(38);
     expect(takeoff.groups.filter((g) => g.kind === "roof").every((g) => g.instances.length % 2 === 0)).toBe(true);
 
     /* ⚠ **"A HANDFUL OF PARTS" IS OVER, AND THE ROOF BRACING IS WHY — this
@@ -162,8 +171,12 @@ describe("one takeoff, so a sheet and a drawing describe the same panel", () => 
        distinct width. The lever really was the figure rather than the module,
        which is the opposite of what this comment used to say. */
     expect(takeoff.groups.filter((g) => g.kind === "floor")).toHaveLength(4);
-    expect(takeoff.groups.filter((g) => g.kind === "roof")).toHaveLength(3);
-    expect(takeoff.groups).toHaveLength(7);
+    /* ⚠ 3 until 2026-12-02. The roof's distinct widths were 15.5 / 24 / the
+       closer; the 15.5in edge part is gone with the edge panel. The FLOOR
+       still has its four, because a floor run starts at the building's own
+       face and its 15.5in edge panels are what the walls stand on. */
+    expect(takeoff.groups.filter((g) => g.kind === "roof")).toHaveLength(2);
+    expect(takeoff.groups).toHaveLength(6);
   });
 
   /* ⚠ **THE BRACING REACHES THE PANELS, which is the whole point of the
@@ -175,7 +188,12 @@ describe("one takeoff, so a sheet and a drawing describe the same panel", () => 
        puts an ODD count in every bay and as many bays as the span needs, so
        a 15.5in edge panel takes 10 here and a 24in field panel 6. What has
        to hold is that every roof panel has a chain and no floor panel has
-       anything. */
+       anything.
+
+       ⚠ **Two entries, not three, since 2026-12-02** — the roof lost its
+       15.5in edge part (and with it the 10-piece chain) when the run stopped
+       laying an edge panel it had nothing to sit under. See the one-grid
+       note on the test above. */
     for (const group of takeoff.groups) {
       const braces = group.braceMembers.length;
       expect({ kind: group.kind, braced: braces > 0 }).toEqual({
@@ -185,7 +203,7 @@ describe("one takeoff, so a sheet and a drawing describe the same panel", () => 
     }
     expect(
       takeoff.groups.filter((g) => g.kind === "roof").map((g) => g.braceMembers.length),
-    ).toEqual([6, 6, 6]);
+    ).toEqual([6, 6]);
     /* Every board lies flat in the panel's outermost 1 1/2in — its exterior
        face, which on a roof panel is the top — so the sheathing lies flat
        over both the brace and the joists.
@@ -203,6 +221,54 @@ describe("one takeoff, so a sheet and a drawing describe the same panel", () => 
         expect(member.nominalSize).toBe("2x4");
         expect(member.position.yIn).toBeCloseTo(0.75, 9);
       }
+    }
+  });
+
+  /**
+   * ⚠⚠ **ONE GRID — his rule of 2026-12-02, asserted on the two runs that
+   * have to agree.**
+   *
+   * > *"I want the center line between joists/seam of panels of the floor to
+   * > be vertically lined up with the studs/seam of wall panels to be lined
+   * > up with the Gable end panels seam, And for those to be lined up with
+   * > the [seam] between two joists/ roof panels."*
+   *
+   * The floor and the roof are the two the app plans itself, so they are the
+   * two it can be held to. Measured before the fix on the Tiny House: the
+   * roof shared exactly TWO stations with the floor and both were corners,
+   * because the roof run begins one wall thickness inside the building and
+   * was then laying its own 15.5in edge panel from there.
+   *
+   * ⚠ Asserted as a SUBSET in building space, not as a list of numbers. The
+   * roof has fewer seams than the floor (it is shorter by a wall at each
+   * end), and the floor's in-between seams are the ones that land on a wall
+   * panel's middle — so "every roof seam is a floor seam" is the real rule
+   * and a literal list would only pin this one fixture.
+   */
+  it("⚠⚠ every ROOF seam lands on a FLOOR seam, in building space", () => {
+    const takeoff = computeDeckPanelTakeoff(input());
+    const seamsIn = (runIndex: number, offsetIn: number) => {
+      let atIn = offsetIn;
+      return takeoff.instances
+        .filter((i) => i.runIndex === runIndex)
+        .map((i) => +(atIn += i.widthIn).toFixed(6))
+        .slice(0, -1); // the run's far end is the building, not a seam
+    };
+    const floorRun = takeoff.runs.find((r) => r.kind === "floor");
+    expect(floorRun).toBeDefined();
+    /* A floor run IS the building, so it starts at 0. */
+    const floorSeams = new Set(seamsIn(floorRun!.index, 0));
+    expect(floorSeams.size).toBeGreaterThan(4);
+
+    const roofRuns = takeoff.runs.filter((r) => r.kind === "roof");
+    expect(roofRuns.length).toBeGreaterThan(0);
+    for (const run of roofRuns) {
+      /* The roof run begins `roofGableEndInsetIn` along the eave — the same
+         DEPTH_IN this fixture passes. */
+      const roof = seamsIn(run.index, DEPTH_IN);
+      expect(roof.length, `roof run ${run.index} has seams`).toBeGreaterThan(0);
+      const offGrid = roof.filter((s) => !floorSeams.has(s));
+      expect(offGrid, `roof run ${run.index}: seams that are not floor seams`).toEqual([]);
     }
   });
 

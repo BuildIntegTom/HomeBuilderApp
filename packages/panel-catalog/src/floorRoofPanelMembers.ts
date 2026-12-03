@@ -2347,6 +2347,13 @@ export function buildFloorRoofPanelMembers(options: FloorRoofPanelOptions): Pane
  */
 export function planFloorRoofPanelWidthsIn(
   runLengthIn: number,
+  /**
+   * The LEADING edge panel. ⚠ **0 is legal and means there is no leading edge
+   * panel at all** — a run that already begins one wall thickness inside the
+   * building has nothing for one to sit under. See `trailingEdgePanelWidthIn`
+   * and `planFloorRoofPanelRun`'s `runEndInsetIn`. A zero-width panel is
+   * never emitted; the field simply starts at the run's own start.
+   */
   edgePanelWidthIn = FLOOR_ROOF_EDGE_PANEL_WIDTH_IN,
   /**
    * ⚠ **THE FIELD MODULE IS AN ARGUMENT NOW — Tommy, 2026-11-19.** It was
@@ -2357,10 +2364,22 @@ export function planFloorRoofPanelWidthsIn(
    * passes it. The default keeps every existing call byte-identical.
    */
   fieldPanelWidthIn = FLOOR_ROOF_PANEL_WIDTH_IN,
+  /**
+   * The TRAILING edge panel, when it differs from the leading one. Defaults
+   * to `edgePanelWidthIn`, so every call written before 2026-12-02 is
+   * byte-identical.
+   */
+  trailingEdgePanelWidthIn = edgePanelWidthIn,
 ): number[] | null {
-  const fieldIn = runLengthIn - 2 * edgePanelWidthIn;
+  const leadIn = Math.max(0, edgePanelWidthIn);
+  const trailIn = Math.max(0, trailingEdgePanelWidthIn);
+  const edges = (field: number[]) => [...(leadIn > 0 ? [leadIn] : []), ...field, ...(trailIn > 0 ? [trailIn] : [])];
+  const fieldIn = runLengthIn - leadIn - trailIn;
   if (fieldIn < 0) return null;
-  if (fieldIn === 0) return [edgePanelWidthIn, edgePanelWidthIn];
+  if (fieldIn === 0) {
+    const ends = edges([]);
+    return ends.length > 0 ? ends : null;
+  }
 
   /* ⚠ No closer panel any more. The whole field is one width until the run
      runs out.
@@ -2384,7 +2403,7 @@ export function planFloorRoofPanelWidthsIn(
 
   const field = redistributeNarrowTail(widths, fieldPanelWidthIn);
   if (field === null) return null;
-  return [edgePanelWidthIn, ...field, edgePanelWidthIn];
+  return edges(field);
 }
 
 /** His minimum, given 2026-10-23: *"Real minimum is 12in for width"*. Unlike

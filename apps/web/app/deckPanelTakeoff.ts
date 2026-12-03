@@ -876,6 +876,16 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
             runLengthIn: edgeLengthIn,
             spanIn,
             depthIn,
+            /* ⚠⚠ **HIS ONE GRID, 2026-12-02.** This run already begins
+               `roofGableEndInsetIn` inside the building (the line above
+               takes it off BOTH ends of the eave), and it was then laying
+               its own 15.5in edge panel from there — so every roof seam sat
+               a wall thickness away from the floor seam under it. Measured
+               on the Tiny House: the roof shared exactly TWO stations with
+               the floor and both were corners. Told the inset, the planner
+               drops the edge panel that has nothing to sit under and the
+               run's field lands on the floor's own seams. */
+            runStartInsetIn: roofGableEndInsetIn,
             pitchIn12: roofPitchIn12,
             ...(cutThisPlane && cornerSplitsIn.length > 0
               ? {
