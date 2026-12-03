@@ -2380,3 +2380,75 @@ carrot carries it, and no nailer goes back in. Confirmed against the OBJ —
 panel N2's only verticals are its four corner studs, and
 `little_carrot_exterior_left_top` starts at x = 39.5in, the panel's exact
 middle and a floor seam.
+
+
+## Addendum 28 — the roof is on the grid; the wall needs ONE ORIGIN, not just the gap (2026-12-03)
+
+✅ **ROOF DONE** (`ed1f58d`). `runStartInsetIn` drops the edge panel a roof
+run had nothing to sit under, and its field lands on the floor's own seams.
+Tiny House 12 roof panels → 11, price identical at $45,269.16.
+
+### ⚠⚠ The general result, which is better than the arithmetic I quoted him
+
+I told him a 24ft wall divides `48 × 5 + 17` and every joint lands on a
+floor seam, which is true of THAT wall. The general statement is stronger and
+has no arithmetic in it at all:
+
+> **A wall panel is exactly two deck panels. So if both runs start at the
+> same point and put their leftover at the same end, EVERY wall joint is a
+> deck seam — on any building length.**
+
+`corner + 2f·k` is `corner + f·(2k)`. There is no condition to check. The
+only two things that can break it are a different origin and a leftover at a
+different end.
+
+### ⚠ And that is exactly what breaks today — measured on BOTH long walls
+
+The tiler grows full-width panels inward from BOTH corners and leaves the odd
+stretch in the MIDDLE. The deck grows from the START and leaves its closer at
+the END. Tiny House, building X:
+
+| | stations |
+|---|---|
+| N wall | 15.5, 63.5, 111.5, *(middle: 155.625 / 199.75 / gap)*, 224.5, 272.5 |
+| S wall | 15.5, 63.5, 111.5, *(middle: 143.625 / 175.75 / gap)*, 224.5, 272.5 |
+| floor | 15.5, 39.5, 63.5, 87.5, 111.5, 135.5, 159.5, 183.5, 207.5, 231.5, 255.5, 272.5 |
+
+⚠ **The two walls AGREE WITH EACH OTHER** at 15.5, 63.5, 111.5, 224.5 and
+272.5 — they are the same length and both grow inward from both corners, so
+they are already one grid with each other. **What neither shares with the
+floor is 224.5**, because that joint is measured from the FAR corner and the
+floor's is measured from the near one: `272.5 - 48k` and `15.5 + 24m` only
+coincide when the run is a multiple of 24, and 257 is not.
+
+So absorbing the safety gap is necessary and **not sufficient**. The leftover
+has to move too.
+
+### The decision this needs, and why it is his
+
+Putting the leftover at one end of the building AXIS (not of each wall) makes
+all four runs agree. It also changes what the shop builds: today a wall's two
+end panels are both full 48s with the odd pair buried in the middle;
+afterwards one end carries a full panel and the other a ~17in closer beside
+the corner. That is a visible fabrication change, so it is his.
+
+⚠ **`gapEnd: WallEnd` already exists on `tileWall`**, so "which end the
+leftover goes to" can be a per-wall argument driven by the wall's direction
+against the building axis — the slot list stays in wall-local order and
+nothing downstream has to be reversed. That is the cheap route; reversing
+slot order would reach numbering, openings and bracing.
+
+### ⚠ His follow-up question, and half of it is already true
+
+> *"It's kind of occurring to me though that safety gaps in the floor and the
+> roof and the gable ends would be awesome as well."*
+
+**Gable ends already have them** — measured in the OBJ, `gable_BC_5` and
+`gable_DA_3` are both `safety_gap_sheet`, because a gable row is tiled by the
+same tiler as the wall under it. Floors and roofs do not.
+
+⚠ **And under his OWN chosen rule a deck gap would be free of the grid.**
+Once a gap is paid for by its neighbour rather than added to the run, it
+occupies no module at all — so adding one to a floor or roof run cannot
+knock the seams off. That is the argument FOR doing it, and it only became
+true when he picked absorption.
