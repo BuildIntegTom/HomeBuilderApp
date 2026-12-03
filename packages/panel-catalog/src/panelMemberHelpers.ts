@@ -1,5 +1,5 @@
 import { standardPanelBom, standardPanelHeightIn } from "./data";
-import type { PanelMember, PanelSpacePoint2D, PlanSpacePoint2D } from "./componentSchema";
+import type { PanelMember, PanelSpacePoint2D, PlanSpacePoint2D, SectionSpacePoint2D } from "./componentSchema";
 
 /**
  * Shared cross-section constants + member builders behind both
@@ -31,6 +31,67 @@ export function shiftTrapezoidCorners(
     PanelSpacePoint2D,
     PanelSpacePoint2D,
   ];
+}
+
+/**
+ * The SECTION mechanism's half of `shiftTrapezoidCorners` — a Y-Z ring moved
+ * in Z. Y is depth through the panel and never moves when a member is raised,
+ * so only `zIn` changes.
+ */
+export function shiftSectionCornersZ(
+  corners: SectionSpacePoint2D[] | undefined,
+  deltaZIn: number,
+): SectionSpacePoint2D[] | undefined {
+  if (!corners) return undefined;
+  return corners.map((c) => ({ yIn: c.yIn, zIn: c.zIn + deltaZIn }));
+}
+
+/**
+ * **Raise an already-built member array by `deltaZIn`, moving EVERY geometry
+ * mechanism with it.**
+ *
+ * ⚠ **`position.zIn` IS NOT WHERE A MEMBER IS.** It is where a member is only
+ * when the member is a plain box. There are five other fields that carry real
+ * geometry and three of them have a Z in them, so a caller that writes
+ * `{ ...m.position, zIn: m.position.zIn + delta }` moves the boxes and leaves
+ * the shaped members behind — and the two halves of one panel then stand feet
+ * apart with nothing failing.
+ *
+ * | field | plane | moved how |
+ * |---|---|---|
+ * | `zIn` | — | `+ deltaZIn` |
+ * | `trapezoidCornersIn` / `trapezoidFarCornersIn` | X-Z | every corner's `zIn` |
+ * | `sectionCornersIn` / `sectionFarCornersIn` | Y-Z | every corner's `zIn` |
+ * | `planPolygonCornersIn` | X-Y | **nothing** — it is extruded upward FROM `zIn`, which already moved |
+ *
+ * ⚠ **This has been found twice, in the same shape, three weeks apart.**
+ * `openingAssemblyMembers`' own `shiftAndPrefix` carries the first: a header's
+ * diagonal braces stayed at their near-floor local Z while the rest of the
+ * assembly rose (*"bracing spawns awkwardly on the ground"*). It fixed the
+ * trapezoid pair and nobody went looking for the section pair, because the
+ * section mechanism did not exist yet. The second was the GABLE WINDOW cap in
+ * `Building3DView`, measured 2026-12-02 on the Tiny House's west gable: the
+ * cap's raised bottom plate and its girts moved to the rough-opening head
+ * while its corner studs, centre nailer and raked top plate stayed down at the
+ * row's own base — *"gable window panels ... are still not spotted correctly
+ * in the 3D viewer."*
+ *
+ * **So there is one function now, and a caller that wants a member array
+ * somewhere else uses it rather than reaching into `position`.**
+ */
+export function shiftMembersZIn(members: PanelMember[], deltaZIn: number): PanelMember[] {
+  if (deltaZIn === 0) return members;
+  return members.map((m) => ({
+    ...m,
+    position: {
+      ...m.position,
+      zIn: m.position.zIn + deltaZIn,
+      trapezoidCornersIn: shiftTrapezoidCorners(m.position.trapezoidCornersIn, 0, deltaZIn),
+      trapezoidFarCornersIn: shiftTrapezoidCorners(m.position.trapezoidFarCornersIn, 0, deltaZIn),
+      sectionCornersIn: shiftSectionCornersZ(m.position.sectionCornersIn, deltaZIn),
+      sectionFarCornersIn: shiftSectionCornersZ(m.position.sectionFarCornersIn, deltaZIn),
+    },
+  }));
 }
 
 export const SKIN_THICKNESS_IN = standardPanelBom.bottomPlateSkin.thicknessIn; // 0.75

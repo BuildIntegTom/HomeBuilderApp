@@ -100,6 +100,7 @@ import {
   LEGACY_GIRT_STYLE,
   type GirtStyle,
   deckFieldWidthForStandardWidthIn,
+  shiftMembersZIn,
 } from "@building-integrity/panel-catalog";
 import PanelMembersGroup, { StrawFillProvider } from "./PanelMembersGroup";
 import { PANEL_TYPE_COLORS } from "./panelColors";
@@ -2191,22 +2192,37 @@ export default function Building3DView({
           const cap = fit.fits
             ? gableWindowCapHeightsIn(leftLocalIn, rightLocalIn, roTopZIn, GABLE_PANEL_MIN_HEIGHT_IN)
             : ({ kind: "none", exceedsRooflineIn: 0 } as const);
+          /* ⚠ **`shiftMembersZIn`, NOT a `zIn` bump — this was torn in half
+             until 2026-12-02.** A gable panel's corner studs, centre nailer
+             and raked top plate carry their real geometry in
+             `trapezoidCornersIn` (plus `trapezoidFarCornersIn` for a dual
+             bevel); only its plain boxes live at `position.zIn`, and
+             `shiftMembersZIn` is the one thing that knows all of them.
+             Raising the cap by writing `zIn` alone
+             therefore moved the raised bottom plate and the girts to the
+             rough-opening head and left every shaped member standing at the
+             gable row's own base. Measured on the Tiny House's WEST gable
+             (tile BC_1, RO head 33 1/2in above the row): bottom plate at
+             155.71in and girt at 183.18in, against corner studs at 123.00in
+             and a top plate at 152.72in — a girt 19in ABOVE the plate it is
+             supposed to hang under, which is his *"gable window panels on the
+             east and west sides are still not spotted correctly."* */
           const capMembers =
             cap.kind === "none"
               ? []
-              : buildGablePanelMembers(
-                  tile.widthIn,
-                  thicknessIn,
-                  cap.leftIn,
-                  cap.rightIn,
-                  includeNailer,
-                  girtStyle,
-                  crossRiseIn,
-                  planMitreIn,
-                ).map((m) => ({
-                  ...m,
-                  position: { ...m.position, zIn: m.position.zIn + roTopZIn },
-                }));
+              : shiftMembersZIn(
+                  buildGablePanelMembers(
+                    tile.widthIn,
+                    thicknessIn,
+                    cap.leftIn,
+                    cap.rightIn,
+                    includeNailer,
+                    girtStyle,
+                    crossRiseIn,
+                    planMitreIn,
+                  ),
+                  roTopZIn,
+                );
           members = [...lowerMembers, ...capMembers];
         } else {
           members = tile.isSafetyGap
@@ -2231,10 +2247,10 @@ export default function Building3DView({
         // flat top's own Z-offset.
         if (tile.verticalGapIn) {
           members.push(
-            ...buildVerticalGapFillerMembers(tile.widthIn, thicknessIn, tile.verticalGapIn.leftIn, tile.verticalGapIn.rightIn).map((m) => ({
-              ...m,
-              position: { ...m.position, zIn: m.position.zIn + leftLocalIn },
-            })),
+            ...shiftMembersZIn(
+              buildVerticalGapFillerMembers(tile.widthIn, thicknessIn, tile.verticalGapIn.leftIn, tile.verticalGapIn.rightIn),
+              leftLocalIn,
+            ),
           );
         }
         result.push({

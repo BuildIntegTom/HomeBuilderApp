@@ -273,6 +273,7 @@ import {
   buildSillPanelMembers,
   buildTrussPlateMembers,
   buildVerticalGapFillerMembers,
+  shiftMembersZIn,
   buildWindowHeaderMembers,
   computeDoorRoughOpeningHeightIn,
   computeHeaderHeightIn,
@@ -10349,15 +10350,20 @@ export default function LayoutEditor() {
         // either works as the flat top's own local Z-offset.
         const localFlatTopIn = (inst.leftEdgeHeightIn ?? gableEaveHeightIn) - gableEaveHeightIn;
         members.push(
-          ...buildVerticalGapFillerMembers(
-            inst.widthIn,
-            thicknessIn,
-            inst.gableVerticalGapIn.leftIn,
-            inst.gableVerticalGapIn.rightIn,
-          ).map((m) => ({
-            ...m,
-            position: { ...m.position, zIn: m.position.zIn + localFlatTopIn },
-          })),
+          /* ⚠ `shiftMembersZIn`, which moves the shaped members too — see its
+             own doc comment, and the gable window cap that was torn in half
+             by a bare `zIn` bump. A flat-topped filler happens to be all
+             plain boxes today; the point is that no call site gets to know
+             that. */
+          ...shiftMembersZIn(
+            buildVerticalGapFillerMembers(
+              inst.widthIn,
+              thicknessIn,
+              inst.gableVerticalGapIn.leftIn,
+              inst.gableVerticalGapIn.rightIn,
+            ),
+            localFlatTopIn,
+          ),
         );
       }
     }
@@ -10996,10 +11002,10 @@ export default function LayoutEditor() {
       // The panel below is always flat when a gap exists, so
       // gableLeftLocalIn/gableRightLocalIn are equal — either works as the
       // flat top's own local Z-offset.
-      const filler = buildVerticalGapFillerMembers(widthIn, thicknessIn, verticalGapOverride.leftIn, verticalGapOverride.rightIn).map((m) => ({
-        ...m,
-        position: { ...m.position, zIn: m.position.zIn + gableLeftLocalIn },
-      }));
+      const filler = shiftMembersZIn(
+        buildVerticalGapFillerMembers(widthIn, thicknessIn, verticalGapOverride.leftIn, verticalGapOverride.rightIn),
+        gableLeftLocalIn,
+      );
       return [...base, ...filler];
     }
     return base;

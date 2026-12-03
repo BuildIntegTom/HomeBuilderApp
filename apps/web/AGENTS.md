@@ -1844,3 +1844,58 @@ resolved pitch to two decimals, distinguishes the slope from the run as the
 cause, and says outright that the log's other entries describe a row this
 building does not have. A reader who trusts those entries is the person this
 is for.
+
+
+## ⚠⚠ `position.zIn` IS NOT WHERE A MEMBER IS — use `shiftMembersZIn` (2026-12-02)
+
+There are SIX fields on `MemberPosition` that can carry real geometry, and
+three of them have a Z in them. A caller that raises a built member array with
+
+```ts
+members.map((m) => ({ ...m, position: { ...m.position, zIn: m.position.zIn + delta } }))
+```
+
+**moves the plain boxes and leaves every shaped member behind.** Nothing
+fails: no throw, no type error, no test. The panel simply stands in two
+pieces, feet apart.
+
+| field | plane | what a Z shift must do |
+|---|---|---|
+| `zIn` | — | `+ delta` |
+| `trapezoidCornersIn` / `trapezoidFarCornersIn` | X-Z | every corner's `zIn` |
+| `sectionCornersIn` / `sectionFarCornersIn` | Y-Z | every corner's `zIn` |
+| `planPolygonCornersIn` | X-Y | **nothing** — extruded upward FROM `zIn` |
+
+⚠ **It has now been found TWICE in the same shape.**
+`openingAssemblyMembers`' `shiftAndPrefix` carries the first in its own
+comment: a header's diagonal braces stayed at their near-floor Z while the
+assembly rose — Tommy's *"bracing spawns awkwardly on the ground."* That fix
+covered the trapezoid pair and nobody swept the other call sites, because the
+SECTION mechanism did not exist yet. The second was the **gable window cap**
+in `Building3DView`, measured on the Tiny House's west gable: the raised
+bottom plate and the girts moved to the rough-opening head, the corner studs,
+centre nailer and raked top plate stayed at the gable row's base, and a girt
+ended up 19in ABOVE the top plate it hangs under.
+
+**One function now: `shiftMembersZIn` in `panelMemberHelpers`.** Reaching
+into `position` to move a member array is the bug, not the style.
+
+⚠ **A test on `position.zIn` would have PASSED on the broken code.** Assert
+through `memberLocalCornersIn`, which is the one function that knows all the
+mechanisms and is what the renderer itself calls — see
+`shiftMembersZ.test.ts`, which also keeps the old bare-`zIn` bump around and
+asserts that it DOES leave members behind, so the change cannot be read as a
+refactor with no behaviour in it.
+
+⚠ **And a square panel is not a test fixture for this.** The first version
+of that test used a plain floor panel, whose members are all boxes — it
+passed under both shifts. It uses a gable cap (trapezoids) and a pitched roof
+panel (sections) instead, and asserts the count of shaped members is non-zero
+before measuring anything.
+
+⚠ **A new export from `panel-catalog` needs the dev server restarted, not
+just HMR.** `shiftMembersZIn is not defined` came back from a browser whose
+`tsc` was clean, survived `rm -rf .next` AND a fresh `preview_start`, and went
+away on a hard reload: the page was holding a cached chunk. `preview_logs`
+with `level: "error"` named it in one call, which is the habit this file
+already prescribes.

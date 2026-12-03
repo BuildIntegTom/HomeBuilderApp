@@ -2204,3 +2204,179 @@ is gone and the entry appears, naming the pitch and the plate; back at 11/12
 both revert. Zero app console errors, zero server errors.
 
 `task_82e27649` is done.
+
+
+## Addendum 27 — three reports on the Tiny House: the gable window, the floor, and one grid (2026-12-02)
+
+> *"Gable window panels on the tiny house shed roof east and west sides are
+> still not spotted correctly in the 3D viewer."*
+>
+> *"At some point the floor started looking differently in the 3D framed view.
+> I don't see any of the studs. The floors used to look really awesome and now
+> they are not spawning correctly."*
+>
+> *"East and West sides of the tiny house are looking great as far as studs
+> being vertically aligned, but they are not lined up on the North or South
+> sides. I want the center line between joists/seam of panels of the floor to
+> be vertically lined up with the studs/seam of wall panels to be lined up with
+> the Gable end panels seam, And for those to be lined up with the [seam]
+> between two joists/ roof panels. Floor panels 2 ft wide, wall and Gable end
+> panels are 4 ft wide, roof panels are 2 ft wide. The middles of all of the
+> wall panels unsupporting and unsupported, and that's what the little carrot
+> diagonal 2x4 bracing is for."* — Tommy, 2026-12-02
+
+### ✅ 1. The gable window cap was TORN IN HALF, and `position.zIn` is why — FIXED
+
+A gable window's cap is an ordinary Gable End Panel built at z = 0 and raised
+onto the rough opening's head. `Building3DView` raised it with
+`{ ...m.position, zIn: m.position.zIn + roTopZIn }` — **which moves a plain
+box and does nothing whatever to a member whose real geometry is a corner
+ring.** A gable panel's corner studs and centre nailer carry their raked tops
+in `trapezoidCornersIn`; its top plate carries its bevel in the same field.
+
+Measured from the OBJ export, Tiny House **west gable, tile BC_1**, head
+33.46in above the row's base:
+
+| member | mechanism | before | after |
+|---|---|---|---|
+| jack studs | box | 122.25–155.71 | 122.25–155.71 |
+| `bottom_plate_skin` | box | 155.71–156.46 | 155.71–156.46 |
+| `stud_corner_1` | trapezoid | **123.00**–163.17 | **156.46**–196.63 |
+| `stud_centre_1` | trapezoid | **124.50**–157.49 | **157.96**–190.95 |
+| `top_plate_2x4_ext` | trapezoid | **152.72**–162.67 | **186.18**–196.13 |
+| `girt_1_bar_left` | box | 183.18–184.68 | 183.18–184.68 |
+
+So the girt hung **19in above the top plate it belongs under** and the studs
+stood down inside the window opening. Afterwards the cap's top skin reaches
+197.42in at its left edge, which is exactly its neighbour BC_0's 202.59in less
+15.5in of run at 4:12 — **flush with the roofline and with both neighbours.**
+
+**The fix is one function, `shiftMembersZIn`**, which moves `zIn`,
+`trapezoidCornersIn`, `trapezoidFarCornersIn`, `sectionCornersIn` and
+`sectionFarCornersIn` together, and leaves `planPolygonCornersIn` alone
+because that ring is extruded upward FROM `zIn`.
+
+⚠ **This is the SECOND time in this shape.** `openingAssemblyMembers`'
+`shiftAndPrefix` carries the first in its own comment — a header's diagonal
+braces left at their near-floor Z, *"bracing spawns awkwardly on the
+ground"*. It fixed the trapezoid pair and nobody swept for the rest, because
+the section mechanism did not exist yet. All four naive call sites use the
+one function now, and `shiftAndPrefix` gained the section pair.
+
+### ❓ 2. The floor — NOT REPRODUCED as a missing part, and here is exactly what was checked
+
+Every number came out right, so this needs his eye on what is wrong rather
+than another measurement:
+
+- **13 floor panels planned**, in 3 groups (15.5in × 2, 24in × 10, 17in × 1),
+  summing to 288.00in exactly.
+- **49 members on a field panel** — 4 joist chords, both end lids (skin + 7
+  2x4 faces each), 4 structural girts, 3 anti-twist girts, 4 blocking pairs.
+  Nothing is missing from the data.
+- **All 49 are drawn.** `PanelMembersGroup` renders every member it is given
+  and the decks go through it like every other panel.
+- **`strawFillBoxIn` returns a real box** for a floor panel, 24 × 190.5 ×
+  15.5in, and with *Straw infill* ticked the deck fills in.
+
+⚠ **What it LOOKS like, and this may be the whole report:** a floor panel
+carries no sheathing on its wide faces — only lids at the two ends — so
+with straw off you look straight through the deck to the ground. It reads as
+an open lattice, not as a floor. That is what the model says a floor panel is;
+whether it is what he wants to see is his call.
+
+### ⚠⚠ 3. ONE GRID — measured, and the roof is not even close
+
+Tiny House, 24 × 16ft shed. The 24ft walls are N and S; the floor and the
+roof both run ACROSS them, so this is the only place the three systems meet,
+which is exactly why E and W look right to him and N and S do not.
+
+Stations along the N wall, in inches from the west corner (wall joints read
+off the OBJ export, deck seams off `computeDeckPanelTakeoff`):
+
+| | floor | N wall | roof |
+|---|---|---|---|
+| 15.5 | ✓ | ✓ | ✓ (run start) |
+| 31 | | | ✓ |
+| 39.5 | ✓ | *(mid of N2 — his little carrot)* | |
+| 55 | | | ✓ |
+| 63.5 | ✓ | ✓ | |
+| 79 | | | ✓ |
+| 87.5 | ✓ | *(mid of N3)* | |
+| 103 | | | ✓ |
+| 111.5 | ✓ | ✓ | |
+| 127 | | | ✓ |
+| 135.5 | ✓ | | |
+| 151 | | | ✓ |
+| 155.625 | | ✓ | |
+| 159.5 | ✓ | | |
+| 175 | | | ✓ |
+| 183.5 | ✓ | | |
+| 199 | | | ✓ |
+| 199.75 | | ✓ | |
+| 207.5 | ✓ | | |
+| 223 | | | ✓ |
+| 223.75 | | ✓ (safety gap) | |
+| 224.5 | | ✓ | |
+| 231.5 | ✓ | | |
+| 240 | | | ✓ |
+| 255.5 | ✓ | | |
+| 257 | | | ✓ |
+| 272.5 | ✓ | ✓ | ✓ |
+
+**The roof shares exactly TWO stations with the floor, and both are corners.**
+
+#### Cause A — the roof run is a whole wall thickness out of phase
+
+`roofGableEndInsetIn` pulls the roof run in 15.5in at each gable end, and then
+`planFloorRoofPanelRun` starts its OWN 15.5in edge panel from there. The floor
+starts its 15.5in edge panel at 0. Everything after is 15.5in apart.
+
+⚠ The arithmetic says the fix is free: the roof run is **257in**, and
+257 = 24 × 10 + 17 **exactly**. Divide it on the building's own grid and
+every roof seam lands on a floor seam, with no edge panels. The question that
+needs his answer is whether a roof run should have edge panels at all — a
+floor's 15.5in edges exist because the WALL stands on them, and a roof run is
+already clear of the gable walls, so those two panels bear on nothing special.
+
+#### Cause B — the 3/4in safety gap makes exact alignment ARITHMETICALLY impossible
+
+A 24ft wall's middle is 257in. The gap takes 3/4in of it as extra width, so
+the panels have **256.25in** to divide, which can never be a whole number of
+24s. Every joint after the gap is off the grid by 3/4in, forever.
+
+⚠ **If the gap came out of its neighbour's width instead of adding to it**,
+the middle divides as 48 × 5 + 17, giving joints at
+
+`15.5, 63.5, 111.5, 159.5, 207.5, 255.5, 272.5`
+
+— **every single one a floor seam**, with the floor's in-between seams
+(39.5, 87.5, 135.5, 183.5, 231.5) landing on the wall panels' exact middles,
+which is where his little carrot's point already is. That is his rule holding
+on the nose.
+
+#### Cause C — the leftover is SPREAD, and the 48in ceiling is why
+
+`buildMiddle` does not put the remainder in one closer; on this wall it made
+two 32.125in panels. It cannot simply stop doing that — 48in is the shop
+ceiling, so a run that is not a multiple has to break somewhere. With the gap
+absorbed (Cause B) the remainder is a single 17in closer at the end, which
+is both legal and on the grid.
+
+#### Cause D — openings are not placed on the grid
+
+The N wall's window sits at 199.75–223.75. Nothing asks an opening to start
+on a 24in station, so even with A–C fixed a window can knock the run off.
+
+### His answer to an open question, recorded
+
+> *"The middles of all of the wall panels unsupporting and unsupported, and
+> that's what the little carrot diagonal 2x4 bracing is for."*
+
+That **closes the 2026-11-06 centre-nailer question** ([[super-carrot-has-no-centre-nailer]]):
+a braced 4ft panel loses its centre nailer and the three options on the table
+were an interior-only stud, moving the carrot legs, or accepting the plate in
+bending. He has taken the third: the middle is not a bearing line, the little
+carrot carries it, and no nailer goes back in. Confirmed against the OBJ —
+panel N2's only verticals are its four corner studs, and
+`little_carrot_exterior_left_top` starts at x = 39.5in, the panel's exact
+middle and a floor seam.

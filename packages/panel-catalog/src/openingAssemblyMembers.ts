@@ -2,7 +2,7 @@ import type { PanelMember } from "./componentSchema";
 import { buildDoorHeaderMembers, buildWindowHeaderMembers } from "./headerMembers";
 import { buildJackStudMembers, jackStudThicknessIn, type JackStudConfig } from "./jackStudMembers";
 import { buildSillPanelMembers } from "./sillPanelMembers";
-import { shiftTrapezoidCorners } from "./panelMemberHelpers";
+import { shiftSectionCornersZ, shiftTrapezoidCorners } from "./panelMemberHelpers";
 
 function shiftAndPrefix(members: PanelMember[], deltaXIn: number, deltaZIn: number, idPrefix: string): PanelMember[] {
   return members.map((m) => ({
@@ -23,6 +23,14 @@ function shiftAndPrefix(members: PanelMember[], deltaXIn: number, deltaZIn: numb
          near one leaves half the board behind — see
          `trapezoidFarCornersIn`. */
       trapezoidFarCornersIn: shiftTrapezoidCorners(m.position.trapezoidFarCornersIn, deltaXIn, deltaZIn),
+      /* ⚠ **And the SECTION pair, added 2026-12-02 — the same fault in the
+         mechanism that did not exist when the note above was written.** A
+         section ring is member-space Y-Z, so an X shift does not touch it and
+         a Z shift must. Nothing routed through here carries one today; it is
+         here so the next builder that does is not a third instance of
+         *"bracing spawns awkwardly on the ground."* See `shiftMembersZIn`. */
+      sectionCornersIn: shiftSectionCornersZ(m.position.sectionCornersIn, deltaZIn),
+      sectionFarCornersIn: shiftSectionCornersZ(m.position.sectionFarCornersIn, deltaZIn),
     },
   }));
 }
