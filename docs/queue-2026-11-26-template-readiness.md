@@ -2452,3 +2452,101 @@ Once a gap is paid for by its neighbour rather than added to the run, it
 occupies no module at all — so adding one to a floor or roof run cannot
 knock the seams off. That is the argument FOR doing it, and it only became
 true when he picked absorption.
+
+
+## Addendum 29 — the wall is on the grid, and what it cost (2026-12-03)
+
+✅ **BUILT**, both halves of his 2026-12-02 answer.
+
+### The two rules
+
+1. **The safety gap is paid for by the panel beside it** — *"I love the
+   number one recommended option here."* The gap and its neighbour together
+   measure one whole module, so the gap occupies no module at all.
+2. **The leftover stands as ONE closer at the end of the building AXIS** —
+   *"Move it to the end of the axis."* It used to be merged into the last
+   module and split in half in the MIDDLE of the run.
+
+⚠ **`gridOriginEndFor` is what makes it hold on BOTH walls of a pair.** A
+wall is tiled from its own start corner, and two opposite walls' start
+corners are opposite ends of one building axis — so "the leftover at the
+end of the run" put it at opposite ends of the building and only one of the
+pair could agree with the deck. It rides on `wallGeometryFor` beside
+`gapEnd`, which is the one place the app asks "everything needed to re-tile
+this wall", so a seventh call site cannot answer it differently.
+
+### Measured, Tiny House, both long walls in building X
+
+| | before | after |
+|---|---|---|
+| wall joints that land on a floor seam | **4 of 8** | **7 of 8** |
+| worst miss | 8.50in | **0.75in** |
+
+The one miss left is the safety gap's own far edge. A gap is a spacer, not a
+panel, so the deck below has no reason to have a seam there. Asserted as
+exactly 3/4in rather than as a tolerance.
+
+### ⚠⚠ WHAT IT COST, and he should see this
+
+| Tiny House | before | after |
+|---|---|---|
+| wall panels | 19 | **17** |
+| gable panels | 14 | **12** |
+| floor / roof | 13 / 11 | 13 / 11 |
+| coverage | 1,780 sq ft | 1,780 sq ft |
+| price | $45,269.16 | **$45,274.81** |
+| bearing capacity | ~294,799 lb | **~282,238 lb** (−4.3%) |
+| shear capacity | ~66,951 lb | **~58,172 lb** (−13.1%) |
+
+**Consolidating the leftover removes one panel JOINT per wall, and a joint
+is a doubled stud.** Two 32⅛in panels become one 48in and one 16¼in, so
+the wall loses a pair of studs and the bracing that went with them. That is
+arithmetic, not a defect — but it is a real structural consequence of a
+decision taken for alignment, and it is his to weigh.
+
+⚠ The price moved **+$2.57**, all of it shop items: panel coverage is
+identical, and a gable row's safety-gap sliver moved along the rake to a
+taller station, so its plywood costs marginally more.
+
+### Gates and what moved
+
+283 files / **5,687 tests** (up 2), tsc clean in all four packages. **31
+tests failed on the first run and every one was read rather than
+re-baselined:**
+
+- ⚠ **One was a real defect this change introduced** — a run whose whole
+  budget is exactly the gap's width emitted a **0in slot**, a phantom part on
+  a cut list. Found by `lockedWidthReforce`'s pinned sweep on a 112⅝in wall
+  with a 61½in window against the corner; no digest could have named it.
+- Two `panelTypeTransition` rows anchored a fixture at **array index 5** and
+  broke because slot 5 stopped being a standard. Re-anchored by ROLE, and one
+  assertion moved from the array index to the **standard-family ordinal**,
+  which is the contract `reconcileBracedPlacement` actually offers.
+- `lockedWidthReforce`'s pin-pair sweep went **71,237 → 49,912 cases, 0
+  violations**: the last standard-family slot is now often the narrow closer,
+  so `pinLast - offset` falls under the shop's floor and the guard skips it.
+  The cases that went away are pins on panels that no longer exist.
+- The 80ft wall's four safety gaps now space **280/280/280** where they were
+  280/280/271¼ — the rule is unchanged, the joints it hangs on moved.
+- The multiplex interior-vs-outline gap divergence narrowed from **31
+  lengths to 3**.
+- Three digests re-baselined, justified the way this file's own head note
+  demands: every sweep that encodes a FABRICATION RULE rather than a
+  fingerprint stayed green — the 1/8in grid invariant and "no
+  tiler-generated panel the shop cannot build", over every eighth from 51in
+  to 720in, for both `tileWall` and `retileWithOpenings`.
+
+⚠ **One digest's CLAIM expired rather than moving.** The row titled *"at
+39in, 40in and 48in standard widths NOTHING moved — byte-identical"* held a
+value measured at BOTH the 24in and 15.5in floors, which is what proved the
+2026-11-28 floor drop re-tiled nothing outside the band. A one-grid change
+re-tiles at every standard width by design, so that row was retitled and its
+old value recorded rather than quietly overwritten.
+
+### Still not aligned, and it is openings
+
+A window is placed by ordinal and takes its own width out of the run, so the
+modules after it start from wherever its far edge lands. The N wall's window
+sits at 199.75in. Nothing asks an opening to begin on a module station, and
+nothing here changed that — it is the fourth cause from Addendum 27 and the
+only one left.

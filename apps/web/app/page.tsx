@@ -5126,6 +5126,7 @@ export default function LayoutEditor() {
           standardWidthIn,
           cornerWidthIn: cornerWidthInForTiling,
           gapEnd: geometry.gapEnd,
+          gridOriginEnd: geometry.gridOriginEnd,
           hasCornerStart: geometry.hasCornerStart,
           hasCornerEnd: geometry.hasCornerEnd,
           allowBorrow: geometry.allowBorrow,
@@ -5645,6 +5646,7 @@ export default function LayoutEditor() {
         standardWidthIn,
         cornerWidthIn: cornerWidthInForTiling,
         gapEnd: geometry.gapEnd,
+        gridOriginEnd: geometry.gridOriginEnd,
         hasCornerStart: geometry.hasCornerStart,
         hasCornerEnd: geometry.hasCornerEnd,
         allowBorrow: geometry.allowBorrow,
@@ -5957,6 +5959,10 @@ export default function LayoutEditor() {
         allowBorrow: geometry.allowBorrow,
         cornerMayWiden: cornerMayWidenForTiling,
         markSafetyCornerAtGapEnd: Boolean(footprint && isMiteredShape(footprint)),
+        /* ⚠ Changing one panel's TYPE re-tiles the whole run, so the
+           grid origin has to come with the rest of the wall's tiling
+           inputs or every joint on it moves. */
+        gridOriginEnd: geometry.gridOriginEnd,
       },
       panelTransitionWidths(),
     );
@@ -6445,6 +6451,11 @@ export default function LayoutEditor() {
       anchors,
       geometry.allowBorrow,
       cornerMayWidenForTiling,
+      /* ⚠ His one grid — the END OF THE WALL the building's modules are
+         measured from. It rides on `wallGeometryFor` beside `gapEnd` so a
+         re-tile here cannot answer it differently from the full `retile`.
+         See `gridOriginEndFor`. */
+      geometry.gridOriginEnd,
     ).slots;
     const markedSlots = footprint && isMiteredShape(footprint) ? markSafetyCorner(tiled, geometry.gapEnd) : tiled;
     const finalSlots = reconcileBracedPlacement(nextSlots, markedSlots);
@@ -7134,6 +7145,11 @@ export default function LayoutEditor() {
       anchors,
       geometry.allowBorrow,
       cornerMayWidenForTiling,
+      /* ⚠ His one grid — the END OF THE WALL the building's modules are
+         measured from. It rides on `wallGeometryFor` beside `gapEnd` so a
+         re-tile here cannot answer it differently from the full `retile`.
+         See `gridOriginEndFor`. */
+      geometry.gridOriginEnd,
     ).slots;
     const markedSlots = footprint && isMiteredShape(footprint) ? markSafetyCorner(slots, geometry.gapEnd) : slots;
     // Preserves every braced panel already decided on this wall — a window
@@ -7216,6 +7232,11 @@ export default function LayoutEditor() {
       anchors,
       geometry.allowBorrow,
       cornerMayWidenForTiling,
+      /* ⚠ His one grid — the END OF THE WALL the building's modules are
+         measured from. It rides on `wallGeometryFor` beside `gapEnd` so a
+         re-tile here cannot answer it differently from the full `retile`.
+         See `gridOriginEndFor`. */
+      geometry.gridOriginEnd,
     ).slots;
     const markedSlots = footprint && isMiteredShape(footprint) ? markSafetyCorner(slots, geometry.gapEnd) : slots;
     const finalSlots = reconcileBracedPlacement(currentSlots, markedSlots);
@@ -7289,6 +7310,11 @@ export default function LayoutEditor() {
       anchors,
       geometry.allowBorrow,
       cornerMayWidenForTiling,
+      /* ⚠ His one grid — the END OF THE WALL the building's modules are
+         measured from. It rides on `wallGeometryFor` beside `gapEnd` so a
+         re-tile here cannot answer it differently from the full `retile`.
+         See `gridOriginEndFor`. */
+      geometry.gridOriginEnd,
     ).slots;
     const markedSlots = footprint && isMiteredShape(footprint) ? markSafetyCorner(slots, geometry.gapEnd) : slots;
     const finalSlots = reconcileBracedPlacement(currentSlots, markedSlots);

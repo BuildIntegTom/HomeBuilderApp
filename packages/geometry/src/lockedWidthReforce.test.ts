@@ -725,7 +725,23 @@ describe("the sweep: a pinned width never moves the wall's own total", () => {
     // cases — is the size of the behaviour that intermediate state would have
     // shipped, and it is the same mistake `computePlainSizing`'s own comment
     // now warns about.)
-    expect(cases).toBe(71_237);
+    //
+    // ⚠ **RE-MEASURED 2026-12-03, and this one went DOWN — 49,912 cases
+    // (was 71,237), still 0 violations.** His one-grid rule moved a run's
+    // leftover from the middle of the wall to the far end, so the LAST
+    // standard-family slot — which is one of the two this row pins — is
+    // now very often the narrow closer rather than a full-width
+    // corner-touching panel. `pinLast = closer - offsetIn` then falls under
+    // the shop's floor and the case is SKIPPED by the guard above, which is
+    // the guard doing its job: a pin outside [MIN, MAX] would make property 3
+    // assert the wrong thing about the pinned slot itself.
+    //
+    // A 30% smaller sweep for the same invariant is worth saying out loud
+    // rather than just re-baselining: the cases that went away are pins on
+    // panels that no longer exist, not invariant checks that stopped running.
+    // The non-vacuity floor below is what keeps this row honest, and it is
+    // unchanged.
+    expect(cases).toBe(49_912);
     // Non-vacuity, and the proof this row earns its runtime: how many of these
     // pairs have NO free panel to lean on, i.e. are payable ONLY because the two
     // residuals cancel. **Measured 7,296 — and run against the per-pin planner

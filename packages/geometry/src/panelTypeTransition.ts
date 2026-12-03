@@ -55,6 +55,14 @@ export interface PanelTypeTransitionWall {
   /** True on a mitered footprint, where the run's gap-end corner is marked
    *  `safety-oct-corner` after tiling. The footprint itself is the caller's. */
   markSafetyCornerAtGapEnd: boolean;
+  /**
+   * ⚠ **His one grid — see `gridOriginEndFor`.** It has to come in with
+   * the rest of the wall's tiling inputs: changing one panel's TYPE re-tiles
+   * the whole run, and a re-tile with a different grid origin from the one
+   * the wall was built with would move every joint on it. Optional, so a
+   * caller written before 2026-12-03 keeps the answer it had.
+   */
+  gridOriginEnd?: WallEnd;
 }
 
 /**
@@ -227,6 +235,7 @@ export function transitionPanelType(
     anchors,
     wall.allowBorrow,
     wall.cornerMayWiden,
+    wall.gridOriginEnd ?? "start",
   ).slots;
   const marked = wall.markSafetyCornerAtGapEnd ? markSafetyCorner(tiled, wall.gapEnd) : tiled;
   /* Carries every OTHER braced panel, zone split and width pin already decided

@@ -1,4 +1,4 @@
-import { computeGapEnd, computeSafetyEnd, gapEndFarthestFrom } from "./gapPlacement";
+import { computeGapEnd, computeSafetyEnd, gapEndFarthestFrom, gridOriginEndFor } from "./gapPlacement";
 import { cornerTurnAngleRad, footprintIsAllRightAngles, isConvexCorner, isRightAngleCorner } from "./cornerAngle";
 import { reconcileBracedPlacement } from "./bracedPlacement";
 import {
@@ -165,6 +165,26 @@ export function isMiteredShape(fp: Footprint): boolean {
 
 export function gapEndFor(fp: Footprint, wall: Wall, leastAccessible: CornerId): WallEnd {
   return isMiteredShape(fp) ? computeSafetyEnd(wall, fp.corners) : computeGapEnd(wall, leastAccessible, fp.corners);
+}
+
+/**
+ * ⚠⚠ **Which end of an OUTLINE wall the building's grid starts from —
+ * his one-grid rule, 2026-12-02.** See `gridOriginEndFor`, which holds the
+ * reasoning; this only resolves the wall's two corner ids to points.
+ *
+ * ⚠ **One helper, called from every slot-building loop**, for the same
+ * reason `gapEndFor` is: `retile` and
+ * `retilePreservingOpeningsWithRunStopMemory` each walk the outline
+ * separately, and two copies of this would be two chances for one building
+ * to panelize differently depending on which path rebuilt it.
+ */
+export function gridOriginEndForWall(fp: Footprint, wall: Wall): WallEnd {
+  const start = fp.corners.find((c) => c.id === wall.startCorner)?.point;
+  const end = fp.corners.find((c) => c.id === wall.endCorner)?.point;
+  /* A wall naming a corner this footprint does not have is not something any
+     caller should produce; fall back to the pre-2026-12-03 answer rather
+     than throwing on a drawing. */
+  return start && end ? gridOriginEndFor(start, end) : "start";
 }
 
 /**
@@ -540,6 +560,9 @@ export function tileInteriorWalls(
       false,
       !mitered,
       true,
+      /* ⚠ An interior wall carries its own two points rather than corner
+         ids — the same reason `gapEndFarthestFrom` is the one called here. */
+      gridOriginEndFor(wall.start, wall.end),
     ).slots;
   }
   return out;
@@ -574,6 +597,7 @@ export function retile(
   const randomFn = openingSeed?.randomFn ?? Math.random;
   for (const wall of fp.walls) {
     const gapEnd = gapEndFor(fp, wall, leastAccessible);
+    const gridOriginEnd = gridOriginEndForWall(fp, wall);
     const run = wallRunFor(wall, ownership[wall.id]!, runStopsByWallId?.[wall.id]);
     const { lengthIn, hasCornerStart, hasCornerEnd } = run;
     const start = { hasCorner: hasCornerStart };
@@ -589,6 +613,7 @@ export function retile(
       end.hasCorner,
       !mitered,
       cornerMayWiden,
+      gridOriginEnd,
     ).slots;
     const seedAnchors = openingSeed ? seedDefaultOpenings(plainSlots, wall, fp, randomFn, openingSeed.windowWidthsIn) : [];
     const slots =
@@ -603,6 +628,7 @@ export function retile(
             seedAnchors,
             !mitered,
             cornerMayWiden,
+            gridOriginEnd,
           ).slots
         : plainSlots;
     /* ⚠ THE 24FT GAP RULE, applied before the bracing is seeded so the
@@ -641,6 +667,11 @@ function tileOneWallPreservingOpenings(
    * always were, byte-identical. */
   runStop?: WallRunStopContext,
 ): { slots: PanelSlot[]; memory: RunStopOpeningMemory } {
+  /* ⚠ His one grid — see `gridOriginEndForWall`. Asked once here so the
+     plain tile, the opening re-tile and the run-stop basis all answer the
+     same way; two of them disagreeing is how an opening at a boundary once
+     flipped in or out by 3/4in. */
+  const gridOriginEnd = gridOriginEndForWall(fp, wall);
   if (!oldSlots) {
     const plainSlots = tileWall(
       wallLengthIn,
@@ -651,6 +682,7 @@ function tileOneWallPreservingOpenings(
       hasCornerEnd,
       allowBorrow,
       cornerMayWiden,
+      gridOriginEnd,
     ).slots;
     const seedAnchors = openingSeed
       ? seedDefaultOpenings(plainSlots, wall, fp, openingSeed.randomFn ?? Math.random, openingSeed.windowWidthsIn)
@@ -672,6 +704,7 @@ function tileOneWallPreservingOpenings(
         seedAnchors,
         allowBorrow,
         cornerMayWiden,
+        gridOriginEnd,
       ).slots,
       memory: EMPTY_RUN_STOP_OPENING_MEMORY,
     };
@@ -696,6 +729,7 @@ function tileOneWallPreservingOpenings(
         gapEnd,
         allowBorrow,
         cornerMayWiden,
+        gridOriginEnd,
         openings: intended,
       })
     : { kept: intended, memory: EMPTY_RUN_STOP_OPENING_MEMORY };
@@ -710,6 +744,7 @@ function tileOneWallPreservingOpenings(
       kept,
       allowBorrow,
       cornerMayWiden,
+      gridOriginEnd,
     ).slots,
     memory,
   };
@@ -1016,6 +1051,18 @@ export interface WallGeometry {
   stopClamped: boolean;
   /** Nothing at all is built on this wall. */
   fullyStopped: boolean;
+  /**
+   * ⚠⚠ **Which of this wall's two ends the BUILDING's grid starts from
+   * — his one-grid rule, 2026-12-02.** See `gridOriginEndFor`.
+   *
+   * It rides here, beside `gapEnd`, deliberately: `wallGeometryFor` is the
+   * one place the app asks "everything needed to re-tile this wall", and
+   * every handler that re-tiles one wall reads it. A seventh call site that
+   * worked this out for itself is how two paths come to tile the same wall
+   * differently — which this file's own `gapEndFor` note already records
+   * once.
+   */
+  gridOriginEnd: WallEnd;
 }
 
 /** Everything needed to re-tile one specific wall (as opposed to `retile`,
@@ -1045,6 +1092,7 @@ export function wallGeometryFor(
   // been" figure — which is the number the sum invariant is stated against.
   const baseOwnership = cornerOwnership(footprint, primaryCornerIds, thicknessIn)[wall.id]!;
   const gapEnd = gapEndFor(footprint, wall, leastAccessibleCorner);
+  const gridOriginEnd = gridOriginEndForWall(footprint, wall);
   // `wallFabricationLengthIn`, not `lengthFt * 12`: the tiled length has to
   // be a whole number of eighths or the panels can never sum to it. Both
   // adjustments are wall thicknesses (14 / 15.5 / 15.75in), all themselves
@@ -1069,6 +1117,7 @@ export function wallGeometryFor(
     runEndOffsetIn:
       (ownership.end.extraLengthIn > 0 ? -ownership.end.extraLengthIn : ownership.end.insetAmount) + run.endStopIn,
     gapEnd,
+    gridOriginEnd,
     lengthIn: run.lengthIn,
     allowBorrow,
     unstoppedLengthIn: unstopped.lengthIn,

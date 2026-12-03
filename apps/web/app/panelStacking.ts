@@ -29,14 +29,41 @@
  * catalog value at 25.5in, though — "24in core + two 3/4in plywood side
  * faces" — so the offset is not a bug to delete.
  *
- * ⚠ **And even in phase, the TAIL breaks it.** On a 30ft wall with a 15.5in
- * corner the first five joints are exact and then the borrowed pair plus the
- * 3/4in safety gap push the rest out by 3.88in, 7.75in and 7.00in before the
- * far corner lands back on the grid. Whatever reconciles the two runs has to
- * survive the remainder, not just the full-width panels.
+ * ⚠ **And even in phase, the TAIL used to break it.** On a 30ft wall with a
+ * 15.5in corner the first five joints were exact and then the borrowed pair
+ * plus the 3/4in safety gap pushed the rest out by 3.88in, 7.75in and 7.00in
+ * before the far corner landed back on the grid. Whatever reconciled the two
+ * runs had to survive the remainder, not just the full-width panels.
  *
- * This module only MEASURES. It makes no decision about which run gives way,
- * because that is a building decision and it is Tommy's.
+ * ## ✅ HE DECIDED, 2026-12-02, and the tail is fixed
+ *
+ * This module used to end *"it makes no decision about which run gives way,
+ * because that is a building decision and it is Tommy's."* He made it:
+ *
+ * - **The safety gap is paid for by the panel beside it**, so the two
+ *   together measure one whole module instead of the gap adding 3/4in to the
+ *   run — *"I love the number one recommended option here."*
+ * - **The leftover stands as one closer at the end of the building AXIS**,
+ *   where it used to be merged into a module and split in half in the middle
+ *   of the run — *"Move it to the end of the axis."*
+ * - **A roof run tiles on the building's grid** rather than laying its own
+ *   edge panel inside the gable inset.
+ *
+ * ⚠ **The general statement is better than the arithmetic, and it is what
+ * the fix rests on:** a wall panel is exactly two deck panels, so
+ * `origin + 2f·k` IS `origin + f·(2k)`. **If both runs start at the same
+ * point and put their leftover at the same end, every wall joint is a deck
+ * seam on any building length** — no condition to check. See
+ * `gridOriginEndFor`, which answers "the same point" per wall, and which
+ * exists because two opposite walls are tiled from their own start corners
+ * and those are opposite ends of one building axis.
+ *
+ * ⚠ **What is left is 3/4in, once per wall: the safety gap's own far edge.**
+ * A gap is a spacer rather than a panel, so the deck below has no reason to
+ * have a seam there. `panelStacking.test.ts` asserts exactly that figure
+ * rather than a tolerance.
+ *
+ * This module still only MEASURES.
  */
 
 /** Cumulative joint positions from a run of panel widths, far end excluded. */

@@ -212,14 +212,31 @@ function gridStandardWidthIn(standardWidthIn: number): number {
 }
 
 interface PlainSizing {
-  standardCount: number;
+  /**
+   * ⚠⚠ **EVERY PANEL IN THE MIDDLE, IN GRID-ORIGIN ORDER, with the safety
+   * gap's width already taken out of the panel that pays for it.** The gap
+   * itself is not in here — `gapAfterIndex` says where it goes.
+   *
+   * This replaced `{ standardCount, resizedWidthsIn }` on 2026-12-03. That
+   * shape could only say "n full-width panels plus one or two odd ones next
+   * to the gap", which is exactly the layout his one-grid rule had to end:
+   * the odd panels sat in the MIDDLE of the run and the two corner-touching
+   * panels were always full width, so a wall's joints were measured inward
+   * from BOTH corners while a deck's are measured from one. See `buildMiddle`.
+   */
+  widthsIn: number[];
   gapWidthIn: number;
-  /** 2 entries, each at most `standardWidthIn`, when a remainder is SPLIT.
-   * 1 entry in all three of the other cases: an exact fit, fewer than 1 full
-   * standard panel, or a remainder that was ABSORBED — and only in that last
-   * case is the single entry WIDER than `standardWidthIn` (still strictly
-   * under 48in; see the doc comment below). */
-  resizedWidthsIn: number[];
+  /**
+   * The gap is inserted immediately AFTER this index in `widthsIn`
+   * (grid-origin order). `-1` puts it first.
+   *
+   * ⚠ It is always **one panel in from the corner at `gapEnd`** — his
+   * still-live rule that the gap is second-to-last on the run — and the
+   * panel between it and that corner is the one that PAID for it, so the
+   * pair together measures a whole module and every joint past them is back
+   * on the grid.
+   */
+  gapAfterIndex: number;
 }
 
 /**
@@ -334,6 +351,8 @@ function computePlainSizing(
   budgetLengthIn: number,
   standardWidthIn: number,
   gapWidthIn: number,
+  gapEnd: WallEnd,
+  gridOriginEnd: WallEnd,
   allowBorrow = true,
 ): PlainSizing {
   void allowBorrow; // kept for call-site compatibility — see doc comment above
@@ -342,170 +361,180 @@ function computePlainSizing(
   // integer identity rather than a float hope.
   const budgetEighths = Math.max(0, toEighths(budgetLengthIn));
   const standardEighths = Math.max(1, toEighths(standardWidthIn));
-  // ⚠ The shop's floor is deliberately NOT read here. It was, as
-  // `2 x minEighths`, standing in for the 48in absorb/split threshold it
-  // happened to equal; the absorb branch below now names the ceiling itself and
-  // explains why. Nothing in this function depends on the floor.
+  const minEighths = toEighths(TILER_MIN_PANEL_WIDTH_IN);
   // The gap is always exactly the width `safetyGapWidthForRunIn` chose for
-  // this run (3/4in over 144in, 1/2in at or under it) — except on a budget too
-  // small to hold even that, where it clamps to whatever there is. That
-  // case is only reachable through `retileWithOpenings` (openings eating
-  // all but a sliver of a wall's middle), and it used to overflow the
-  // wall by up to the gap's own width; clamping is what keeps the sum exact
-  // there. It does NOT change either tier's constant.
+  // this run (3/4in over 144in, 1/2in at or under it) — except on a budget
+  // too small to hold even that, where it clamps to whatever there is. That
+  // case is only reachable through `retileWithOpenings` (openings eating all
+  // but a sliver of a wall's middle).
   //
   // KNOWN, DELIBERATE INCONSISTENCY in that degenerate case, written down
   // rather than left to be discovered: `buildSafetyGapMembers` still emits a
-  // whole plywood board into the clamped slot, so the model briefly
-  // asserts a safety gap narrower than the board it stands for. Chosen over
-  // dropping the slot entirely, which would turn the sliver into a phantom
-  // sub-inch standard panel — a real (priced, fabricated) panel instance,
-  // which is worse than a too-narrow gap. BOM and fabrication output are
-  // unaffected: the gap's BOM width is zeroed, and the app picks the sheet by
-  // THICKNESS TIER rather than off this slot's clamped width (see
-  // `safetyGapSheetThicknessIn`, which lives in
-  // `packages/panel-catalog/src/safetyGapMembers.ts`; page.tsx only calls it),
-  // so a clamped slot still carries
-  // a whole sheet of one of the two real specs rather than an invented one.
+  // whole plywood board into the clamped slot, so the model briefly asserts a
+  // safety gap narrower than the board it stands for. Chosen over dropping
+  // the slot entirely, which would turn the sliver into a phantom sub-inch
+  // standard panel. BOM and fabrication output are unaffected: the gap's BOM
+  // width is zeroed, and the app picks the sheet by THICKNESS TIER rather
+  // than off this slot's clamped width (`safetyGapSheetThicknessIn`).
   const gapEighths = Math.min(toEighths(gapWidthIn), budgetEighths);
-  const availableEighths = budgetEighths - gapEighths;
-  const rawStandardCount = Math.floor(availableEighths / standardEighths);
-  const remainderEighths = availableEighths - rawStandardCount * standardEighths;
 
-  let standardCount = rawStandardCount;
-  let resizedEighths: number[];
+  /* ⚠⚠ **THE GAP AND THE PANEL BESIDE IT TOGETHER MAKE ONE MODULE —
+     Tommy, 2026-12-02, and this is the half of his one-grid rule that is
+     pure arithmetic.**
 
-  if (rawStandardCount === 0) {
-    // Not even one full standard panel fits alongside the gap — the whole
-    // leftover becomes a single resized standard panel (0 if there's
-    // none). Already under standardWidthIn by construction — not part of
-    // the "shop doesn't want an oversized panel" problem, left untouched.
-    standardCount = availableEighths > 0 ? 1 : 0;
-    resizedEighths = [availableEighths];
-  } else if (remainderEighths > 0) {
-    // ABSORB OR SPLIT — see the doc comment's "the leftover" section.
-    const leftoverEighths = standardEighths + remainderEighths;
-    /* ⚠ **THE THRESHOLD IS THE CEILING, AND IT WAS WRITTEN AS `2 x minEighths`
-       UNTIL 2026-11-28 — which was the SAME NUMBER by coincidence and is not
-       any more.**
+     Offered the gap as extra width, absorbed by its neighbour, or dropped on
+     walls a deck lands on, he chose the second: *"I love the number one
+     recommended option here."*
 
-       Tommy's rule, 2026-10-01: *"2 but perhaps with thresholds. There might be
-       some adding panels and divide by 2 if it wants to build a 4ft+
-       absorbion"*. His threshold is 4ft measured ON THE ABSORBED PANEL — split
-       only when absorbing would build something 4ft or wider. At the old 24in
-       floor, `2 x min` was exactly 48in, so the two readings agreed everywhere
-       and the code could be written either way.
+     ⚠ **Which panel pays depends on which END the gap is at**, and that
+     is the whole of the difference between the two branches below:
 
-       At the 15.5in floor they come apart: `2 x min` is 31in, so writing it that
-       way would split every leftover over 31in and HIS 4ft rule would silently
-       become a 31in rule. Measured on the 178.875in wall below, that turns one
-       47⅛in absorbed panel into two of 23⅝in and 23½in — a fourth fabricated
-       part on the run, on a wall whose tiling he has already approved, for no
-       reason he ever asked for. At a 40in standard width the leftover is always
-       between 40in and 80in, so absorb would have stopped firing altogether.
+     - Gap at the FAR end from the grid's origin — the run reads
+       `[module, module, …, gap, closer]`, so the modules land on
+       `standard·k` from the origin on their own and the closer is simply
+       what is left of `budget - gap`. **That is the arithmetic this function
+       already had**, and every wall whose leftover is 0 or too narrow to
+       stand tiles byte-identically to how it did before 2026-12-03.
+     - Gap at the ORIGIN end — the run reads
+       `[standard - gap, gap, module, …, closer]`, so the FIRST panel pays
+       and the first joint lands on `standard` exactly. Here the modules
+       divide the whole budget, because the gap's width is inside the first
+       one rather than taken off the run. */
+  const gapAtOrigin = gapEnd === gridOriginEnd;
+  const baseEighths = gapAtOrigin ? budgetEighths : budgetEighths - gapEighths;
+  const n = Math.floor(baseEighths / standardEighths);
+  const remainderEighths = baseEighths - n * standardEighths;
 
-       So the ceiling is named directly. Two things follow, and the second is
-       better than what was here before:
-       1. **The floor change does not touch this branch at all.** Every wall
-          tiles exactly as it did — pinned by the digest row in
-          `tiling.test.ts` titled "and at 39in, 40in and 48in standard widths
-          NOTHING moved", which was measured at BOTH floors.
-       2. **Both branches are now unconditionally legal, with no coupling to
-          protect.** Absorb runs only at `leftover < ceiling`, so it cannot
-          breach the ceiling. Split runs only at `leftover >= ceiling`, so each
-          half is at least half the ceiling — 24in, comfortably over any floor
-          at or under it. The old pair of conditions met at exactly one point
-          and the guarantee was a coincidence of two catalog numbers; this pair
-          partitions every leftover with nothing left to check. */
-    if (leftoverEighths >= toEighths(TILER_MAX_PANEL_WIDTH_IN)) {
-      // SPLIT. `distributeEighths(x, 2)` makes the smaller part `floor(x / 2)`,
-      // which is at least half the ceiling here and so clears the floor with
-      // room to spare. remainderEighths < standardEighths by construction, so
-      // each half is at most standardEighths — the "never hand the shop an
-      // oversized panel" rule survives the switch to an uneven split.
-      //
-      // ⚠ THE TIE AT EXACTLY THE CEILING (48in) GOES TO THE SPLIT, and `>=` is
-      // where that is decided. Both branches are legal at that single point
-      // (one 48in panel, or two 24in ones); splitting preserves the behaviour
-      // that was there before absorb existed and keeps panels nearer the
-      // nominal width. Arbitrary but FIXED, the same discipline as
-      // `distributeEighths`' absorber rule — and unchanged on 2026-11-28,
-      // which is why no wall re-tiled.
-      resizedEighths = distributeEighths(leftoverEighths, 2);
-      standardCount += 1; // the split adds one extra panel to the run
-    } else {
-      // ABSORB: one wider panel instead of two narrow ones. The run loses a
-      // panel and keeps its exact total — `standardCount` stays at
-      // `rawStandardCount`, and the panel that would have been full width
-      // simply grows by the remainder.
-      //
-      // It cannot breach the ceiling: this branch runs only when
-      // `leftoverEighths` is strictly under it.
-      resizedEighths = [leftoverEighths];
-    }
+  /* ⚠⚠ **AND THE LEFTOVER GOES AT THE FAR END OF THE GRID, where it
+     used to be buried in the middle of the run.** This is the other half of
+     his rule and the half no arithmetic gives you.
+
+     The tiler grew full-width panels inward from BOTH corners, so a wall's
+     joints were measured from both ends at once while a deck's are measured
+     from one. Measured on the Tiny House: both long walls carried a joint at
+     224.5in, which is `272.5 - 48k` from the far corner and is not
+     `15.5 + 24m` from the near one — and it can only ever be both when the
+     run is a whole number of deck panels, which 257in is not.
+
+     With one origin there is no condition left to check: a wall panel is
+     exactly two deck panels, so `origin + 2f·k` IS `origin + f·(2k)` and
+     every wall joint is a deck seam on any building length. The price is a
+     narrow closer beside one corner where there used to be a full-width
+     panel, which is what he was shown and chose. */
+  let widthsEighths: number[];
+  if (n === 0) {
+    // Not even one full standard panel fits — the whole budget is one
+    // resized panel (or, at exactly the gap's width, nothing but the gap).
+    widthsEighths = baseEighths > 0 ? [baseEighths] : [];
+  } else if (remainderEighths === 0) {
+    widthsEighths = Array.from({ length: n }, () => standardEighths);
+  } else if (remainderEighths >= minEighths) {
+    // ✅ THE GRID CASE, and the only branch his change actually moves: the
+    // leftover stands as its own closer at the far end instead of being
+    // merged into the last module and split in half in the middle.
+    widthsEighths = [...Array.from({ length: n }, () => standardEighths), remainderEighths];
   } else {
-    resizedEighths = [standardEighths]; // exact fit — nothing to split
+    /* ABSORB OR SPLIT — his 2026-10-01 answer, unchanged, and now reached
+       only when the leftover is too narrow to be a panel at all. That is
+       exactly the case it was written for.
+
+       ⚠ The threshold is the CEILING measured on the absorbed panel
+       (*"divide by 2 if it wants to build a 4ft+ absorbion"*), NOT
+       `2 x min` — those were the same number until the floor dropped to
+       15.5in on 2026-11-28, and writing it the other way would silently turn
+       his 4ft rule into a 31in one.
+
+       ⚠ Both branches are unconditionally legal: absorb runs only under
+       the ceiling so it cannot breach it, and split runs only at or above it
+       so each half is at least half the ceiling. The tie at exactly the
+       ceiling goes to the split, which is the behaviour that predates
+       absorb. */
+    const leftoverEighths = standardEighths + remainderEighths;
+    const tail =
+      leftoverEighths >= toEighths(TILER_MAX_PANEL_WIDTH_IN)
+        ? distributeEighths(leftoverEighths, 2)
+        : [leftoverEighths];
+    widthsEighths = [...Array.from({ length: n - 1 }, () => standardEighths), ...tail];
   }
 
+  /* Only the origin-end gap has a payer; at the far end the gap already came
+     off the budget and every panel above is final. */
+  let firstPaidItsLastEighth = false;
+  if (gapAtOrigin && widthsEighths.length > 0) {
+    const paidEighths = widthsEighths[0]! - gapEighths;
+    /* ⚠⚠ **A PAYER THAT PAID EVERYTHING IT HAD IS NOT A PANEL.** On a
+       budget exactly as wide as the gap — reachable through
+       `retileWithOpenings` when openings eat all but a sliver of a wall's
+       middle, and found by `lockedWidthReforce`'s sweep on a 112 5/8in wall
+       with a 61 1/2in window against the corner — leaving it in emits a
+       **0in slot**, a phantom part on a cut list. It cannot go negative:
+       `gapEighths` is clamped to the whole budget, and this is only reached
+       on a single panel that IS the whole budget. */
+    if (paidEighths > 0) widthsEighths[0] = paidEighths;
+    else {
+      widthsEighths.shift();
+      firstPaidItsLastEighth = true;
+    }
+  }
+
+  /* ⚠ **THE SUM IS AN INTEGER IDENTITY.** Far-end: panels sum to
+     `budget - gap` by construction and the gap adds it back. Origin-end:
+     panels sum to `budget` and the first one hands `gap` to the gap slot.
+     Every branch divides its base exactly; nothing rounds. */
+  const gapAfterIndex =
+    widthsEighths.length === 0 || firstPaidItsLastEighth
+      ? -1
+      : gapAtOrigin
+        ? 0
+        : widthsEighths.length - 2;
+
   return {
-    standardCount,
+    widthsIn: widthsEighths.map(fromEighths),
     gapWidthIn: fromEighths(gapEighths),
-    resizedWidthsIn: resizedEighths.map(fromEighths),
+    gapAfterIndex,
   };
 }
 
 /**
- * Builds the plain standard+gap sequence (no corners, no openings) from a
- * sizing result: gap panel one slot in from whichever end `gapEnd`
- * designates, with a full-width standard panel between it and the corner,
- * and plain standards filling the rest.
+ * Lays a sizing result out as real slots, in WALL order.
  *
- * The resized (borrowed) panel(s) — when `resizedWidthsIn` differs from
- * `[standardWidthIn]` — are tucked in next to the gap panel instead, never at
- * the corner-touching position.
+ * `sizing.widthsIn` is in GRID-ORIGIN order — full modules first, the
+ * closer last — so when the grid's origin is the wall's `end` corner the
+ * whole list is reversed on the way out. Nothing downstream has to know:
+ * every consumer reads slots start-to-end as it always did.
  *
- * ⚠ **The reason for that was "Tommy wants the borrowed panel(s) to never be
- * the one that ends up braced", and it no longer holds.** It was true when
- * rule 1 of `applyBracedPlacement` braced whichever standard panel touched
- * each corner: keeping the odd-width panel away from that position kept it
- * plain. Two things have happened since. The wall brace pattern (B15) lays
- * half a figure on EVERY standard panel, so a borrowed panel is braced
- * wherever it sits; and rule 1 was retired outright on 2026-11-02 (B17), so
- * there is no corner brace to avoid. **His preference can no longer be
- * honoured by POSITION at all, and that is worth his attention rather than a
- * silent reinterpretation — it is recorded as an open item.**
+ * ⚠ **THE CORNER-TOUCHING PANEL IS NO LONGER ALWAYS FULL WIDTH, and that
+ * is the visible half of his 2026-12-02 decision.** It used to be, and the
+ * odd panel(s) were tucked into the middle of the run beside the gap. That
+ * kept a wall's joints measured inward from BOTH corners, which is precisely
+ * why they could not line up with a deck's, measured from one. Offered the
+ * choice, he took the grid: *"Move it to the end of the axis."*
  *
- * The ORDER here is kept, because it is also what satisfies his separate and
- * still-live rule that the gap panel is second-to-last on the run, and because
- * the corner-touching position is the one whose width the tiler guarantees.
- * Changing it would move panel widths on every wall in every project for no
- * stated reason.
+ * ⚠ **What survives unchanged:** the gap is still one slot in from the
+ * corner at `gapEnd` — his separate and still-live rule that it is
+ * second-to-last on the run.
+ *
+ * ⚠ **And the old reason for the OLD order is still gone.** It was
+ * "Tommy wants the borrowed panel(s) never to be the one that ends up
+ * braced", true when rule 1 of `applyBracedPlacement` braced whichever
+ * standard panel touched each corner. The wall brace pattern (B15) lays half
+ * a figure on EVERY standard panel, and rule 1 was retired outright on
+ * 2026-11-02 (B17), so position cannot honour that preference any more. It
+ * is recorded as an open item rather than silently reinterpreted.
  */
-function buildPlainMiddle(sizing: PlainSizing, standardWidthIn: number, gapEnd: WallEnd): PanelSlot[] {
-  const { standardCount, gapWidthIn, resizedWidthsIn } = sizing;
+function buildPlainMiddle(sizing: PlainSizing, gridOriginEnd: WallEnd): PanelSlot[] {
+  const { widthsIn, gapWidthIn, gapAfterIndex } = sizing;
   const gap: PanelSlot = { type: "safety-gap", widthIn: gapWidthIn };
-  const plainStandard = (): PanelSlot => ({ type: "standard", widthIn: standardWidthIn });
-  const cornerTouching: PanelSlot = plainStandard(); // always full width — see this function's own doc comment
-  const resizedSlots: PanelSlot[] = resizedWidthsIn.map((widthIn) => ({ type: "standard", widthIn }));
+  if (widthsIn.length === 0) return [gap];
 
-  if (standardCount === 0) {
-    return [gap];
-  }
-  if (standardCount === resizedSlots.length) {
-    // No room for a separate corner-touching/others split — every standard
-    // panel in the run is one of the resized slot(s), which sit directly
-    // corner-adjacent. (A note here used to describe what the corner-brace
-    // combine did to a gap panel that landed in this position; the combine was
-    // deleted on 2026-11-02 and the gap is simply a slot with a width.)
-    return gapEnd === "start" ? [...resizedSlots, gap] : [gap, ...resizedSlots];
-  }
+  const inOriginOrder: PanelSlot[] = [];
+  if (gapAfterIndex < 0) inOriginOrder.push(gap);
+  widthsIn.forEach((widthIn, index) => {
+    inOriginOrder.push({ type: "standard", widthIn });
+    if (index === gapAfterIndex) inOriginOrder.push(gap);
+  });
 
-  const others = Array.from({ length: standardCount - 1 - resizedSlots.length }, plainStandard);
-  // Placing the resized slot(s) adjacent to the gap keeps them farthest from
-  // both corners. The brace walk that made that matter is retired — see this
-  // function's own doc comment for what survives of the reasoning.
-  const plainStandards = gapEnd === "start" ? [...resizedSlots, ...others] : [...others, ...resizedSlots];
-  return gapEnd === "start" ? [cornerTouching, gap, ...plainStandards] : [...plainStandards, gap, cornerTouching];
+  return gridOriginEnd === "start" ? inOriginOrder : inOriginOrder.reverse();
 }
 
 /**
@@ -515,9 +544,17 @@ function buildPlainMiddle(sizing: PlainSizing, standardWidthIn: number, gapEnd: 
  * `safetyGapWidthForRunIn`, and the note where `buildEvenMiddle` used to be).
  *
  * A budget of exactly 0 (both corners fit with nothing left over) returns no
- * middle slots at all — without this, `buildPlainMiddle`'s "nothing to borrow
- * from" branch would synthesize a phantom zero-width panel, which renders
- * invisibly but still counts as a real panel instance/price line.
+ * middle slots at all — without this, `buildPlainMiddle` would synthesize a
+ * phantom zero-width panel, which renders invisibly but still counts as a
+ * real panel instance/price line.
+ *
+ * ⚠ **`gridOriginEnd` is which of the wall's two ends the building's own
+ * grid starts from**, and it is the thing that makes his one-grid rule hold
+ * on BOTH walls of a pair rather than one. Two opposite walls are each tiled
+ * from their own start corner, which are opposite ends of the same building
+ * axis — so a leftover "at the end of the run" lands at opposite ends of
+ * the building and only one of the two can agree with the deck. See
+ * `gridOriginEndFor`.
  */
 function buildMiddle(
   budgetLengthIn: number,
@@ -525,14 +562,14 @@ function buildMiddle(
   gapEnd: WallEnd,
   allowBorrow: boolean,
   gapWidthIn: number,
+  gridOriginEnd: WallEnd = "start",
 ): PanelSlot[] {
   if (budgetLengthIn <= 0) return [];
   // Snapped ONCE here so that every downstream consumer sees the same
-  // grid-exact width — including buildPlainMiddle, which emits it verbatim
-  // for each full-width panel. See gridStandardWidthIn.
+  // grid-exact width. See gridStandardWidthIn.
   const widthIn = gridStandardWidthIn(standardWidthIn);
-  const sizing = computePlainSizing(budgetLengthIn, widthIn, gapWidthIn, allowBorrow);
-  return buildPlainMiddle(sizing, widthIn, gapEnd);
+  const sizing = computePlainSizing(budgetLengthIn, widthIn, gapWidthIn, gapEnd, gridOriginEnd, allowBorrow);
+  return buildPlainMiddle(sizing, gridOriginEnd);
 }
 
 /**
@@ -951,6 +988,20 @@ export function tileWall(
   hasCornerEnd = true,
   allowBorrow = true,
   cornerMayWiden = true,
+  /**
+   * ⚠⚠ **WHICH OF THIS WALL'S TWO ENDS THE BUILDING'S GRID STARTS FROM
+   * — his one-grid rule, 2026-12-02.**
+   *
+   * Full-width modules are laid from this end and the leftover closer sits
+   * at the other one. It defaults to `"start"`, which is what every wall did
+   * before — and which is exactly the bug on half of them: two opposite
+   * walls are tiled from their own start corners, which are opposite ends of
+   * the same building axis, so a leftover "at the end of the run" lands at
+   * opposite ends of the building and only one of the pair can agree with
+   * the deck beneath it. `gridOriginEndFor` answers it from the wall's own
+   * geometry; see `gapPlacement.ts`.
+   */
+  gridOriginEnd: WallEnd = "start",
 ): TileWallResult {
   const gridLengthIn = roundToEighthIn(wallLengthIn);
   // Two-tier gap, measured against the RUN — which is what `gridLengthIn`
@@ -965,7 +1016,7 @@ export function tileWall(
   }
 
   const middleLengthIn = Math.max(0, gridLengthIn - corners.fixedEndsIn);
-  const middle = buildMiddle(middleLengthIn, standardWidthIn, gapEnd, allowBorrow, gapWidthIn);
+  const middle = buildMiddle(middleLengthIn, standardWidthIn, gapEnd, allowBorrow, gapWidthIn, gridOriginEnd);
 
   return {
     slots: withSafetyGapSpacing(
@@ -1195,6 +1246,20 @@ export function retileWithOpenings(
   openings: OpeningAnchor[],
   allowBorrow = true,
   cornerMayWiden = true,
+  /**
+   * ⚠⚠ **WHICH OF THIS WALL'S TWO ENDS THE BUILDING'S GRID STARTS FROM
+   * — his one-grid rule, 2026-12-02.**
+   *
+   * Full-width modules are laid from this end and the leftover closer sits
+   * at the other one. It defaults to `"start"`, which is what every wall did
+   * before — and which is exactly the bug on half of them: two opposite
+   * walls are tiled from their own start corners, which are opposite ends of
+   * the same building axis, so a leftover "at the end of the run" lands at
+   * opposite ends of the building and only one of the pair can agree with
+   * the deck beneath it. `gridOriginEndFor` answers it from the wall's own
+   * geometry; see `gapPlacement.ts`.
+   */
+  gridOriginEnd: WallEnd = "start",
 ): TileWallResult {
   // Same grid snap tileWall does, for the same reason — plus each
   // opening's own reserved width, so the plain budget left over for
@@ -1228,7 +1293,7 @@ export function retileWithOpenings(
   const keptOpeningsTotalWidthIn = corners.dropsReservations ? 0 : openingsTotalWidthIn;
   const middleLengthIn = gridLengthIn - corners.fixedEndsIn;
   const plainBudgetIn = middleLengthIn - keptOpeningsTotalWidthIn;
-  const plainMiddle = buildMiddle(Math.max(0, plainBudgetIn), standardWidthIn, gapEnd, allowBorrow, gapWidthIn);
+  const plainMiddle = buildMiddle(Math.max(0, plainBudgetIn), standardWidthIn, gapEnd, allowBorrow, gapWidthIn, gridOriginEnd);
 
   const middle = interleaveOpenings(plainMiddle, keptOpenings);
 
@@ -1314,6 +1379,11 @@ export function retileWithColumnAtIn(
   leftOpenings: readonly OpeningAnchor[] = [],
   /** Likewise, the ones that sit AFTER it. */
   rightOpenings: readonly OpeningAnchor[] = [],
+  /** See `tileWall`'s own parameter. ⚠ A column splits the middle into two
+   *  independent runs, so neither side can carry the whole grid — this only
+   *  keeps each side's own leftover at the same end the rest of the building
+   *  uses, rather than making the wall align across the column. */
+  gridOriginEnd: WallEnd = "start",
 ): TileWallResult | null {
   const gridLengthIn = roundToEighthIn(wallLengthIn);
   const colWidthIn = roundToEighthIn(columnWidthIn);
@@ -1355,11 +1425,11 @@ export function retileWithColumnAtIn(
   const rightPlainBudgetIn = middleLengthIn - colEndIn - rightOpeningsWidthIn;
   if (leftPlainBudgetIn < 0 || rightPlainBudgetIn < 0) return null;
   const left = interleaveOpenings(
-    buildMiddle(leftPlainBudgetIn, standardWidthIn, gapEnd, allowBorrow, gapEnd === "start" ? gapWidthIn : 0),
+    buildMiddle(leftPlainBudgetIn, standardWidthIn, gapEnd, allowBorrow, gapEnd === "start" ? gapWidthIn : 0, gridOriginEnd),
     [...leftOpenings],
   );
   const right = interleaveOpenings(
-    buildMiddle(rightPlainBudgetIn, standardWidthIn, gapEnd, allowBorrow, gapEnd === "end" ? gapWidthIn : 0),
+    buildMiddle(rightPlainBudgetIn, standardWidthIn, gapEnd, allowBorrow, gapEnd === "end" ? gapWidthIn : 0, gridOriginEnd),
     [...rightOpenings],
   );
 

@@ -51,6 +51,10 @@ export interface ColumnUnderPeakInputs {
   standardWidthIn: number;
   cornerWidthIn: number;
   gapEnd: WallEnd;
+  /** ⚠ His one grid — which end of the wall the building's modules are
+   *  measured from. See `gridOriginEndFor`. Optional so a caller written
+   *  before 2026-12-03 keeps the answer it had. */
+  gridOriginEnd?: WallEnd;
   hasCornerStart: boolean;
   hasCornerEnd: boolean;
   allowBorrow: boolean;
@@ -182,6 +186,7 @@ export function placeColumnUnderPeak(inputs: ColumnUnderPeakInputs): PanelSlot[]
       inputs.cornerMayWiden,
       leftOpenings,
       rightOpenings,
+      inputs.gridOriginEnd ?? "start",
     );
     if (exact) return exact.slots;
   }
@@ -204,6 +209,7 @@ export function placeColumnUnderPeak(inputs: ColumnUnderPeakInputs): PanelSlot[]
       anchors,
       inputs.allowBorrow,
       inputs.cornerMayWiden,
+      inputs.gridOriginEnd ?? "start",
     ).slots;
 
     let cursorIn = inputs.startOffsetIn;

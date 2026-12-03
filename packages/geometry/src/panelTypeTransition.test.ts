@@ -44,6 +44,23 @@ const sumEighths = (slots: readonly PanelSlot[]) => slots.reduce((a, s) => a + M
 const shape = (slots: readonly PanelSlot[]) => slots.map((s) => `${s.type}@${s.widthIn}`);
 const only = (slots: readonly PanelSlot[], type: string) => slots.filter((s) => s.type === type);
 
+/**
+ * ⚠ **The first STANDARD at or after `from` — for fixtures that need "a
+ * plain panel somewhere along this wall" rather than a particular index.**
+ *
+ * Two tests below hardcoded index 5 and both broke on 2026-12-03 when his
+ * one-grid rule moved a run's leftover from the middle to the far end: slot
+ * 5 stopped being a standard, one fixture braced nothing at all, and the
+ * failure read as a carry-through regression that was not there. An index
+ * into a tiling is a fact about that tiling, not about the behaviour under
+ * test.
+ */
+const standardIndexFrom = (slots: readonly PanelSlot[], from: number): number => {
+  const index = slots.findIndex((s, i) => i >= from && s.type === "standard");
+  if (index === -1) throw new Error(`no standard slot at or after ${from}`);
+  return index;
+};
+
 describe("panelTypeChangeNeedsRetile", () => {
   it("is true exactly when a width moves", () => {
     // Standard-family to standard-family: a field change, nothing moves.
@@ -171,10 +188,14 @@ describe("transitionPanelType", () => {
   });
 
   it("⚠ carries a braced panel elsewhere on the wall through the retile", () => {
-    /* Index 5, not 4 — the 24ft rule puts a second safety gap at 4 on this
-       525in run. `tile()`'s own shape: corner, 3 standards, gap, 6 standards,
-       2 narrow standards, gap, standard, corner. */
-    const base = tile().map((s, i) => (i === 5 && s.type === "standard" ? { ...s, type: "braced" as const, bracedPattern: "hatch" as const } : s));
+    /* ⚠ **PICKED BY ROLE, NOT BY INDEX — this read `i === 5` until
+       2026-12-03.** The hardcoded index was a fact about one 525in run's
+       layout, and his one-grid change moved the leftover to the far end of
+       the wall, so slot 5 stopped being a standard and the fixture silently
+       braced nothing at all. The test is about carrying a brace through a
+       retile; which slot carries it was never the point. */
+    const bracedAt = standardIndexFrom(tile(), 3);
+    const base = tile().map((s, i) => (i === bracedAt ? { ...s, type: "braced" as const, bracedPattern: "hatch" as const } : s));
     expect(only(base, "braced")).toHaveLength(1);
     const out = transitionPanelType(base, 2, { type: "window" }, WALL, WIDTHS)!;
     const braced = only(out.slots, "braced");
@@ -285,16 +306,30 @@ describe("a void is a reservation", () => {
 
 describe("a fresh big header carries the rest of the wall correctly", () => {
   it("⚠ leaves a braced panel further along the wall exactly where it was", () => {
-    /* The same misalignment, reached the way the app reaches it. */
-    const base = tile().map((s, i) => (i === 5 ? { ...s, type: "braced" as const, bracedPattern: "hatch" as const } : s));
-    const bracedWidthBefore = base[5]!.widthIn;
+    /* The same misalignment, reached the way the app reaches it.
+       ⚠ Picked by role rather than by index, for the reason the
+       carries-a-braced-panel test above now gives. */
+    const bracedAt = standardIndexFrom(tile(), 3);
+    const base = tile().map((s, i) => (i === bracedAt ? { ...s, type: "braced" as const, bracedPattern: "hatch" as const } : s));
+    const bracedWidthBefore = base[bracedAt]!.widthIn;
     const out = transitionPanelType(base, 13, { type: "big-header" }, WALL, WIDTHS)!;
     const braced = only(out.slots, "braced");
     expect(braced).toHaveLength(1);
     expect(braced[0]!.bracedPattern).toBe("hatch");
-    /* Index 5 is before the change, so it must not have moved along the wall
-       at all — only its width may have been re-budgeted. */
-    expect(out.slots[5]!.type).toBe("braced");
+    /* It sits BEFORE the change, so it must not have moved along the wall —
+       only its width may have been re-budgeted.
+       ⚠ **Asserted on the STANDARD-FAMILY ORDINAL, not the array index.**
+       The ordinal is the contract `reconcileBracedPlacement` and
+       `getOpeningAnchors` actually share ("a standard-family slot keeps its
+       order among standard-family slots"); the array index is not, and it
+       moved on 2026-12-03 when the leftover and its gap went to the far end
+       of the run. Index 5 came back a `safety-gap` while the brace was
+       exactly where the contract says it should be. */
+    const familyOrdinal = (slots: readonly PanelSlot[], predicate: (s: PanelSlot) => boolean) =>
+      slots.filter((s) => s.type === "standard" || s.type === "braced").findIndex(predicate);
+    expect(familyOrdinal(out.slots, (s) => s.type === "braced")).toBe(
+      familyOrdinal(base, (s) => s.type === "braced"),
+    );
     expect(bracedWidthBefore).toBeGreaterThan(0);
     expect(sumEighths(out.slots)).toBe(525 * 8);
   });

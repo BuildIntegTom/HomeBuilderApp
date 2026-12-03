@@ -840,18 +840,26 @@ describe("retilePreservingOpeningsWithRunStopMemory", () => {
     const result = run(fp, primary, slots, {});
     expect(result.unbuiltOpeningsByWallId).toEqual({});
 
-    // Captured, not computed: the ten slots this wall tiles to, in order.
-    // 25.5 + 40 + 61.5 + 40 + 32.625 + 61.5 + 32.625 + 0.75 + 40 + 25.5 = 360.
+    /* Captured, not computed: the ten slots this wall tiles to, in order.
+       25.5 + 40 + 61.5 + 40 + 40 + 61.5 + 40 + 0.75 + 25.25 + 25.5 = 360.
+
+       ⚠ **RE-CAPTURED 2026-12-03, and the shape is the point.** It used to
+       read `… 40, 32.625, window, 32.625, gap, 40 …` — two odd panels buried
+       in the middle of the run and a full-width one against the far corner.
+       His one-grid rule inverts that: every module is full width from the
+       grid's origin and the single leftover, 25¼in, sits beside the far
+       corner. The wall still sums to exactly 360in, which is the invariant
+       this fixture is really guarding. */
     expect(result.slotsByWallId[WALL_ID]!.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 25.5],
       ["standard", 40],
       ["window", 61.5],
       ["standard", 40],
-      ["standard", 32.625],
-      ["window", 61.5],
-      ["standard", 32.625],
-      ["safety-gap", 0.75],
       ["standard", 40],
+      ["window", 61.5],
+      ["standard", 40],
+      ["safety-gap", 0.75],
+      ["standard", 25.25],
       ["corner", 25.5],
     ]);
     // And every wall that carries no openings is exactly what a plain

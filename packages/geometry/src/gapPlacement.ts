@@ -42,6 +42,56 @@ export function computeGapEnd(
 }
 
 /**
+ * ⚠⚠ **WHICH END OF A WALL THE BUILDING'S GRID STARTS FROM — his one-grid
+ * rule, 2026-12-02.**
+ *
+ * > *"I want the center line between joists/seam of panels of the floor to
+ * > be vertically lined up with the studs/seam of wall panels ... And for
+ * > those to be lined up with the [seam] between two joists/ roof panels."*
+ *
+ * A wall panel is exactly two deck panels, so `origin + 2f·k` IS
+ * `origin + f·(2k)` and every wall joint is a deck seam — **provided both
+ * runs start from the same point and put their leftover at the same end.**
+ * There is no arithmetic condition beyond that; it holds on any building
+ * length.
+ *
+ * ⚠ **The thing that broke it is that a wall is tiled from its OWN start
+ * corner, and two opposite walls run in opposite directions.** On a
+ * rectangle the north and south walls both lie along x but their start
+ * corners are at opposite ends of it, so "the leftover goes at the end of
+ * the run" put it at opposite ends of the BUILDING and only one of the pair
+ * could agree with the deck below. Measured on the Tiny House: both long
+ * walls carried a joint at 224.5in, which is `272.5 − 48k` from the far
+ * corner and is not `15.5 + 24m` from the near one.
+ *
+ * **The grid's origin is the LOWER coordinate along the wall's own axis**,
+ * which is where `deckPanelPlacements` starts a deck run from. A wall that
+ * runs the other way is tiled from its `end` corner instead, and
+ * `buildPlainMiddle` reverses the slot list on the way out so every consumer
+ * still reads slots start-to-end exactly as before.
+ *
+ * ⚠ A wall PERPENDICULAR to the deck run has no deck seams along it at all,
+ * so its answer does not matter for stacking — but it is given the same rule
+ * rather than an exception, because the gable row above a wall takes that
+ * wall's own widths and two walls answering differently for no reason is how
+ * a building stops looking deliberate.
+ *
+ * ⚠ **The near-diagonal case is decided by the DOMINANT axis** (an octagon's
+ * 45° facets, where |dx| and |dy| are equal): ties go to x, then to `start`.
+ * Arbitrary but fixed — an octagon's facets have no shared axis to align to
+ * and its decks are planned by `planDeckRunWidths` off the corners anyway.
+ */
+export function gridOriginEndFor(
+  startPoint: { x: number; y: number },
+  endPoint: { x: number; y: number },
+): WallEnd {
+  const dx = endPoint.x - startPoint.x;
+  const dy = endPoint.y - startPoint.y;
+  const along = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+  return along >= 0 ? "start" : "end";
+}
+
+/**
  * For shapes where every wall owns its own corner panels (octagon, etc. —
  * see `computeGapEnd` for the rectangle's alternative "least-accessible
  * corner" rule), there's no site-wide marker to place the safety/gap panel

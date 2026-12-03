@@ -293,18 +293,26 @@ describe("on walls the tiler really builds", () => {
     expect(total(out.slots)).toBe(toE(geom.lengthIn));
   });
 
-  it("an 80ft wall ends up with FOUR gaps, spaced 280/280/271in", () => {
+  it("an 80ft wall ends up with FOUR gaps, spaced 280/280/280in", () => {
     /* Measured, and recorded as the real numbers rather than a round guess:
-       960in of run, gaps at 64, 344, 624 and 895.25in from the start. Every
+       960in of run, gaps at 64, 344, 624 and 904in from the start. Every
        spacing is inside his 20-28ft window, and the two outermost gaps both
        land one panel in from their corner — the same position the first gap
        has always had, arrived at by the spacing rule rather than by being
        told. ⚠ I expected three here and was wrong: 960/288 is 3.3 intervals,
-       which is four gaps, not three. */
+       which is four gaps, not three.
+
+       ⚠ **THE LAST GAP MOVED 895.25 → 904 ON 2026-12-03, and the spacing
+       came out EVEN.** His one-grid rule lays full modules from the grid's
+       origin and puts the leftover at the far end, so the joints this rule
+       can hang a gap on are now exactly on the module all the way along:
+       280/280/280 where it used to be 280/280/271.25. The rule itself did
+       not change — it still only ever puts a gap on a joint the run already
+       has — the joints did. */
     const { slots, geom } = tiledWall(80, 20, "AB");
     const out = applySafetyGapSpacing(slots, geom.gapEnd, safetyGapWidthForRunIn(geom.lengthIn), TILER_MIN_PANEL_WIDTH_IN);
     expect(gaps(out.slots)).toBe(4);
-    expect(gapOffsets(out.slots)).toEqual([64, 344, 624, 895.25]);
+    expect(gapOffsets(out.slots)).toEqual([64, 344, 624, 904]);
     expect(total(out.slots)).toBe(toE(geom.lengthIn));
     for (const s of out.slots) {
       if (s.type !== "standard" && s.type !== "braced") continue;

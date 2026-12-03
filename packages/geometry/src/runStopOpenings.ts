@@ -216,6 +216,19 @@ export interface RunStopOpeningPartitionInput {
   gapEnd: WallEnd;
   allowBorrow: boolean;
   cornerMayWiden: boolean;
+  /**
+   * ⚠ **His one grid — and the reason it has to reach IN HERE and not
+   * just the wall the user sees.** This function tiles the run TWICE itself,
+   * once as the unstopped basis and once as the built span, to work out
+   * which openings still fit. A tiling done here with a different grid
+   * origin from the one the wall is actually built with reports an opening's
+   * position from a different set of joints, and an opening at a boundary
+   * flips in or out — which is exactly the fault the 2026-10-18 safety-gap
+   * note in `tiling.ts` records, one rule away.
+   *
+   * Optional so every call written before 2026-12-03 keeps its answer.
+   */
+  gridOriginEnd?: WallEnd;
   /** Every opening this wall is meant to have — the built ones AND anything
    * a previous stop withheld. See `mergeRunStopOpenings`. */
   openings: OpeningAnchor[];
@@ -373,6 +386,7 @@ export function partitionOpeningsByRunStop(input: RunStopOpeningPartitionInput):
     openings,
     input.allowBorrow,
     input.cornerMayWiden,
+    input.gridOriginEnd ?? "start",
   ).slots;
 
   // `retileWithOpenings` sorts by anchor before laying out, so the opening
@@ -433,6 +447,7 @@ export function partitionOpeningsByRunStop(input: RunStopOpeningPartitionInput):
       keptSorted,
       input.allowBorrow,
       input.cornerMayWiden,
+      input.gridOriginEnd ?? "start",
     ).slots;
     if (builtSlots.filter(isOpeningSlot).length !== keptSorted.length) {
       return { kept: [], memory: withholdEverything(openings) };

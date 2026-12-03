@@ -1899,3 +1899,82 @@ just HMR.** `shiftMembersZIn is not defined` came back from a browser whose
 away on a hard reload: the page was holding a cached chunk. `preview_logs`
 with `level: "error"` named it in one call, which is the habit this file
 already prescribes.
+
+
+## ⚠⚠ ONE GRID: a wall panel is exactly two deck panels (2026-12-03)
+
+> *"I want the center line between joists/seam of panels of the floor to be
+> vertically lined up with the studs/seam of wall panels ... And for those to
+> be lined up with the [seam] between two joists/ roof panels."* — Tommy,
+> 2026-12-02
+
+**The rule has no arithmetic in it.** `origin + 2f·k` IS `origin + f·(2k)`,
+so **if both runs start at the same point and put their leftover at the same
+end, every wall joint is a deck seam — on any building length.** Nothing to
+check, no condition on the wall's length. Only two things can break it:
+
+1. **A different origin.** A wall is tiled from its OWN start corner, and two
+   opposite walls' start corners are opposite ends of the same building axis.
+   `gridOriginEndFor` answers which end the building's grid starts from, and
+   `buildPlainMiddle` reverses the slot list on the way out so every consumer
+   still reads slots start-to-end.
+2. **A leftover at a different end.** The tiler used to grow full-width
+   panels inward from BOTH corners and bury the odd one in the middle, so a
+   wall's joints were measured from both ends while a deck's are measured
+   from one.
+
+⚠ **MEASURE IN BUILDING COORDINATES OR YOU WILL READ IT BACKWARDS.** On the
+first pass the north wall came out 7 of 8 and the south wall 2 of 8, and I
+nearly filed the south one as a bug. It was 7 of 8 as well — its joints are
+cumulative from the far end of the axis, and the probe compared them against
+the deck's own origin. Convert, then compare.
+
+⚠ **The safety gap is a SPACER, not a panel**, so the deck has no seam at
+its far edge and never will. That is the one 3/4in miss left on every wall;
+`panelStacking.test.ts` asserts it as exactly the gap's width rather than as
+a tolerance, so a real regression cannot hide behind one.
+
+⚠ **`gapEnd` is NOT the grid origin and must not be reused as one.** It
+carries his own separate rule — the gap goes on the far side of each wall,
+furthest from the least-accessible corner (`computeGapEnd`) or, on a mitered
+shape, the left corner seen from outside (`computeSafetyEnd`). The two
+answers are independent and both are needed: `gapAtOrigin = gapEnd ===
+gridOriginEnd` is what decides whether the FIRST panel pays for the gap or
+the closer does.
+
+⚠ **It cost bearing and shear, and that is arithmetic rather than a
+defect.** Consolidating a leftover removes one panel JOINT per wall, and a
+joint is a doubled stud. Tiny House: 19 wall panels → 17, 14 gable → 12,
+bearing ~294,799 → ~282,238 lb (−4.3%), shear ~66,951 → ~58,172 lb
+(−13.1%), with coverage and price unmoved. **Say it out loud when a
+geometry change moves a capacity number** — nothing in the gates will.
+
+### What the 31 failing tests taught, which is the reusable half
+
+- ⚠ **ONE of them was a real defect and no digest could have found it.** A
+  run whose whole budget is exactly the gap's width emitted a **0in slot**.
+  `lockedWidthReforce`'s pinned sweep named the exact wall (112⅝in, a
+  61½in window against the corner); the three digests only said "something
+  moved". **Read the invariant sweeps first and the digests last.**
+- ⚠ **A fixture that anchors on an ARRAY INDEX breaks on any layout
+  change, and it fails looking like a regression.** Two
+  `panelTypeTransition` rows hardcoded index 5; slot 5 stopped being a
+  standard, so one of them braced nothing at all. Pick by ROLE. And where a
+  test wants "it did not move along the wall", assert the **standard-family
+  ordinal** — that is the contract `reconcileBracedPlacement` and
+  `getOpeningAnchors` actually share; the array index is not, and it moves
+  whenever a gap does.
+- ⚠ **A digest's CLAIM can expire even when re-baselining it is correct.**
+  The row titled *"at 39in, 40in and 48in standard widths NOTHING moved"*
+  held a value measured at BOTH the 24in and the 15.5in floor, which is the
+  only reason it could prove anything about the 2026-11-28 change. A
+  one-grid change re-tiles at every standard width by design. Retitle it and
+  record the old value; swapping the number quietly would have destroyed the
+  one thing it was good for.
+- ⚠ **A case COUNT that FALLS wants explaining as much as a digest that
+  moves.** `lockedWidthReforce` went 71,237 → 49,912 cases with 0
+  violations: the last standard-family slot is now often the narrow closer,
+  so `pinLast - offset` lands under the shop's floor and the guard skips it.
+  The cases that went away are pins on panels that no longer exist — not
+  invariant checks that stopped running, which is what the drop would mean
+  if it were a bug.

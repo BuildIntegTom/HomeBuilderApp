@@ -230,11 +230,20 @@ describe("⚠ the safety gap on an interior wall — his answer, 2026-11-17", ()
           should always have had, which is a real change to shop items on small
           buildings and is why it is written down rather than just deleted.
 
-          Pinned as an exact list so widening the band — or re-opening the one
-          that closed — shows up as a failure rather than as a quiet change in
-          shop items. */
-    const expectedBands = Array.from({ length: 31 }, (_, i) => 385 + i * 0.5); // 385 .. 400
-    expect(divergences).toEqual(expectedBands);
+          ⚠ **AND THE 385-400 BAND NARROWED TO THREE LENGTHS ON
+          2026-12-03** — 383.5, 384 and 384.5 — when his one-grid rule moved
+          a run's leftover from the middle of the wall to the far end. The
+          24ft rule puts its extra gaps on joints the run ALREADY HAS, so
+          moving the joints moves which lengths can take a second one; with
+          both runs now laying full modules from their own origin they agree
+          on 28 of the 31 lengths they used to differ on. Three remain,
+          because an interior run has no corners to take 31in out of it and
+          so reaches its second eligible joint a corner-pair earlier.
+
+          Pinned as an exact list so widening the band — or re-opening
+          either one that closed — shows up as a failure rather than as a
+          quiet change in shop items. */
+    expect(divergences).toEqual([383.5, 384, 384.5]);
     /* The closed band, asserted directly: no run under 56in diverges any more. */
     expect(divergences.filter((runIn) => runIn < 56)).toEqual([]);
   });

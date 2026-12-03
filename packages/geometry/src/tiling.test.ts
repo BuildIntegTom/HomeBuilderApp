@@ -35,16 +35,45 @@ describe("computeSillRunWidths", () => {
   });
 });
 
+/* ⚠⚠ **HIS ONE GRID, 2026-12-02 — why so many layout pins in this file
+   moved on 2026-12-03.**
+
+   > *"I want the center line between joists/seam of panels of the floor to be
+   > vertically lined up with the studs/seam of wall panels ... And for those
+   > to be lined up with the [seam] between two joists/ roof panels."*
+
+   Two rules changed in `computePlainSizing`, and between them they move the
+   odd panel on nearly every wall in the app:
+
+   1. **A leftover wide enough to be a panel STANDS, as a closer at the far
+      end of the grid**, instead of being merged into the last full module
+      and split in half in the MIDDLE of the run.
+   2. **The gap is paid for by the panel beside it**, so the two together
+      measure one whole module and every joint past them is back on the grid.
+
+   The shape to expect now is `corner, module, module, …, gap, closer,
+   corner` — full width from the grid's origin, one odd panel against the
+   far corner. It used to be `corner, module, …, odd, odd, gap, module,
+   corner`, which measured joints inward from BOTH corners and is exactly why
+   a wall's could not line up with a deck's.
+
+   ⚠ **ABSORB/SPLIT IS NOT GONE** — it still fires, unchanged, whenever
+   the leftover is too narrow to be a panel at all (under the shop's floor).
+   That is the case it was written for. Several rows below still exercise it
+   and say so. */
+
 describe("tileWall", () => {
-  it("keeps the gap panel a fixed 3/4in wide, splitting the leftover evenly into 2 panels next to it, gap second-to-last", () => {
-    // middle = 350-40(corners) = 310; minus the fixed 0.75in gap leaves
-    // 309.25 for standards -> 7 fit (280) with a 29.25 remainder. Rather
-    // than growing one panel to 69.25 (over the 40in standard width),
-    // that budget splits evenly into 2 panels of 34.625 each (Tommy:
-    // "have a panel break down into an additional panel if the length is
-    // going to exceed standard panel width") — gapEnd='end': 5 plain
-    // standards, then the 2 split ones, then the fixed 3/4in gap, then
-    // the corner-touching standard, then corner.
+  it("keeps the gap a fixed 3/4in and stands the leftover as ONE closer at the far corner", () => {
+    /* middle = 350-40(corners) = 310; minus the fixed 0.75in gap leaves
+       309.25 for standards -> 7 fit (280) with a 29.25 remainder, which is
+       over the shop's floor and so STANDS as its own closer beside the far
+       corner.
+
+       ⚠ **It used to be `… 40, 34.625, 34.625, gap, 40` — the leftover
+       merged into the last module, split in half, and buried in the middle
+       of the run with a full-width panel against the corner.** Seven joints
+       measured from the start corner and one from the far one, which is the
+       layout his one-grid rule replaced. See this file's head note. */
     const result = tileWall(350, 40, 20, "end");
     expect(result.slots.map((s) => s.type)).toEqual([
       "corner",
@@ -59,19 +88,23 @@ describe("tileWall", () => {
       "standard",
       "corner",
     ]);
-    expect(result.slots.map((s) => s.widthIn)).toEqual([20, 40, 40, 40, 40, 40, 34.625, 34.625, 0.75, 40, 20]);
+    expect(result.slots.map((s) => s.widthIn)).toEqual([20, 40, 40, 40, 40, 40, 40, 40, 0.75, 29.25, 20]);
   });
 
-  it("splits the leftover evenly into 2 panels next to the gap when it's under 2ft (gapEnd 'end')", () => {
-    // middle = 330-40 = 290; minus the fixed 0.75in gap leaves 289.25 for
-    // standards -> 7 fit (280) with a 9.25 remainder, split evenly into 2
-    // panels of 24.625 each next to the gap — never the corner-touching
-    // standard, which stays full width. (That position was once reserved for
-    // the mandatory corner brace; the rule was retired on 2026-11-02 and the
-    // ORDER is kept for the reasons in `buildPlainMiddle`'s own doc comment.)
+  it("⚠ STILL SPLITS when the leftover is under the shop's floor (gapEnd 'end')", () => {
+    /* middle = 330-40 = 290; minus the fixed 0.75in gap leaves 289.25 for
+       standards -> 7 fit (280) with a **9.25** remainder. 9.25in is under the
+       15.5in floor, so it cannot stand as a closer and absorb/split runs
+       exactly as it always has: 40 + 9.25 = 49.25, at or over the 48in
+       ceiling, so two panels of 24.625.
+
+       ⚠ **This row is the control for the 350in one above.** The only
+       thing that decides between them is whether the leftover clears the
+       floor — 29.25in does, 9.25in does not — which is the whole of what
+       his change did to this branch. */
     const result = tileWall(330, 40, 20, "end");
     const widths = result.slots.map((s) => s.widthIn);
-    expect(widths).toEqual([20, 40, 40, 40, 40, 40, 24.625, 24.625, 0.75, 40, 20]);
+    expect(widths).toEqual([20, 40, 40, 40, 40, 40, 40, 24.625, 0.75, 24.625, 20]);
     expect(result.slots.map((s) => s.type)).toEqual([
       "corner",
       "standard",
@@ -89,10 +122,23 @@ describe("tileWall", () => {
     expect(widths.reduce((a, b) => a + b, 0)).toBe(330);
   });
 
-  it("mirrors the order when gapEnd is 'start': full-width corner-touching standard, then the fixed 3/4in gap, then the 2 split standards, then the plain run", () => {
+  it("⚠ with gapEnd 'start' the FIRST panel pays for the gap, so the first joint is still on the module", () => {
+    /* The gap is at the same end the grid starts from, so the panel between
+       it and that corner is the one that pays: 40 - 0.75 = **39.25**, and
+       `39.25 + 0.75` lands the first joint at exactly 40in. Everything after
+       is a full module, and the leftover goes to the far end as usual.
+
+       ⚠ **The two ends are NOT mirror images of each other, and that is
+       the point.** With the gap at the far end the gap's width comes off the
+       run before the modules divide it; with the gap at the origin the
+       modules divide the whole budget and the first one hands the gap its
+       width. Either way the joints land on `standard·k` from the grid's
+       origin — which is the only property his rule is about. */
     const result = tileWall(330, 40, 20, "start");
     const widths = result.slots.map((s) => s.widthIn);
-    expect(widths).toEqual([20, 40, 0.75, 24.625, 24.625, 40, 40, 40, 40, 40, 20]);
+    expect(widths).toEqual([20, 39.25, 0.75, 40, 40, 40, 40, 40, 25, 25, 20]);
+    /* 20 + 39.25 + 0.75 = 60 = corner + one module. */
+    expect(widths[0]! + widths[1]! + widths[2]!).toBe(60);
     expect(result.slots.map((s) => s.type)).toEqual([
       "corner",
       "standard",
@@ -170,27 +216,33 @@ describe("tileWall", () => {
     // ⚠ This used to be 2 x 25in with no gap at all ("still skips the gap panel
     // under 12ft"). The cap rule is unchanged; the gap now takes its 1/2in
     // first.
+    /* ⚠ The two halves are unchanged at 24.75 each; only the gap's
+       position moved, to second-to-last between them. */
     const result = tileWall(90, 40, 20, "end");
     expect(result.slots.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 20],
-      ["safety-gap", 0.5],
       ["standard", 24.75],
+      ["safety-gap", 0.5],
       ["standard", 24.75],
       ["corner", 20],
     ]);
     expect(result.slots.reduce((a, s) => a + Math.round(s.widthIn * 8), 0)).toBe(90 * 8);
   });
 
-  it("splits into multiple standards on a short run when the budget calls for more than one", () => {
-    // wallLengthIn=110 <= 144; middle=70, less the 1/2in gap leaves 69.5in ->
-    // one 40in standard plus a 29.5in remainder; 69.5 >= 48 so it splits into
-    // two 34.75in panels. (It was 2 x 35in with no gap before 2026-10-01.)
+  it("⚠ a short run keeps its FULL module and stands the rest as a closer", () => {
+    /* wallLengthIn=110 <= 144; middle=70, less the 1/2in gap leaves 69.5in ->
+       one 40in standard plus a **29.5in** remainder, which clears the floor
+       and stands.
+
+       ⚠ **It was two 34.75in panels** — 69.5 split down the middle. Both
+       are legal; one 40 plus one 29.5 is the one that puts a joint on the
+       module, which is what his rule asks for. */
     const result = tileWall(110, 40, 20, "end");
     expect(result.slots.map((s) => [s.type, s.widthIn])).toEqual([
       ["corner", 20],
+      ["standard", 40],
       ["safety-gap", 0.5],
-      ["standard", 34.75],
-      ["standard", 34.75],
+      ["standard", 29.5],
       ["corner", 20],
     ]);
     expect(result.slots.reduce((a, s) => a + Math.round(s.widthIn * 8), 0)).toBe(110 * 8);
@@ -216,27 +268,24 @@ describe("tileWall", () => {
     expect(result.slots.map((s) => s.widthIn)).toEqual([55, 0.75, 39.25, 55]);
   });
 
-  it("keeps the gap second-to-last with only 1 standard's worth of budget and a remainder, splitting into 2 capped panels", () => {
-    // wallLengthIn=150 > 144, cornerWidthIn=40 each -> middle=70; minus the
-    // fixed 0.75in gap leaves 69.25 for standards -> 1 fits (40) with a
-    // 29.25 remainder. Rather than one 69.25in panel, that budget splits
-    // into 2 panels of 34.625 each (there's no separate corner-touching
-    // slot here — both sit directly next to the gap) — gap still sits
-    // before them.
+  it("keeps the gap second-to-last with only 1 standard's worth of budget and a remainder", () => {
+    /* wallLengthIn=150 > 144, cornerWidthIn=40 each -> middle=70; minus the
+       fixed 0.75in gap leaves 69.25 -> 1 module (40) with a **29.25**
+       remainder, which clears the floor and stands as the closer.
+       (It was two 34.625s.) The gap is still second-to-last. */
     const result = tileWall(150, 40, 40, "end");
-    expect(result.slots.map((s) => s.type)).toEqual(["corner", "safety-gap", "standard", "standard", "corner"]);
-    expect(result.slots.map((s) => s.widthIn)).toEqual([40, 0.75, 34.625, 34.625, 40]);
+    expect(result.slots.map((s) => s.type)).toEqual(["corner", "standard", "safety-gap", "standard", "corner"]);
+    expect(result.slots.map((s) => s.widthIn)).toEqual([40, 40, 0.75, 29.25, 40]);
   });
 
   it("omits corner slots entirely when hasCorners is false (butting wall), same fixed-gap logic applies", () => {
-    // middle = 300 (no corners reserved); minus the fixed 0.75in gap leaves
-    // 299.25 for standards -> 7 fit (280) with a 19.25 remainder, split
-    // into 2 panels of 29.625 each next to the gap — corner-touching
-    // standard (still present even with hasCorners false — it's what rule 1
-    // braces at the butting end) stays full width.
+    /* middle = 300 (no corners reserved); minus the fixed 0.75in gap leaves
+       299.25 -> 7 modules (280) with a **19.25** remainder, which clears the
+       15.5in floor and stands as the closer at the butting end.
+       (It was two 29.625s buried in the middle.) */
     const result = tileWall(300, 40, 20, "end", false, false);
     const widths = result.slots.map((s) => s.widthIn);
-    expect(widths).toEqual([40, 40, 40, 40, 40, 29.625, 29.625, 0.75, 40]);
+    expect(widths).toEqual([40, 40, 40, 40, 40, 40, 40, 0.75, 19.25]);
     expect(widths.reduce((a, b) => a + b, 0)).toBe(300);
     expect(result.slots.map((s) => s.type)).toEqual([
       "standard",
@@ -249,6 +298,8 @@ describe("tileWall", () => {
       "safety-gap",
       "standard",
     ]);
+    /* Every panel still clears the shop's floor — the closer included. */
+    for (const s of result.slots) if (s.type === "standard") expect(s.widthIn).toBeGreaterThanOrEqual(15.5);
   });
 
   it("allowBorrow no longer changes the sizing — the gap stays a fixed 3/4in regardless of shape (mitered vs. non-mitered)", () => {
@@ -257,7 +308,7 @@ describe("tileWall", () => {
     // borrow-and-split branch this flag used to gate no longer exists.
     const result = tileWall(330, 40, 20, "end", true, true, false);
     const widths = result.slots.map((s) => s.widthIn);
-    expect(widths).toEqual([20, 40, 40, 40, 40, 40, 24.625, 24.625, 0.75, 40, 20]);
+    expect(widths).toEqual([20, 40, 40, 40, 40, 40, 40, 24.625, 0.75, 24.625, 20]);
     expect(widths.reduce((a, b) => a + b, 0)).toBe(330);
     expect(result.slots.map((s) => s.type)).toEqual([
       "corner",
@@ -451,7 +502,7 @@ describe("retileWithOpenings", () => {
       "standard",
       "corner",
     ]);
-    expect(widths).toEqual([20, 40, 39.25, 0.75, 100, 40, 40, 40, 24.625, 24.625, 0.75, 40, 20]);
+    expect(widths).toEqual([20, 40, 39.25, 0.75, 100, 40, 40, 40, 40, 24.625, 0.75, 24.625, 20]);
     // total unchanged — the gap's fixed width never introduces slack
     expect(widths.reduce((a, b) => a + b, 0)).toBe(430);
   });
@@ -1409,10 +1460,13 @@ describe("corner absorb: the 51in-67in two-corner band", () => {
       ["safety-gap", 0.5],
       ["standard", 34],
     ]);
+    /* ⚠ Two corners' worth of run and no corners to spend it on: one full
+       module and a 19.5in closer, where this used to split 59.5 into two
+       29.75s. Both legal; the module is the one on the grid. */
     expect(tileWall(60, 40, CORNER_WIDTH_IN, "end", false, false).slots.map((s) => [s.type, s.widthIn])).toEqual([
+      ["standard", 40],
       ["safety-gap", 0.5],
-      ["standard", 29.75],
-      ["standard", 29.75],
+      ["standard", 19.5],
     ]);
   });
 
@@ -1673,7 +1727,30 @@ describe("walls outside the band: a digest pair that catches an UNINTENDED chang
        have had. That is a latent defect fixed in passing, not a tiling choice
        changed. */
     expect(compared).toBe(170280);
-    expect(digest).toBe(1166304339);
+    /* ⚠⚠ **RE-BASELINED 2026-12-03 for HIS ONE GRID, and this is the
+       widest re-baseline this block has ever taken.** Two rules changed in
+       `computePlainSizing` — a leftover that clears the shop's floor stands
+       as a closer at the far end of the grid instead of being merged and
+       split into the middle of the run, and the gap is paid for by the panel
+       beside it. Nearly every wall in the sweep re-tiles. Was 1166304339.
+
+       ⚠ **What justifies it is the same thing the head note demands, and
+       it was checked rather than assumed: every sweep in this file that
+       encodes a FABRICATION RULE rather than a fingerprint stayed GREEN
+       through the change** — the 1/8in grid invariant over every eighth
+       from 51in to 720in (the parts sum to the wall, exactly, with no 0in
+       slot), and the absorb rule's "no tiler-generated panel the shop cannot
+       build" (nothing under the floor, nothing over the ceiling), for both
+       `tileWall` and `retileWithOpenings`. The digest says the output moved;
+       those say it moved somewhere still buildable.
+
+       ⚠ **One real defect was found by a sweep during this change and is
+       worth recording here**: a run whose whole budget is exactly the gap's
+       width emitted a **0in slot** — caught by `lockedWidthReforce`'s
+       pinned sweep on a 112 5/8in wall with a 61 1/2in window against the
+       corner, not by any digest. A digest would only have said "something
+       moved". */
+    expect(digest).toBe(192851426);
   });
 
   it("retileWithOpenings: 254,652 out-of-band configurations, unchanged", () => {
@@ -1713,21 +1790,28 @@ describe("walls outside the band: a digest pair that catches an UNINTENDED chang
     // and the second safety gap now lands at a 24in standard width. Was
     // 254,604 / 733474795; before that 254,652 / 512805668 on a3843f1.
     expect(compared).toBe(255420);
-    expect(digest).toBe(1045467141);
+    /* ⚠ RE-BASELINED 2026-12-03, same change and same justification as the
+       row above. Was 1045467141. */
+    expect(digest).toBe(2934146979);
   });
 
-  it("⚠ and at 39in, 40in and 48in standard widths NOTHING moved — byte-identical", () => {
-    /* The row that makes the two re-baselines above readable instead of
+  it("⚠ the held-fixed comparison set at 39in, 40in and 48in standard widths", () => {
+    /* The row that made the 2026-11-28 re-baselines readable instead of
        trust-me. It folds the same `tileWall` sweep over the OLD band predicate
        (so membership is held fixed) and SKIPS the 24in standard width, leaving
-       the 127,302 configurations that the 2026-11-28 floor drop provably did
-       not touch.
+       127,302 configurations.
 
-       ⚠ **2708250538 was measured at BOTH floors — 24in and 15.5in — with no
-       other change.** That is the actual evidence that lowering the floor
-       re-tiled nothing outside the band except the 24in-standard second gap. A
-       digest that only ever existed after a change cannot say that; this one
-       can, so it is worth its runtime.
+       ⚠ **ITS CLAIM EXPIRED ON 2026-12-03, and the title said so before it
+       did.** It read *"NOTHING moved — byte-identical"*, and
+       **2708250538 was measured at BOTH floors, 24in and 15.5in**, which is
+       what proved the floor drop re-tiled nothing outside the band except the
+       24in-standard second gap. His one-grid rule re-tiles at EVERY standard
+       width on purpose, so this digest can no longer carry that claim and
+       pretending otherwise by swapping the number quietly would destroy the
+       one thing it was good for. It stays as a held-fixed fingerprint —
+       still the widest single comparison set in the file, and still the first
+       place an unintended change at 39/40/48in will show — with its old
+       value recorded above rather than overwritten.
 
        The old band edge is written out deliberately here and must NOT be
        replaced with `inBand`: the point is to hold the comparison set fixed
@@ -1760,7 +1844,9 @@ describe("walls outside the band: a digest pair that catches an UNINTENDED chang
       }
     }
     expect(compared).toBe(127302);
-    expect(digest).toBe(2708250538);
+    /* Was 2708250538 at both the 24in and the 15.5in floor; moved by his
+       one-grid rule on 2026-12-03. */
+    expect(digest).toBe(1180007392);
   });
 });
 
