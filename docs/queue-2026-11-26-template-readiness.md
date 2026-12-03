@@ -2059,7 +2059,78 @@ the one he or I was reasoning about**:
 **The next thing wanted from him on this dial is which plate carries a rip
 past 11:12** — that, not the panel, is what a steeper ring is waiting on.
 
+*— answered the same hour, in Addendum 25: nothing is waiting on it,
+because he does not want a steeper ring.*
+
 ### Gates
 
 282 files / **5,675 tests** (up 6 more). `tsc --noEmit` clean in all four
 packages. `ringRoofTakeoff.test.ts` lints at 0.
+
+
+## Addendum 25 — the cap is 11, and it is the LAST pitch the wall can be built at (2026-12-02)
+
+> *"I don't think we need to build anything steeper than 11/12."* — Tommy,
+> shown Addendum 24
+
+Done: `RING_ROOF_MAX_PITCH_IN12` is **11**. The dial runs 2 to 11, and on a
+ring 12ft or narrower nothing in the list is greyed out at all, because the
+list now ends at the ceiling instead of past it.
+
+### ⚠⚠ 11 is not a compromise between 9 and 13
+
+It is exactly where the 4x4 top plate runs out. Three numbers in one day, and
+the third one lands on the geometry:
+
+| | his number | why it was wrong, or right |
+|---|---|---|
+| 9:12 | 2026-12-01, a guess | made before anything was measured |
+| 13:12 | 2026-12-02, shown the panel curve | the pitch a 12ft ring's PANELS reach — and 2 past the wall under them |
+| **11:12** | 2026-12-02, shown what 13 did | `maxCrossTiltRowPitchIn12()` returns **11** |
+
+So the preference and the geometry now say the same thing, and the question
+Addendum 24 ended on — which plate carries a rip past 11:12 — is **closed
+by not needing an answer**. A 6x6 would have reached about 20:12; nobody
+wants to go there.
+
+### ⚠⚠ Which leaves the cap with NO margin, deliberately
+
+Before today the cap sat 2 above its lowest geometric ceiling, so a reader
+could move it a little and only meet a refusal. Now one more offers a pitch
+at which the roof builds and the wall it bears on does not — the exact
+state Addendum 24 was written about.
+
+That is worth a gate rather than a comment, since a comment is what failed
+last time (`crossTiltPanelMembers.ts` had carried its own refusal in prose
+for a year). `ringRoofTakeoff.test.ts` now holds the invariant:
+
+```
+⚠⚠ HIS CAP MAY NOT EXCEED THE PLATE'S — the invariant that makes 11 safe to keep
+```
+
+It asserts `DIAL_CAP <= maxCrossTiltRowPitchIn12()`, and its failure message
+is the decision rather than the number: *going steeper is a decision about
+which plate carries a deeper rip, not an edit to the cap.* It also asserts
+the cap is still doing work — an 8ft ring's own panel would allow 24:12 —
+so nobody deletes it as redundant with the plate.
+
+### What the dial reads now
+
+| ring | dial ceiling | what says so |
+|---|---|---|
+| 8ft | 11:12 | the cap, and the plate at the same pitch |
+| 12ft | 11:12 | the cap, and the plate at the same pitch |
+| 14ft | 9:12 | the ring's own 18ft panel |
+| 16ft | 6:12 | the ring's own 18ft panel |
+| 18ft | none | too wide to roof at any pitch |
+
+`capAndPlateAgree` on `ringRoofPitchLimit` is read rather than assumed, so
+the prose keeps telling the truth if either number moves.
+
+### ⚠ Still open on the gable dial, and NOT closed by his sentence
+
+`ROOF_PITCH_OPTIONS_IN12` runs to 12, and a shed's tall wall gets the same
+cross-tilted row. His sentence is about what the shop needs to build, which
+reads as app-wide — but narrowing that dial changes buildings already drawn
+at 12/12, so it stays `task_82e27649` until the shed case is measured rather
+than assumed.

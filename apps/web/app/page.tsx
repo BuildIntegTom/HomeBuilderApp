@@ -727,43 +727,60 @@ const WALL_PANEL_SLOT_TYPES = new Set(["corner", "safety-oct-corner", "standard"
  * above the eave, and only became a 24:12 roof once gables auto-spawned. */
 const DEFAULT_ROOF_PITCH_IN12 = 4;
 /**
- * ⚠⚠ **HOW STEEP A RING ROOF MAY BE ASKED FOR — 13:12, his call on
- * 2026-12-02, raised from the 9:12 he had guessed the day before.**
+ * ⚠⚠ **HOW STEEP A RING ROOF MAY BE ASKED FOR — 11:12, his call on
+ * 2026-12-02, and it is the SAME NUMBER the geometry had already reached.**
  *
  * > *"Pitch dial probably should be fairly limited to not go over... Maybe
  * > 9/12? Depends on what think think would be a good line to draw for shop
- * > build ability."* — 2026-12-01
+ * > build ability."* — 2026-12-01, before anything was measured
  *
- * > *"You could move it the cap to 13 for those circumstances."* — 2026-12-02,
- * > shown the curve below
+ * > *"You could move it the cap to 13 for those circumstances."* —
+ * > 2026-12-02, shown the panel curve below
  *
- * ⚠⚠ **THE POINT OF 13 IS THAT IT HANDS THE DECISION TO THE PANEL.** His
- * 9 was a guess made before anything was measured; the measurement is
- * `maxRingRoofPitchIn12`, derived from his own 18ft maximum panel, and it
- * says a ring roof's real ceiling is a CURVE:
+ * > *"I don't think we need to build anything steeper than 11/12."* —
+ * > 2026-12-02, shown what 13 did
+ *
+ * ⚠⚠ **11 IS NOT A COMPROMISE BETWEEN 9 AND 13. IT IS EXACTLY WHERE
+ * THE WALL UNDER THE ROOF RUNS OUT.** 13 was the pitch a 12ft ring's own
+ * panels reach, and setting the cap there built all forty roof panels of a
+ * 12ft ring and ZERO panels of the cross-tilted row they bear on: that row's
+ * top plate lies flat with the roof's slope ripped into its top face, the rip
+ * takes 3.5in x pitch/12, and at 12:12 that is the whole 3.5in of a 4x4.
+ * `maxCrossTiltRowPitchIn12` computes that ceiling from the plate stock and
+ * gets 11. His sentence lands on it, so the preference and the geometry now
+ * say the same thing and there is no gap between them to argue about.
+ *
+ * ⚠⚠ **WHICH MEANS THIS CONSTANT HAS NO MARGIN LEFT, ON PURPOSE.**
+ * Raising it by one offers a pitch that draws a roof standing on a wall
+ * nobody built. `ringRoofPitchLimit` still takes the LOWEST of three
+ * ceilings, so the app would refuse rather than draw it, and the invariant
+ * test in `ringRoofTakeoff.test.ts` fails the moment this number passes the
+ * plate's. Going steeper is therefore not a change to this line: it is a
+ * decision about which plate carries a deeper rip — a 6x6 would reach
+ * about 20:12 — and his answer was that nobody needs one.
+ *
+ * ⚠ What the cap still does by itself: below 12ft the panel allows far
+ * more than anyone wants to stand on, so this is the only thing holding an
+ * 8ft ring off a 24:12 roof. The panel's own curve, from his 18ft maximum:
  *
  * | ring width | steepest pitch an 18ft panel reaches |
  * |---|---|
+ * | 8ft | 24:12 |
  * | 10ft | 17:12 |
- * | **12ft** | **13:12** — the courtyard default, and where this number comes from |
- * | 14ft | 9:12 |
+ * | 12ft | 13:12 |
+ * | **14ft** | **9:12 — BELOW this cap, so a wide ring is held by its own panel** |
  * | 16ft | 6:12 |
  * | 18ft | none, at any pitch |
  *
- * 13 is what a 12ft ring reaches, so from 12ft up the PANEL is the limit at
- * every width and this constant never binds; below 12ft it is the only thing
- * standing between the dial and a 17:12 or 24:12 roof, which is what it is
- * still here for. "Those circumstances" in his sentence are the narrow rings
- * where the panel would allow more than 9.
- *
- * ⚠ It does NOT touch `ROOF_PITCH_OPTIONS_IN12`, which is the GABLE roof's
- * dial and still runs 2 to 12. A gable roof splits at a ridge, so its panel
- * is half the building rather than the whole ring, and the two dials do not
- * have the same ceiling for the same reason they do not have the same limit.
- * That is also why the ring builds its own option list below rather than
- * filtering that one — 13 is not in it.
+ * ⚠ It does NOT touch `ROOF_PITCH_OPTIONS_IN12`, which is the GABLE
+ * roof's dial and still runs 2 to 12, so the ring builds its own option list
+ * below rather than filtering that one. A gable roof splits at a ridge, so
+ * its panel is half the building rather than the whole ring, and the two
+ * dials have never had the same limit. ⚠ But a SHED roof's tall wall
+ * carries the SAME cross-tilted row a ring's inner wall does, so 12 on that
+ * dial has the hole this one just closed.
  */
-const RING_ROOF_MAX_PITCH_IN12 = 13;
+const RING_ROOF_MAX_PITCH_IN12 = 11;
 
 /**
  * The ring dial's own options, 2:12 up to the cap.
@@ -9570,9 +9587,10 @@ export default function LayoutEditor() {
   /**
    * ⚠⚠ **WHAT THIS RING'S OWN WIDTH LETS THE DIAL OFFER — 2026-12-02.**
    *
-   * Two ceilings, and the lower one wins. `RING_ROOF_MAX_PITCH_IN12` is his
-   * stated preference; `maxRingRoofPitchIn12` is derived from the 18ft
-   * longest panel the shop will build, and on a wide ring it is far lower —
+   * Three ceilings, and the lowest wins. `RING_ROOF_MAX_PITCH_IN12` is his
+   * stated preference, which since 2026-12-02 sits exactly ON the third one
+   * below rather than above it; `maxRingRoofPitchIn12` is derived from the
+   * 18ft longest panel the shop will build, and on a wide ring it is lower —
    * a 14ft ring tops out at exactly 9:12, a 16ft one at 6:12, and an 18ft
    * ring has no pitch at all because the ring alone already needs an 18ft
    * panel. The courtyard width is typed freely (`CourtyardPanel`), so all of
@@ -9618,6 +9636,12 @@ export default function LayoutEditor() {
       /** True when the ring's own width, not his preference, is the limit. */
       widthIsTheLimit: panelIn12 !== null && panelIn12 < RING_ROOF_MAX_PITCH_IN12,
       rowCeilingIn12: rowIn12,
+      /** ⚠ True while his cap and the row's top plate land on the SAME
+       *  pitch, which they have since he set the cap to 11 on 2026-12-02.
+       *  Read rather than assumed, so the prose stays true if either moves:
+       *  it is what lets a note say the preference and the geometry agree
+       *  instead of picking one of them to credit. */
+      capAndPlateAgree: rowIn12 === RING_ROOF_MAX_PITCH_IN12,
     };
   }, [footprint]);
 
@@ -14916,9 +14940,8 @@ export default function LayoutEditor() {
     }
     entries.push({
       label:
-        `A ring roof's pitch has THREE ceilings, and the dial offers the lowest: his ` +
-        `${RING_ROOF_MAX_PITCH_IN12}/12, the ring's own panel, and the tilted row's top plate at ` +
-        `${ringRoofPitchLimit.rowCeilingIn12 ?? 0}/12`,
+        `A ring roof's pitch stops at ${RING_ROOF_MAX_PITCH_IN12}/12, which is HIS number AND exactly where ` +
+        `the tilted row's top plate runs out`,
       status: "pending-BI-confirmation" as const,
       note:
         `A ring roof has its own pitch dial as of 2026-12-02, and this building is set to ` +
@@ -14928,26 +14951,30 @@ export default function LayoutEditor() {
         (ringRoofTakeoff.refusal === null
           ? `. `
           : ` — ⚠ AND NONE OF THEM IS BUILT AT THAT PITCH, which the entry above this one is about. `) +
-        `The dial stops at ${RING_ROOF_MAX_PITCH_IN12}/12 — HIS number, 2026-12-02, raised from the 9/12 he ` +
-        `had guessed the day before ("fairly limited to not go over... maybe 9/12") once the curve below was ` +
-        `measured for him: "you could move it the cap to 13 for those circumstances". ` +
+        `The dial stops at ${RING_ROOF_MAX_PITCH_IN12}/12 — HIS number, settled on 2026-12-02 in three ` +
+        `steps. "Fairly limited to not go over... maybe 9/12", guessed before anything was measured. Then ` +
+        `"you could move it the cap to 13 for those circumstances", once the panel curve below had been ` +
+        `measured for him. Then, shown what 13 did to the wall underneath the roof: "I don't think we need ` +
+        `to build anything steeper than 11/12". ` +
         `⚠ THE REAL LIMIT IS THE PANEL, and it is a curve rather than a number: every panel on a ring ` +
         `reaches from the inner wall to the outer wall — Scheme B's rule, because a panel that stops short of ` +
         `either wall leaves its joist hanging — so a ring roof cannot be split at a ridge the way a wide gable ` +
         `roof is, and the panel IS the ring's width divided by the cosine of the pitch against his own ` +
         `${(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft maximum. That puts a 10ft ring at 17/12, a 12ft ring at ` +
         `13/12, a 14ft ring at 9/12, a 16ft ring at 6/12 and an 18ft ring at no pitch at all. ` +
-        `${RING_ROOF_MAX_PITCH_IN12}/12 is what a 12ft ring reaches, so from 12ft up the PANEL decides at every ` +
-        `width and the cap never binds; below 12ft the cap is the only thing between the dial and a 17/12 or ` +
-        `24/12 roof. ` +
+        `So from 14ft up the PANEL decides at every width and this cap never binds; below 12ft the cap is the ` +
+        `only thing between the dial and a 17/12 or 24/12 roof. ` +
         `⚠⚠ AND A THIRD CEILING IS LOWER THAN BOTH ON A NARROW RING: the TILTED ROW'S TOP PLATE, at ` +
         `${ringRoofPitchLimit.rowCeilingIn12 ?? 0}/12. That row is the inclined wall the roof bears on; its top ` +
         `plate lies flat with the roof's slope ripped into its top face, and the rip takes 3.5in x pitch/12 out ` +
         `of the board — at 12:12 the whole 3.5in of a 4x4, leaving no plate at all. It was found by raising the ` +
         `cap and reading the PANEL COUNT: a 12ft ring at 13:12 built all forty roof panels and ZERO panels of ` +
         `the wall they bear on, because the roof's own 18ft limit does not bite until 14:12. The dial will not ` +
-        `offer it. Going past ${ringRoofPitchLimit.rowCeilingIn12 ?? 0}/12 needs a different plate, and WHICH ` +
-        `ONE IS A DECISION NOBODY HAS MADE — that is the next thing wanted from him on this dial. ` +
+        `offer it. ⚠⚠ AND THAT IS WHY ${RING_ROOF_MAX_PITCH_IN12}/12 IS BOTH NUMBERS AT ONCE: going ` +
+        `past it needs a different plate — a 6x6 would reach about 20/12 — and rather than pick one he ` +
+        `drew the line where the 4x4 ends. Nothing on this dial is waiting on a decision now, and the cap has ` +
+        `NO MARGIN LEFT on purpose: one more would offer a roof standing on a wall nobody built, which is what ` +
+        `the invariant test in ringRoofTakeoff.test.ts refuses to let happen again. ` +
         (ringSpanIn === null
           ? `This ring's two loops are not parallel, so it has no single width to answer about and each facet ` +
             `reports for itself. `
@@ -14957,7 +14984,10 @@ export default function LayoutEditor() {
               ? `the dial is held to ${ringCeilingIn12 ?? 0}/12 by the ROW'S PLATE — the lowest of the three. `
               : ringRoofPitchLimit.binding === "panel"
                 ? `the dial is held to ${ringCeilingIn12 ?? 0}/12 by the panel. `
-                : `the ${RING_ROOF_MAX_PITCH_IN12}/12 cap is what holds it. `)) +
+                : ringRoofPitchLimit.capAndPlateAgree
+                  ? `the ${RING_ROOF_MAX_PITCH_IN12}/12 cap holds it — and the row's top plate runs out at ` +
+                    `that very pitch, so neither is giving anything up to the other. `
+                  : `the ${RING_ROOF_MAX_PITCH_IN12}/12 cap is what holds it. `)) +
         `⚠ WHAT IS STILL HIS: the panel length is the only thing measured here. A steeper ring also means a ` +
         `taller tilted row on the inner wall (` +
         `${formatLengthIn(ringSpanIn === null ? 0 : ringSpanIn * (ringRoofPitchIn12 / 12), unitSystem)} of it at ` +
@@ -16371,7 +16401,12 @@ export default function LayoutEditor() {
                       and they are fixed by different things. It read "panel
                       too long" on every disabled option for one build, which
                       was wrong on a 12ft ring — there the row's top plate is
-                      what runs out and the panel has room to spare. */}
+                      what runs out and the panel has room to spare.
+                      ⚠ "over the cap" cannot be reached while the cap is 11:
+                      the list ends AT the cap, so on a narrow ring nothing is
+                      greyed out at all and only a wide ring disables anything.
+                      Kept because the cap is the one of the three a person may
+                      change. */}
                   {ringRoofPitchLimit.ceilingIn12 !== null && p > ringRoofPitchLimit.ceilingIn12
                     ? ringRoofPitchLimit.binding === "row"
                       ? " — no top plate left"
@@ -16438,17 +16473,21 @@ export default function LayoutEditor() {
               </>
             ) : (
               <>
-                Capped at {RING_ROOF_MAX_PITCH_IN12}/12 by Tommy, 2026-12-02 — the pitch a 12ft ring reaches
-                before its panels pass the {(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft maximum, so from 12ft up it is
-                the PANEL that decides and this cap never binds.{" "}
+                <strong>
+                  Capped at {RING_ROOF_MAX_PITCH_IN12}/12 by Tommy, 2026-12-02 — his number and the last
+                  pitch the wall under the roof can be built at, which turned out to be the same pitch.
+                </strong>{" "}
+                The tilted row the roof bears on has the roof&apos;s slope ripped into the top face of its top
+                plate, and one steeper than this takes the whole 3&frac12;in of a 4x4 and leaves no plate. From
+                14ft of ring up it is the PANEL that decides instead, and this cap never binds.{" "}
                 {ringRoofPitchLimit.spanFt === null
                   ? "This ring has no single width to measure."
                   : (() => {
                       const reachIn12 =
                         maxRingRoofPitchIn12(ringRoofPitchLimit.spanFt * 12, { hardCeilingIn12: 40 }) ?? 0;
-                      return reachIn12 === RING_ROOF_MAX_PITCH_IN12
-                        ? `This ring's panels reach exactly ${reachIn12}/12, so the cap and the panel agree here.`
-                        : `This ring is narrow enough that the ${(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft panel would reach ${reachIn12}/12, and the cap is what holds it to ${RING_ROOF_MAX_PITCH_IN12}/12.`;
+                      return reachIn12 <= RING_ROOF_MAX_PITCH_IN12
+                        ? `This ring's panels reach ${reachIn12}/12, so the cap and the panel land together here.`
+                        : `This ring is narrow enough that the ${(MAX_PANEL_LENGTH_IN / 12).toFixed(0)}ft panel would reach ${reachIn12}/12 on its own, and the cap is what holds it to ${RING_ROOF_MAX_PITCH_IN12}/12.`;
                     })()}
               </>
             )}

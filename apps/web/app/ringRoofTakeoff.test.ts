@@ -679,12 +679,12 @@ describe("⚠⚠ the ring roof's PITCH DIAL (2026-12-02)", () => {
        figure re-solves per pitch, so this is the assertion that says a
        steeper ring is still a buildable ring.
 
-       ⚠ 2 to 13 — PAST the dial's own ceiling on purpose. He raised his cap
-       from 9 to 13 on 2026-12-02 and the roof is fine all the way there (the
-       Square Courtyard's 12ft ring reaches exactly 13, the Octagon's 10ft
-       ring 17); what actually holds the dial to 11 is the tilted row's top
-       plate, which is the test below this one. Sweeping the roof past the
-       dial is what keeps the two limits from being confused for each other. */
+       ⚠ 2 to 13 — PAST the dial's own ceiling on purpose, and that gap
+       is the point. The ROOF is fine all the way to 13 (the Square
+       Courtyard's 12ft ring reaches exactly 13, the Octagon's 10ft ring 17);
+       the DIAL stops at 11, because the tilted row's top plate does, which
+       is the test below this one. Sweeping the roof past the dial is what
+       keeps the two limits from being read as one. */
     for (const id of ["square-courtyard", "octagon-courtyard"] as StarterTemplateId[]) {
       for (let pitchIn12 = 2; pitchIn12 <= 13; pitchIn12 += 1) {
         const takeoff = ringAt(pitchIn12, id);
@@ -793,10 +793,41 @@ describe("⚠⚠ the dial must not offer a pitch that builds the roof and not th
     expect(buildCrossTiltPanelMembers({ ...ROW_SAMPLE, pitchIn12: rowCeiling + 1 }).refusal).not.toBeNull();
   });
 
+  /** `RING_ROOF_MAX_PITCH_IN12` in page.tsx, which no test can import — it
+   *  lives in a 1.3MB client component. Restated here, and the test below
+   *  this pair is what makes restating it safe. */
+  const DIAL_CAP = 11;
+
+  it("⚠⚠ HIS CAP MAY NOT EXCEED THE PLATE'S — the invariant that makes 11 safe to keep", () => {
+    /* THE WHOLE POINT OF THIS TEST. On 2026-12-02 the cap went 9 → 13 → 11
+       in one day, and the 13 was wrong for a reason no gate caught: it
+       offered a pitch at which the roof builds and the wall under it does
+       not. *"I don't think we need to build anything steeper than 11/12"*
+       settled it, and 11 happens to be exactly where the 4x4 top plate runs
+       out — so the cap now sits ON its lowest geometric ceiling with no
+       margin at all.
+
+       ⚠ That is a fine place to be and a dangerous one to edit. Raising
+       `RING_ROOF_MAX_PITCH_IN12` without first deciding which plate carries
+       a deeper rip puts the dial back in the state this test exists to
+       forbid. The failure message is the decision, not the number. */
+    const plateCeiling = maxCrossTiltRowPitchIn12();
+    expect(plateCeiling).not.toBeNull();
+    expect(
+      DIAL_CAP,
+      `the ring dial's cap must not pass the tilted row's top plate (${plateCeiling}:12). ` +
+        `Past it the roof builds and the wall it bears on does not. Going steeper is a decision about ` +
+        `which plate carries a deeper rip — a 6x6 reaches about 20:12 — not an edit to the cap.`,
+    ).toBeLessThanOrEqual(plateCeiling!);
+    /* And the cap is still doing work: without it an 8ft ring's own panel
+       would allow 24:12. */
+    expect(maxRingRoofPitchIn12(8 * 12, { hardCeilingIn12: 40 })!).toBeGreaterThan(DIAL_CAP);
+  });
+
   it("the ceiling the dial computes is the LOWEST of the three, at every ring width", () => {
     /* The same min() `ringRoofPitchLimit` takes in page.tsx. If a fourth
        ceiling ever appears, this is where it has to be added. */
-    const CAP = 13;
+    const CAP = DIAL_CAP;
     const rowCeiling = maxCrossTiltRowPitchIn12(CAP)!;
     for (const ringFt of [8, 10, 12, 14, 16]) {
       const panelCeiling = maxRingRoofPitchIn12(ringFt * 12, { hardCeilingIn12: CAP });

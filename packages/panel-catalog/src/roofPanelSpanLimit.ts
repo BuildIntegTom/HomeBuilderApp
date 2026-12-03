@@ -148,10 +148,15 @@ export function decideRoofForm(options: {
  * ⚠ **The honest answer to *"what is a good line to draw"* is that it is
  * not one number: it is a curve.** His first guess was 9/12, which is
  * exactly a 14ft ring's own ceiling; shown this table he moved the app's cap
- * to **13/12** (*"you could move it the cap to 13 for those
- * circumstances"*, 2026-12-02), which is what a 12ft ring reaches. From 12ft
- * up the panel decides at every width and the cap never binds; below 12ft
- * the cap is the only thing between the dial and a 17:12 or 24:12 roof.
+ * to 13/12 (*"you could move it the cap to 13 for those circumstances"*),
+ * which is what a 12ft ring reaches — and then, the same day, down to
+ * **11/12** (*"I don't think we need to build anything steeper than
+ * 11/12"*), because 13 offered a pitch at which the ring roof builds and the
+ * cross-tilted row it bears on does not. **So this curve is NOT what caps
+ * the dial below 14ft; `maxCrossTiltRowPitchIn12` is.** It binds from 14ft
+ * up, where the ring's own width falls below 11 — 9:12 at 14ft, 6:12 at
+ * 16ft. Below 12ft the cap is still the only thing between the dial and a
+ * 17:12 or 24:12 roof.
  *
  * ⚠ `hardCeilingIn12` is the preference ceiling the caller brings —
  * `RING_ROOF_MAX_PITCH_IN12` in `page.tsx` — and this returns the LOWER of

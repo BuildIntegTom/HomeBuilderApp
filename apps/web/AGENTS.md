@@ -1768,3 +1768,49 @@ the Price page. **After any change to a limit, read that line.**
 dial's greyed options read "— panel too long" for one build, which is wrong
 on a 12ft ring: there the panel has room to spare and it is the plate that
 ran out. A wrong reason sends the reader to the wrong lever.
+
+
+## A preference that lands ON its geometric ceiling needs a GATE, not a comment (2026-12-02)
+
+> *"I don't think we need to build anything steeper than 11/12."* — Tommy,
+> the third and final number of the day
+
+`RING_ROOF_MAX_PITCH_IN12` went 9 → 13 → **11** in one day, and 11 is
+exactly `maxCrossTiltRowPitchIn12()`: the last pitch the tilted row's 4x4 top
+plate can be ripped to. His preference and the geometry coincide.
+
+⚠⚠ **That is a good place to be and a dangerous one to leave
+unguarded.** While the cap sat 2 above its lowest ceiling, a reader could
+nudge it and only meet a refusal. Sitting ON the ceiling, one more offers a
+pitch at which the roof builds and the wall it bears on does not — which is
+the exact fault the section above this one is about.
+
+**So when a hand-set limit comes to rest on a derived one, assert the
+relationship and put the DECISION in the failure message.**
+`ringRoofTakeoff.test.ts` holds it:
+
+```
+⚠⚠ HIS CAP MAY NOT EXCEED THE PLATE'S — the invariant that makes 11 safe to keep
+```
+
+It asserts `DIAL_CAP <= maxCrossTiltRowPitchIn12()` and fails with *"going
+steeper is a decision about which plate carries a deeper rip — a 6x6
+reaches about 20:12 — not an edit to the cap."* A reader who meets that
+message knows what to do; a reader who meets `expect(11).toBeLessThan(11)`
+does not. **The second assertion in that test matters as much**: the cap is
+still load-bearing on its own, because an 8ft ring's panel would allow 24:12.
+Without it somebody deletes the cap as redundant with the plate.
+
+⚠ **A constant restated in a test is a liability unless the test pins
+it.** `DIAL_CAP = 11` is a copy of a value in a 1.3MB client component no
+test can import. That copy is only safe because the invariant above would
+fail if the real one moved past the plate — which is the case the copy
+exists to catch. Prefer exporting the constant; where the file makes that
+impossible, pin the copy with the relationship rather than with its value.
+
+⚠ **A branch that can no longer be reached may still be right to keep.**
+With the cap equal to the plate's ceiling, `binding === "row"` never fires
+and the greyed-option suffix never reads "over the cap". Both stay, because
+the cap is the one of the three ceilings a person may change, and
+`capAndPlateAgree` is READ from the two numbers rather than written as true —
+so the prose keeps telling the truth if either moves.
