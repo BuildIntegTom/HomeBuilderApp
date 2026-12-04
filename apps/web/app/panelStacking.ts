@@ -341,8 +341,29 @@ export function seamStudXsForWallSlots(input: {
   const along = axis === "x" ? dx : dy;
   const dir = along >= 0 ? 1 : -1;
   const startAlongIn = axis === "x" ? input.startPointIn.x : input.startPointIn.y;
+  /**
+   * ⚠⚠ **A DIAGONAL WALL'S ALONG-WALL INCH IS NOT ITS BUILDING INCH** —
+   * measured on the octagon 2026-12-04, and the first version of this
+   * function had it wrong.
+   *
+   * A deck seam is a line of constant x (or constant y). A wall running at
+   * 45deg crosses that line at a real point, so there IS a true along-wall
+   * position for the seam — but it is the axis delta divided by the
+   * direction cosine, not the axis delta itself. On the octagon's four
+   * chamfer walls (`trueLen` 79.5in across a 56.25in axis span) that factor
+   * is 1.414, and eighteen seam studs were being placed at ~71% of their
+   * correct distance from the panel's start edge. On a 48in panel that is a
+   * stud up to 14in away from the seam it exists to sit on — worse than no
+   * stud, because the shop sheet states it confidently.
+   *
+   * ⚠ It is exactly 1 on every axis-aligned wall, so no rectangle,
+   * multiplex or courtyard building moves by this. That is precisely why
+   * the rectangle tests could not see it, and why the octagon is now in
+   * `seamStudWiring.test.ts`.
+   */
+  const alongPerAxisIn = Math.abs(along) > 0 ? Math.hypot(dx, dy) / Math.abs(along) : 1;
   /* Building inches back to this wall's own run coordinate. */
-  const localOf = (buildingIn: number) => dir * (buildingIn - startAlongIn);
+  const localOf = (buildingIn: number) => dir * (buildingIn - startAlongIn) * alongPerAxisIn;
   const stations = (axis === "x" ? input.seamStationsIn.x : input.seamStationsIn.y).map(localOf);
 
   const out: number[][] = [];

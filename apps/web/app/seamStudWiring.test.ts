@@ -3,6 +3,7 @@ import {
   retile,
   wallGeometryFor,
   buildRectangleFootprint,
+  buildOctagonFootprint,
   type Footprint,
   type PanelSlot,
 } from "@building-integrity/geometry";
@@ -323,6 +324,93 @@ describe("⚠⚠ absorption: deck seams reach the wall panels that cross them", 
     /* Non-vacuity, and the number that moved: the two interleaved families
        are gone, so the union is the floor's own list. */
     expect(takeoff.seamStationsIn.x.length).toEqual(floor.size);
+  });
+
+  it("⚠⚠ a DIAGONAL wall's stud sits ON the seam, not at 71% of the way to it", () => {
+    /* ⚠ **The octagon is here because the rectangle could not see this.**
+       `seamStudXsForWallSlots` picks a dominant plan axis and used to treat
+       that axis's delta AS the along-wall distance. On every axis-aligned
+       wall those are the same number, so eight rectangle tests passed. On
+       the octagon's four chamfer walls the ratio is 1.414 and every one of
+       the eighteen studs there was placed short.
+
+       The assertion is deliberately NOT a recomputation of the formula —
+       it round-trips each stud back out to world coordinates through the
+       wall's TRUE unit vector and demands it land on a published seam.
+       That is the property the stud exists for, and it is false for any
+       wrong projection, not just the one that was there. */
+    const THICK_IN = 15.5;
+    const footprint = buildOctagonFootprint(24, 16);
+    const primaryCornerIds = new Set(footprint.corners.map((c) => c.id));
+    const leastAccessibleCorner = footprint.corners[0]!.id;
+    const slots = retile(footprint, leastAccessibleCorner, primaryCornerIds, STANDARD_IN, THICK_IN, THICK_IN, {
+      randomFn: () => 0.5,
+      windowWidthsIn: { southIn: 48, elsewhereIn: 48 },
+    });
+    const takeoff = computeDeckPanelTakeoff({
+      footprint,
+      depthIn: THICK_IN,
+      fieldPanelWidthIn: 24,
+      roofForm: "shed",
+      roofPitchIn12: 4,
+      roofEaveHeightFt: 10,
+      roofGableEndInsetIn: THICK_IN,
+      wallSlotsByWallId: slots,
+      primaryCornerIds,
+      leastAccessibleCorner,
+    });
+
+    let diagonalWallsChecked = 0;
+    let diagonalStudsChecked = 0;
+    for (const wall of footprint.walls) {
+      const wallSlots = slots[wall.id] ?? [];
+      if (wallSlots.length === 0) continue;
+      const geo = wallGeometryFor(footprint, wall.id, primaryCornerIds, leastAccessibleCorner, THICK_IN)!;
+      const s0 = footprint.corners.find((c) => c.id === wall.startCorner)!.point;
+      const e0 = footprint.corners.find((c) => c.id === wall.endCorner)!.point;
+      const startIn = { x: s0.x * 12, y: s0.y * 12 };
+      const endIn = { x: e0.x * 12, y: e0.y * 12 };
+      const dx = endIn.x - startIn.x;
+      const dy = endIn.y - startIn.y;
+      const trueLenIn = Math.hypot(dx, dy);
+      const ux = dx / trueLenIn;
+      const uy = dy / trueLenIn;
+      const isDiagonal = Math.abs(dx) > 1e-6 && Math.abs(dy) > 1e-6;
+
+      const xsBySlot = seamStudXsForWallSlots({
+        startPointIn: startIn,
+        endPointIn: endIn,
+        runStartOffsetIn: geo.runStartOffsetIn,
+        slots: wallSlots,
+        seamStationsIn: takeoff.seamStationsIn,
+      });
+
+      const axis: "x" | "y" = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+      const published = new Set(takeoff.seamStationsIn[axis].map((v) => v.toFixed(3)));
+
+      let slotStartIn = geo.runStartOffsetIn;
+      for (const [i, localXs] of xsBySlot.entries()) {
+        for (const localXIn of localXs) {
+          /* Out to the world along the wall's REAL direction. */
+          const alongIn = slotStartIn + localXIn;
+          const worldX = startIn.x + ux * alongIn;
+          const worldY = startIn.y + uy * alongIn;
+          const got = (axis === "x" ? worldX : worldY).toFixed(3);
+          expect(published, `${wall.id} slot ${i} stud at local ${localXIn}in landed at ${axis}=${got}in`).toContain(
+            got,
+          );
+          if (isDiagonal) diagonalStudsChecked += 1;
+        }
+        /* Walk the cursor the same way the function under test walks it. */
+        slotStartIn += wallSlots[i]!.widthIn;
+      }
+      if (isDiagonal && xsBySlot.some((a) => a.length > 0)) diagonalWallsChecked += 1;
+    }
+
+    /* ⚠ Non-vacuity, and the exact thing that was broken: the octagon really
+       does put seam studs on its chamfer walls, so this test has teeth. */
+    expect(diagonalWallsChecked).toBeGreaterThan(0);
+    expect(diagonalStudsChecked).toBeGreaterThan(0);
   });
 
   it("⚠ the footprint is the Tiny House both ways, so the two runs are comparable", () => {
