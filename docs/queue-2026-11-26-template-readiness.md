@@ -2815,3 +2815,138 @@ The deck **safety gaps** in floor and roof runs (he answered *"Yes, floor and
 roof both"*; not built). The second story is out of scope for seam studs —
 its walls stand on the deck of the story below, whose seams nothing surveys.
 Whether a gable tile wants a seam stud is not answered.
+
+---
+
+## Addendum 32 — the deck safety gaps, both strides (2026-12-03/04)
+
+Addendum 31's own *"Still open"* list opened with the deck **safety gaps** in
+floor and roof runs. They are built, in two strides.
+
+### Stride 1 — the gap is a width in the run, never a panel in the row
+
+> *"Yes, floor and roof both."* — Tommy
+
+Every floor and roof run reserves its erection gaps the way a wall run does:
+0.75in wide, the first beside the end panel at the end his
+least-accessible-corner rule picks, then one more at the joint nearest 24ft
+from it. **Every figure is the WALL's, mirrored**, so a deck gap and a wall gap
+on the same building cannot measure differently.
+
+⚠ **Each gap is paid for by the panel beside it** — his 2026-12-02 choice — so
+the run's total never moves and no deck seam after a gap leaves the module.
+That is the only reason a deck can have gaps at all: added rather than
+absorbed, one gap knocks every seam after it off the one vertical grid of
+Addendum 28.
+
+### Stride 2 — the strip is a part, and it carries NO engineering value
+
+> *"When assembled the safety gap should have studs from other panels on either
+> side of it. The safety gap is not necessarily for engineering because during
+> install it may change to 1/2" or even 1/4" or no plywood depending on how
+> tight the installers can be. No engineering values for safety gaps and with a
+> note that says why please."* — Tommy, 2026-12-04
+
+- **A deck panel's local frame IS a wall panel's**, so his *"the dimensions are
+  a little different"* was literally only different arguments.
+  `buildDeckSafetyGapMembers` exists as its own function for ONE reason: it has
+  no defaultable thickness, and that default was yesterday's 3D defect.
+- **Coverage restoration**: a gap claims the same trapezoid its neighbour does,
+  so the floor and roof areas return to their pre-gap figures. Exact on 8 Home
+  tiles; **+0.0638 sq ft on the Octagon Courtyard**, where both boundaries at
+  the gap's station are diagonal. Run to ground by hand, then bounded.
+- **A courtyard splits a gap into two strips.** Forcing one envelope survived
+  every first-draft assertion — two identical 40ft sheets across a 16ft hole
+  with every count and name still right. **Assert the envelope and the
+  placement, not the sheet count.**
+- `SAFETY_GAP_NO_ENGINEERING_NOTE` lives in its own **import-free module**,
+  because `data.ts` reads it at module scope and
+  `safetyGapMembers → panelMemberHelpers → data.ts` would close the cycle.
+- The wall gap's catalog entry is now the catalog's **only `confirmed`
+  structural entry**, and what is confirmed is the ABSENCE of a figure. It was
+  `pending-BI-confirmation`, i.e. promising a capacity that is never coming.
+
+⚠⚠ **Four defects, every one found by reading the packet in a browser after
+tsc, 5,771 tests and the lint gate passed:**
+
+1. **The sheets rendered and nothing could reach them** — a `StickyNote`
+   returns `null` unless its page claims it, and a page claims only the
+   sections in `relevantDetailPages`. Item 6 of that list already records the
+   same failure for the cross-tilt row.
+2. **Priced and weighed but absent from `fabricatedExtraMembers`**, which feeds
+   the plywood SHEET COUNT — charged for, uncovered. 30 sheets against 29.
+3. **Every gap sheet in the app printed as "Side Ply"**, the wall gap's too.
+4. **The no-engineering note printed three times on one sheet.**
+
+---
+
+## Addendum 33 — every roof panel's screws, which no total and no sheet had (2026-12-04)
+
+Addendum 17's own last open box:
+
+> *"The project FASTENERS table is short by every roof panel's screws ... the
+> table is not [fixed], because fixing it moves a printed total on every roofed
+> building and that should not arrive by surprise."*
+
+It is fixed, and the measurement says the gap was **wider than that box
+claimed**. It said the screws were *"in each panel's weight and on its Shop
+Fabrication sheet"*. They were in the weight and **nowhere else** — no sheet
+printed a count, deck roof or ring roof. His schedule of 2026-11-20 —
+*"grk's 18in on all the seams as well as a truss screw at each seam, so
+basically 4 per panel"* — reached exactly one reader for two weeks:
+`computePanelWeightBreakdown`'s `fastenerWeightKg`. A roof panel's screws
+existed as a number of POUNDS and as nothing a buyer or a fitter could read.
+
+### What was built
+
+| | |
+|---|---|
+| `deckRoofFastenersByGroupKey` | ONE call site for the deck roof's schedule, keyed by group, read by the panel's weight, its sheet and the project table |
+| the totals memo | two more loops, one copy per installed panel, for the deck roof and the ring roof |
+| both roof sheets | the per-panel count, the per-drawing multiple, and the truss screw's missing weight said out loud |
+| the deck sheet's two stale sentences | now conditioned on the panel's kind |
+| the not-modeled line | names *Floor panel* and *Deck safety gap strip* rather than omitting them |
+
+⚠ **A map rather than a field on the fabrication group, and the reason is
+DECLARATION ORDER.** `fastenerItemTotals` is read by `referencePointsSheet`, a
+render-time const that sits ABOVE `floorRoofPanelFabricationGroups` — so the
+totals memo cannot reach the fabrication groups without moving two unrelated
+blocks. Both read the map instead. The alternative, calling
+`computeRoofPanelSeamFastenerWeight` twice with the same arguments, is exactly
+the drift this repo keeps finding.
+
+⚠ **TWO call sites is the right number, not one**, and the first draft of the
+test asserted one and failed. A RING roof panel is a different part asked a
+different question — `meanWidthIn` and `lengthIn`, because neither end's width
+is that panel's width. What must never appear is a third.
+
+### ⚠⚠ The sheet and the table contradicted each other, inches apart
+
+One sheet serves floor AND roof panels, and its closing paragraph said *"no
+fastener schedule exists for these panels, so the weight checker shows
+fasteners as not modeled rather than zero"* — while the Weight checker a few
+inches above it printed a real fastener weight on every roof panel. The shear
+note gave the same stale reason: *"no nailing schedule has been given"*. On a
+roof panel one has been; what is missing is the engineering that turns a screw
+pattern into a pounds-per-foot figure, which is a different gap and wants
+saying differently. `apps/web/AGENTS.md` records the family — **when a comment
+and an assertion disagree, the COMMENT is the spec** — and here, for once, the
+assertion was the right one.
+
+### Measured
+
+| | Tiny House | Square Courtyard |
+|---|---|---|
+| roof panels | 11 (deck) | 40 (ring, 10 drawings) |
+| 4in GRK, project table | **264** | **800** |
+| truss screws, project table | **44** | **160** |
+| the sheets' own counts | 24 + 24 + 216 = 264 | 10 × 20 × 4 = 800 |
+
+Each table figure is the sum of the sheets' own, to the screw, and the truss
+count is 4 × the panel count on both — which is the cheapest check there is on
+whether the loop saw every group and every copy of it.
+
+⚠ **Still not listed in the not-modeled line:** the beams, the spanning headers
+and the plywood columns, which have no schedule either. They are assembled into
+`fabricatedExtraMembers` well below that memo, so naming them means moving
+unrelated blocks. Filed rather than smoothed over.

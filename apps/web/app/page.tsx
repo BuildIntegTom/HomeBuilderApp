@@ -11468,6 +11468,35 @@ export default function LayoutEditor() {
   // stud, ext+int wythe both counted, each with its own real RO-height-
   // derived heightIn) — the same source shipping/truck-loadout already
   // uses, so this doesn't re-derive opening counts from scratch.
+  /**
+   * ⚠⚠ **THE ONE PLACE A DECK ROOF PANEL'S SCREWS ARE COUNTED**, keyed by
+   * group so both readers get the same answer: the panel's own weight and
+   * sheet (`floorRoofPanelFabricationGroups`) and the project Fasteners table
+   * (`fastenerItemTotals`).
+   *
+   * ⚠ **It is a map rather than a field on the fabrication group because of
+   * DECLARATION ORDER.** `fastenerItemTotals` is read by
+   * `referencePointsSheet`, a render-time const that sits ABOVE
+   * `floorRoofPanelFabricationGroups`, so the totals memo cannot reach the
+   * fabrication groups without moving two unrelated blocks. Both read this
+   * instead, and the alternative — calling
+   * `computeRoofPanelSeamFastenerWeight` twice with the same arguments — is
+   * exactly the drift this file keeps finding.
+   *
+   * ⚠ **A FLOOR panel is deliberately absent, not zero.** Tommy gave the roof
+   * its first schedule on 2026-11-20 and has given the floor none, and this
+   * file's convention is that `null` reads as "nobody has said" where 0 reads
+   * as "no fasteners" on a panel that is screwed together throughout.
+   */
+  const deckRoofFastenersByGroupKey = useMemo(() => {
+    const byKey = new Map<string, ReturnType<typeof computeRoofPanelSeamFastenerWeight>>();
+    for (const group of deckPanelTakeoff.groups) {
+      if (group.options.kind !== "roof") continue;
+      byKey.set(group.key, computeRoofPanelSeamFastenerWeight(group.widthIn, group.spanIn));
+    }
+    return byKey;
+  }, [deckPanelTakeoff]);
+
   const fastenerItemTotals = useMemo(() => {
     const byLabel = new Map<string, { count: number; totalWeightLb: number }>();
     const unmodeledLabels = new Set<string>();
@@ -11525,12 +11554,52 @@ export default function LayoutEditor() {
     for (const group of crossTiltFabricationGroups) {
       for (let copy = 0; copy < group.instances.length; copy++) accumulate(group.fasteners.items);
     }
+    /* ⚠⚠ **EVERY ROOF PANEL'S SCREWS, which this table was short by from
+       2026-11-20 until 2026-12-04.** Tommy's schedule — *"grk's 18in on all
+       the seams as well as a truss screw at each seam, so basically 4 per
+       panel"* — reached each panel's WEIGHT and nothing else: no count was
+       printed anywhere in the app, so nobody could order them. One copy per
+       installed panel, both kinds of roof panel, off the same results their
+       own sheets now print. */
+    for (const group of deckPanelTakeoff.groups) {
+      const fasteners = deckRoofFastenersByGroupKey.get(group.key);
+      if (!fasteners) continue;
+      for (let copy = 0; copy < group.instances.length; copy++) accumulate(fasteners.items);
+    }
+    for (const group of ringRoofFabricationGroups) {
+      for (let copy = 0; copy < group.instances.length; copy++) accumulate(group.fasteners.items);
+    }
+    /* ⚠ **The parts that still have NO schedule say so by name**, rather than
+       being silently missing from a purchase list. A floor panel and a deck
+       safety gap strip both carry `fastenerWeightKg: null` on their own
+       sheets for the same reason — nobody has specified what pins them — and
+       this is the only place a reader sees the whole building's fasteners at
+       once, so it is where the gap belongs.
+
+       ⚠ Still NOT listed here: the beams, the spanning headers and the
+       plywood columns, which have no schedule either. They are assembled into
+       `fabricatedExtraMembers` well BELOW this memo, so naming them would mean
+       moving unrelated blocks; filed rather than smoothed over. */
+    if (deckPanelTakeoff.groups.some((group) => group.options.kind === "floor")) {
+      unmodeledLabels.add("Floor panel");
+    }
+    if (deckPanelTakeoff.safetyGapGroups.length > 0) {
+      unmodeledLabels.add("Deck safety gap strip");
+    }
     const items = [...byLabel.entries()].map(([label, v]) => ({ label, count: v.count, totalWeightLb: v.totalWeightLb }));
     const totalWeightLb = items.reduce((sum, i) => sum + i.totalWeightLb, 0);
     return { items, totalWeightLb, unmodeledLabels: [...unmodeledLabels] };
     /* B33 — `membersForPanelTypeId` reads it for a Big Header's jack studs,
        and this memo counts those studs' real screws. */
-  }, [shopDrawings, shippingJackStudRefs, crossTiltFabricationGroups, jackStudConfig]);
+  }, [
+    shopDrawings,
+    shippingJackStudRefs,
+    crossTiltFabricationGroups,
+    jackStudConfig,
+    deckPanelTakeoff,
+    deckRoofFastenersByGroupKey,
+    ringRoofFabricationGroups,
+  ]);
 
   // Estimated bearing/shear numbers (Tommy: "let's take a stab at making
   // some estimated engineering numbers") — bearing applies to any panel
@@ -12410,6 +12479,16 @@ export default function LayoutEditor() {
         depthIn: group.options.depthIn,
       });
       const woodWeightKg = computeMemberSetWoodWeight(members).weightKg;
+      /* ⚠ **ONE RESULT, READ THREE TIMES** — this panel's weight, its own
+         sheet's screw list and the project Fasteners table. Until 2026-12-04
+         the weight was the ONLY reader, and it computed the schedule inline
+         inside `computePanelWeightBreakdown`'s argument list, so a roof
+         panel's screws existed only as a number of POUNDS: no count was
+         printed anywhere, and the project table — which loops the wall
+         panels, the jack studs and the cross-tilted row — was short by every
+         roof panel on the building. `null` here is a FLOOR panel, which has
+         no schedule at all; see `deckRoofFastenersByGroupKey`. */
+      const fasteners = deckRoofFastenersByGroupKey.get(group.key) ?? null;
       const weightBreakdown = computePanelWeightBreakdown({
         /* The flat width x thickness x height estimate is moot here — a
            floor panel's cavity is carved up by four 2x6 joists, girts and
@@ -12431,10 +12510,7 @@ export default function LayoutEditor() {
            "no fasteners" for a panel that is nailed together throughout,
            where null reads as "nobody has said". A floor panel is still the
            second. */
-        fastenerWeightKg:
-          group.options.kind === "roof"
-            ? computeRoofPanelSeamFastenerWeight(group.widthIn, group.spanIn).totalWeightKg
-            : null,
+        fastenerWeightKg: fasteners === null ? null : fasteners.totalWeightKg,
         /* Neither straw face is exposed — both lids are plywood-skinned
            and structural, so no plaster coat lands on this panel. */
         hasClayPlaster: false,
@@ -12444,9 +12520,9 @@ export default function LayoutEditor() {
          angle band this panel's boards came out of rather than only drawing
          them. A floor panel, and a roof run that refused, find nothing. */
       const bracing = deckPanelTakeoff.roofBracing.find((b) => b.runIndex === run.index);
-      return { ...group, members, run, runs, plan: run.plan, runIn: run.runIn, weightBreakdown, bracing };
+      return { ...group, members, run, runs, plan: run.plan, runIn: run.runIn, weightBreakdown, bracing, fasteners };
     });
-  }, [deckPanelTakeoff, densityLbFt3]);
+  }, [deckPanelTakeoff, densityLbFt3, deckRoofFastenersByGroupKey]);
 
   /**
    * ⚠⚠ **A DECK SAFETY GAP'S OWN PLYWOOD — stride 2, his 2026-12-04 ruling.**
@@ -20257,7 +20333,19 @@ export default function LayoutEditor() {
           }}
           shearValue={{
             status: "pending-BI-confirmation",
-            note: "No shear figure either. A floor or roof panel's diaphragm value would come from its plywood lids and their nailing, and no nailing schedule has been given.",
+            /* ⚠ **THE CONCLUSION WAS RIGHT AND THE REASON WENT STALE** on
+               2026-11-20, the day Tommy gave a roof panel its seam schedule:
+               this note still said a diaphragm value was missing because *"no
+               nailing schedule has been given"*. On a roof panel one HAS been,
+               and it is printed on this very sheet — what is missing is the
+               engineering that turns a screw pattern into a pounds-per-foot
+               figure, which is a different gap and wants saying differently.
+               A FLOOR panel's original wording is untouched, because it is
+               still true there. */
+            note:
+              group.kind === "roof"
+                ? "No shear figure either, and this one is NOT for want of a nailing schedule — Tommy gave the roof panel seams one on 2026-11-20 and it is listed above. A diaphragm value would come from testing or analysis of these lids at that pattern, and nobody has done either."
+                : "No shear figure either. A floor panel's diaphragm value would come from its plywood lids and their nailing, and no nailing schedule has been given for a floor panel.",
           }}
           role={role}
         />
@@ -20266,11 +20354,39 @@ export default function LayoutEditor() {
             ⚠ {group.plan.impossibleWarning}
           </p>
         )}
+        {/* ⚠⚠ **A ROOF PANEL'S SCREWS, ON A SHEET, FOR THE FIRST TIME.**
+            Tommy, 2026-11-20: *"it should also be perscribed that the roof
+            panels need to have grk's 18in on all the seams as well as a truss
+            screw at each seam. so basically 4 per panel."* That schedule has
+            fed the panel's WEIGHT since the day he gave it, and nothing
+            printed the COUNT — so the one number a fitter and a buyer both
+            need existed only as pounds. Written as a template literal rather
+            than JSX text around an expression: this file has found the
+            leading-space trap four times in one paragraph. */}
+        {group.fasteners !== null && (
+          <p className={styles.note}>
+            {`Fasteners, per panel — ${group.fasteners.items
+              .map((item) => `${item.count} × ${item.label}`)
+              .join("; ")}. ${group.instances.length} ${
+              group.instances.length === 1 ? "copy" : "copies"
+            } of this panel, so ${group.fasteners.items
+              .map((item) => `${item.count * group.instances.length} ${item.label.split(" (")[0]!}`)
+              .join(" and ")} for this drawing. Both lines are in the project Fasteners table.`}
+          </p>
+        )}
         <p className={styles.note}>
           Draft — floor and roof panels are modeled from Tommy&apos;s verbal fabrication spec and have
-          not been confirmed back to him or to Building Integrity. Open items on this sheet: no fastener
-          schedule exists for these panels, so the weight checker shows fasteners as not modeled rather
-          than zero; and the eave cap&apos;s MAKE-UP is still this app&apos;s reading — 1/2in structural
+          not been confirmed back to him or to Building Integrity. Open items on this sheet:{" "}
+          {/* ⚠ **THIS SENTENCE CONTRADICTED THE TABLE ABOVE IT** from
+              2026-11-20 to 2026-12-04. It said no fastener schedule exists
+              "for these panels" — one sheet serves floor AND roof — while the
+              Weight checker a few inches higher printed a real fastener weight
+              on every roof panel. `null` is still the honest answer for a
+              floor panel, and now only a floor panel says it. */}
+          {group.fasteners === null
+            ? "no fastener schedule exists for a floor panel, so the weight checker shows fasteners as not modeled rather than zero"
+            : "the truss screw's type, diameter and length are unspecified, so its weight is carried as zero while its count is real — the panel's fastener weight is LOW by four screws"}
+          ; and the eave cap&apos;s MAKE-UP is still this app&apos;s reading — 1/2in structural
           ply for the seat and web with 2x4 stiffeners edge to edge, from &quot;structural small vertical
           2x4s&quot;. Its bearing width is no longer a reading: &quot;The plate width is now basically the
           entire truss plate width = 15.5&quot; usually... The excess height of the roof panels goes up
@@ -24139,6 +24255,21 @@ export default function LayoutEditor() {
                     }}
                     role={role}
                   />
+                  {/* ⚠⚠ **THE SAME SCHEDULE A DECK ROOF PANEL PRINTS**, and it
+                      was invisible here for the same reason: `fasteners` on
+                      this group fed the weight breakdown and nothing else, so
+                      a ring roof's screws were pounds and never a count. One
+                      template literal rather than JSX text around an
+                      expression — see the leading-space trap in AGENTS.md. */}
+                  <p className={styles.note}>
+                    {`Fasteners, per panel — ${group.fasteners.items
+                      .map((item) => `${item.count} × ${item.label}`)
+                      .join("; ")}. ${group.instances.length} ${
+                      group.instances.length === 1 ? "copy" : "copies"
+                    } of this panel, so ${group.fasteners.items
+                      .map((item) => `${item.count * group.instances.length} ${item.label.split(" (")[0]!}`)
+                      .join(" and ")} for this drawing. Both lines are in the project Fasteners table. The truss screw's type, diameter and length are unspecified, so its weight is carried as zero while its count is real — this panel's fastener weight is LOW by four screws.`}
+                  </p>
                   <p className={styles.note}>
                     Draft — and three things on this sheet are worth a fabricator&apos;s eye.{" "}
                     {group.eaveBirdsMouthApproximation !== null && (
