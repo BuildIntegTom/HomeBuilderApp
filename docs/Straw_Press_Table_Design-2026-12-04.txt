@@ -1,0 +1,361 @@
+Text extracted from Straw_Press_Table_Design-2026-12-04.odt (Larry).
+Larry named this file "Preliminary_Claude_Chat_Table_Design.odt"; it is the STRAW PRESS
+platen-and-drive design, not a K-panel design table. Extraction only.
+
+Straw press platen and drive: preliminary design summary
+· @Larry
+Scope and design basis
+The new table replaces the fixed pneumatic pusher with a chain-driven platen sled, giving the long stroke needed to compress straw about 3:1 into 12 ft panels. Design load is 9,000 lb at the platen; normal operation is about 6,000 lb. US standards (AISC, ANSI, OSHA, NFPA 79) and imperial units apply throughout.
+Item
+	Basis
+	
+Platen force, normal / design
+	6,000 lb / 9,000 lb (9,000 already includes margin; no extra factor applied)
+	
+Platen face
+	14 in tall, removable, 12 to 48 in wide to match panel width
+	
+Straw resultant
+	7 in above the bearing line, centered (normal); top corner, 14 in up and 24 in off center (hang-up worst case)
+	
+Sled width above panel bottom
+	12 in max; anything wider must stay below the panel bottom
+	
+Press cycle
+	Each push compresses about 9 ft of straw into 3 ft (6 ft travel), holds 2 to 3 min for girts, then returns about 9 ft; 4 pushes per 12 ft panel
+	
+Table length, pusher to butt
+	4 ft sled parking + 6 ft compression + 12 ft panel + 3 ft butt mount = about 25 ft
+	
+Power
+	Single-phase 240 V only; 3 HP motor on a VFD selected
+	
+Working heights
+	Panel bottom about 30 in, panel top about 44 in above floor
+	
+Loads and force cases
+The straw force and chain pull form a couple that tips the sled back: the front rollers see uplift and the rear rollers bear down. The values below are for the current layout: a 48 in roller spacing, the chain at roller height (bearing line), one center chain, and two rails.
+Case
+	Pitch arm
+	Pitch moment
+	Vertical force per roller station
+	Yaw moment
+	Lateral force per guide (48 in spacing)
+	
+Service, centered, 6,000 lb
+	7 in
+	42,000 in-lb
+	875 lb
+	0
+	0
+	
+Design, centered, 9,000 lb
+	7 in
+	63,000 in-lb
+	1,313 lb
+	0
+	0
+	
+Design, normal imbalance (resultant 8 in off center)
+	7 in
+	63,000 in-lb
+	1,313 lb
+	72,000 in-lb
+	1,500 lb
+	
+Hang-up, top corner, 9,000 lb
+	14 in
+	126,000 in-lb
+	2,625 lb
+	216,000 in-lb
+	4,500 lb
+	
+Vertical forces: roller loads assume two rails sharing each station, with 2/3 of the station force to one rail for fit-up. Each rail has two hold-down rollers, one each side of the web.
+Roll: none in the ideal case, because all large forces act parallel to travel. A sloped snag or straw friction at a corner adds roll; 25% vertical load at the corner gives about 54,000 in-lb.
+Chain stretch: over the 18 ft stroke, stretch means the side guides carry normal imbalance continuously, not only in a hang-up.
+Earlier layouts: a 24 in sled with the chain 4 in below the rollers gave roughly 3 times the vertical forces above. That is what drove the change to a 48 in sled with the chain at roller height.
+Rails and frame
+Two W4x13 rails, about 25 ft long, serve as both the sled track and the main longitudinal frame. They sit on the existing 3x3x1/4 tube cross-arm grid at about 3 ft spacing.
+Check
+	Result
+	
+Hold-down flange tip, f = 3P / tf² (tf = 0.345 in)
+	about 11 ksi at design, about 22 ksi in hang-up
+	
+Web under the yaw guide (beam on elastic foundation)
+	about 20 ksi in hang-up with the guide bearing near the top flange; bear low on the web to reduce
+	
+Rail bending
+	Under 10 ksi at a 6 ft span; spans of 6 ft or less between cross-ties are fine
+	
+Rail tension as frame
+	Each rail carries about 4,500 lb; trivial for a 3.8 in² section
+	
+Shape choice: a W-shape puts the hold-down rollers under the top flange tips and supports the rail through the bottom flange. That keeps a clear running surface the full length. Avoid S-shapes and channels; their tapered flanges put the underside rollers on a slope.
+Rejected options: Unistrut is far too light, especially its lips under cyclic uplift. Three rails gain little, because a third rail only shares load if all three are perfectly aligned.
+Closed force loop: the butt and the drive both mount to the last 3 ft of the rails. The 9,000 lb stays in that short length of rail and nothing goes to the floor.
+Clear depth: the center channel between the rails needs about 8 in of clear depth below the bearing line for the full length, for the chain's return strand. Get it by dropping the center cross ties or setting the rails on risers. Not yet decided.
+Rail length and splices: order the rails cut to length, or cut from 40 ft stock. If a splice is unavoidable, put it in the butt zone, where the sled never runs.
+Sled, neck, and guidance
+The sled is 48 in long and runs on captured rollers on both rails. A single 1-1/4 in plate neck passes through a narrow table slot, and one center chain pulls it.
+Element
+	Selection
+	Notes
+	
+Sled body
+	48 in long; 12 in max wide above the panel bottom
+	The removable platen face (12 to 48 in) bolts on. A 48 in face overhangs the sled 18 in each side.
+	
+Rollers
+	Top roller centered over each rail web; paired hold-down rollers under the flange tips
+	Front station sees uplift, rear station bears down; both stations need rollers above and below the flange
+	
+Yaw guides
+	Cam-follower guide rollers or long Delrin/UHMW strips on the rail webs, 48 in apart
+	Sized for continuous contact (about 1,500 lb) plus 4,500 lb in hang-up
+	
+Neck
+	Single 1-1/4 in A36 plate, about 44 to 48 in long
+	Hang-up yaw torsion about 8,600 psi; twist about 0.06 in at the platen edges
+	
+Chain
+	One #120 chain on the centerline at roller height
+	Anchored to clevis lugs at the sled front and rear
+	
+One plate, not two: a twin-plate neck 12 in apart would leave a 12 in strip of table top between two slots. Nothing could support that strip from below for about 20 ft.
+One chain, not two: two synchronized chains would only lower the hang-up guide load. Chain stretch means the guides carry yaw anyway, so a single chain halves the chain and sprocket hardware.
+Neck stresses at 1-1/4 in: shear about 150 psi; pitch about 130 psi; normal yaw about 2,900 psi; roll from a sloped snag about 4,300 psi.
+Drive train and bill of materials
+A 3 HP motor through about 198:1 overall gives about 6,000 lb of chain pull at rated torque. A 150% VFD current limit gives about 9,000 lb, and a torque limiter slips at about 10,000 lb.
+The power path runs: brake motor → inline helical gearbox → chain coupling → 2 in jackshaft → #100 reduction chain → main shaft → 13T #120 sprocket → #120 chain to the sled.
+Parameter
+	Value
+	
+Overall reduction
+	about 198:1 (gearbox actual ratio × reduction sprockets; tooth counts set once the gearbox ratio is confirmed)
+	
+Overall efficiency
+	about 0.89
+	
+Chain pull at rated / 150% motor torque
+	about 6,000 / 9,000 lb
+	
+Chain speed at 60 / 90 Hz
+	about 15 / 22 ft/min
+	
+Torque limiter setting
+	about 2,600 lb-ft on the main shaft, about 10,000 lb at the chain
+	
+Main shaft
+	2-7/16 in 1045 TG&P, keyed; about 13 ksi combined at 9,000 lb
+	
+Machine time per press
+	about 45 to 60 s (push plus return)
+	
+Component
+	Selection
+	Key rating
+	Source
+	
+VFD
+	AutomationDirect GS21-23P0
+	3 hp on 230 V single-phase input, SVC/FOC, built-in braking; $327
+	AutomationDirect
+	
+Motor
+	WEG 00318ET3EBM182TC-S, 3 HP 182TC TEFC brake motor
+	Spring-set brake; confirm at least 15 lb-ft brake torque; about $1,984
+	AutomationDirect
+	
+Gearbox
+	Worldwide Electric WINL87-80/1-182/4TC, inline helical, foot mount
+	14,170 lb-in max torque, 3,010 lb overhung load; about $1,914
+	Global Industrial · Zoro
+	
+Gearbox-to-jackshaft coupling
+	Roller-chain coupling
+	Keeps the reduction-chain pull off the gearbox shaft
+	Any distributor
+	
+Jackshaft bearings (2)
+	SealMaster NP-32, 2 in bore
+	Carry the reduction-chain pull
+	Any distributor
+	
+Reduction sprockets
+	About 16T driving 38T, #100 (finalize to the gearbox ratio)
+	Driver pull about 3,960 lb at the current limit; RS100 max allowable load 5,070 lb
+	Tsubaki RS100 data
+	
+Torque limiter
+	Tsubaki TL14-15 carrying the 38T sprocket
+	1,446 to 2,890 lb-ft range; order as an assembly
+	Tsubaki TL14-15
+	
+Main and idler sprockets (2)
+	Martin 120BTB13H, 2517 taper-lock bushing
+	Hardened teeth, 6.268 in pitch diameter; about $396
+	Applied
+	
+Main and idler bearings (4)
+	SealMaster MP-39, 2-7/16 in bore (triple-lip seal)
+	13,971 lbf dynamic, 10,063 lbf static
+	Zoro
+	
+Main chain
+	#120 single-strand riveted, 5 × 10 ft boxes
+	Min ultimate 28,125 lb, max allowable 6,830 lb
+	Tsubaki 120RIV
+	
+Reduction chain
+	#100 riveted, about 5 ft
+	—
+	Any distributor
+	
+Shafts
+	2-7/16 in (main, idler) and 2 in (jackshaft) 1045 TG&P
+	—
+	Steel supplier
+	
+VFD force limit: with the 150% current limit giving 9,000 lb, normal 6,000 lb pressing runs at rated motor torque. Calibrate the current limit once against a crane scale or load cell in the chain.
+Return speed: cap the VFD at 90 Hz unless Worldwide Electric confirms the gearbox takes 3,500 rpm input.
+Brake wiring: feed the brake coil from line power through a contactor that a VFD relay controls, not from the motor leads.
+Gearbox overhung load: the reduction-chain pull at the current limit exceeds the WINL87's 3,010 lb rating. That is why the gearbox couples to a separate jackshaft on its own bearings.
+Drive-end and idler-end layout
+The drive sits under the butt with everything inside the 3 ft butt zone. The lowest point is about 11 to 12 in below the bearing line, and the 38T sprocket rises about 4.8 in above it; that height above the bearing line is acceptable.
+Item
+	Location
+	
+Main drive shaft
+	Transverse, under the butt; center 3.13 in below the bearing line, so the 13T sprocket's top meets the loaded strand
+	
+13T #120 main sprocket
+	On the table centerline
+	
+38T #100 in the TL14 torque limiter
+	Same shaft, offset 4 to 6 in from centerline; top about 4.8 in above the bearing line
+	
+Jackshaft and gearbox
+	About 18 in toward the table end, at main-shaft height; the reduction chain runs horizontally
+	
+Motor
+	Lies crosswise under the butt (inline gearbox); adds no table length
+	
+Drive cradle
+	Two 1/2 in side plates welded to the rail ends, braced, with bearing shelves
+	
+Pusher-end idler
+	Mirror of the drive end without the motor: 13T #120 on a 2-7/16 in shaft and MP-39 bearings, just beyond the sled's rear lug at full retract
+	
+Bearing loads: the main chain pulls the main shaft toward the pusher, parallel to the pillow-block bases. Weld a stop block on the pusher side of each housing. The reduction chain pulls the other way, so the worst main bearing sees about 5,000 lb against a 10,063 lb static rating.
+Take-ups: jack screws on slotted mounts at the idler (at least 3 in, two pitches, of travel) and at the jackshaft for the reduction chain.
+Sled anchors: standard connecting links to clevis lugs at the bearing line, front and rear of the sled.
+Straw protection, guarding, and maintenance
+Keep straw out at the slot, let what gets in fall through, and fully enclose both chain ends.
+Area
+	Provision
+	
+Table slot
+	About 1-1/2 in wide for the neck plate, closed by opposed strip brushes; bevel the neck's leading and trailing edges
+	
+Chain run
+	Sheet-steel side skirts in about 4 ft sections; segmented UHMW wear strips; open or expanded-metal bottom so straw drops out; inverted-V deflector over the return strand
+	
+Drive and idler ends
+	Solid 12 ga steel enclosures (contain a chain break, about 100 ft-lb stored); per OSHA 1910.219, guard all sprockets and chain within 7 ft of the floor
+	
+Viewing windows
+	Perforated steel or polycarbonate, openings sized per ANSI B11.19; torque limiter witness mark visible
+	
+Fasteners
+	Captive screws; fixed guards removable only with a tool
+	
+Shafts and bearings
+	Sleeves over exposed shaft ends; triple-lip seals
+	
+Chain and lube
+	Dry-film (PTFE or wax) lube; consider O-ring #120 chain; scrapers where each strand enters a sprocket
+	
+VFD
+	NEMA 12 enclosure, away from straw; blow down both ends routinely
+	
+Maintenance task
+	Provision
+	
+Bearing grease
+	Remote grease lines from all 8 pillow blocks to fittings outside the guards
+	
+Chain lube, inspection, wear
+	Access panels at each end; replace the chain at 1.5 to 2% elongation
+	
+Chain take-up
+	Idler jack screws reachable through the guard access panel
+	
+Gearbox oil
+	Specify the mounting position when ordering so the fill, level and drain plugs face out
+	
+Torque limiter
+	Check the witness mark; recheck the slip setting annually
+	
+Brush strips
+	Bolted in short lengths for piecewise replacement
+	
+Operator safety and controls
+The current protocol relies on verbal acknowledgment between two operators, which can fail if one is not alert. The proposed controls replace it with physical interlocks that don't tie the second operator to a station. Final safeguarding follows a risk assessment per ANSI B11.0 and B11.19.
+Lid interlock: a safety-rated coded switch allows pressing only with the lid closed. Lid and side arms enclose the compression zone. Keep the gaps between the platen face and the side arms or lid under about 1/4 in.
+Hold-to-run pendant: for the pushing operator, with a view of the whole zone. At 15 ft/min the platen stops within about 1 in of release.
+Second-operator arming button: with an E-stop on the opposite side. One press arms a single cycle for about 30 s; the second operator is then free to leave.
+Warning before motion: beacon and horn for 2 s.
+E-stops: both sides and both ends, through a safety relay that drops the VFD power contactor; the brake sets on power loss. Electrical work per NFPA 79; the GS20 has no Safe Torque Off.
+Return stroke: fence the 4 ft pusher-end zone, or make the return hold-to-run too.
+Chain-break backstop: a sled-mounted pawl on a frame ratchet bar, lifted by a solenoid for the return. It keeps compressed straw from driving the sled back if the chain fails during the girt hold.
+Light curtains (optional): only where openings remain with the lid closed; straw may cause nuisance trips.
+Production rate estimate
+A reasonable goal is 4 panels per day, with 5 as a stretch, in a 6-hour production day. Machine motion is under 3% of the cycle, so the 3 HP drive does not limit throughput.
+Step
+	Current estimate
+	25% faster with practice
+	
+Lumber setup and squaring
+	30 min
+	22.5 min
+	
+Straw fill (4 presses)
+	40 min
+	30 min
+	
+Girt install and hold (4 presses)
+	12 min
+	9 min
+	
+Press and return motion (4 presses)
+	about 2.5 min
+	about 2.5 min
+	
+Panel removal and reset
+	15 min
+	11.25 min
+	
+Per panel
+	about 100 min (3.6 per day)
+	about 75 min (4.8 per day)
+	
+At about 20 press cycles per day, the drive sees roughly 5,000 cycles per year, so fatigue does not govern the component sizes. Gains beyond this come from the manual steps, such as preparing lumber or girts off the table while pressing.
+Open questions and next steps
+Information needed
+Distance from the bearing line (top of rail) down from the 30 in panel bottom
+Rail gauge (center to center of the W4x13 rails)
+How to provide 8 in clear depth in the center channel: dropped center ties or rails on risers
+Is the lid closed for the whole push, and where are the openings with it closed?
+Actual ratio of the WINL87-80 gearbox, to set the reduction sprocket tooth counts
+Can the WINL87 run at 3,500 rpm input (120 Hz)? Ask Worldwide Electric.
+Brake torque rating of the WEG brake motor (need at least 15 lb-ft)
+Straw spring-back force and travel from testing, for sizing the pusher-end bumpers and the backstop
+Design work remaining
+Size the neck plate welds and the carriage frame below the neck
+Select cam followers and check their track capacity on A992 rails; decide whether hardened wear bars are needed
+Size the yaw guides and choose between guide rollers and Delrin/UHMW strips
+Detail the drive cradle, the idler take-up, and the butt mount on the rail ends
+Lay out the control logic: hold-to-run, arming, lid interlock, E-stops, limit switches with slow-down zones
+Check side-arm and lid hold-down loads from straw pressure
+Finalize the risk assessment (ANSI B11.0 / B11.19)

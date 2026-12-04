@@ -209,6 +209,102 @@ at 980 lb a three-panel wall is marginal; at 4,700 it is not close.
 
 ---
 
+## 2026-12-04 — Larry's final design, and the screw half of it
+
+His four new files are read in `k-panel-final-design-2026-12-04.md`; **this is
+everything in them that touches the screw question.** His final design uses
+**16 ga face plates with connector nails**, not screws at the brace end.
+
+### He now states the blocker exactly as this note already had it
+
+> *"The issue was geometry. The members are flush in one plane, and ESR-2442
+> covers only screws perpendicular to the side-member face, not inclined or into
+> end grain."*
+
+That is the "Larry's three blockers" section's own conclusion, in his words, and
+it confirms the reason screws survive **here**: his diagonal is coplanar with the
+chords, so there is no face to screw through. The app's is **lapped on the stud
+face**, and a screw driven level through the stud is *perpendicular to the side
+member* — inside ESR-2442's scope, not outside it. **Nothing in the new material
+contradicts Tommy's 2026-11-24 call.** What it adds is a price for the other
+geometry.
+
+### Four products tried, and why each one failed on HIS geometry
+
+| product | report | why it failed |
+|---|---|---|
+| GRK RSS | ESR-2442 | perpendicular-to-face only; inclined and end-grain out of scope. 5/16 also fails 6D in a 1½in member; ¼in passes (1.42in) |
+| Rothoblaas VGZ | ESR-4645 | **has** an inclined-screw design method (§4.1.7), ~600 lb/screw, 2 per joint — but the 4D edge distance (1.10in) needs members **2.2in thick**, and 1½in fails |
+| Schmid RAPID | ESR-4549 | excludes inclined lateral design outright |
+| Simpson SDCF | ESR-3046 | **SDWS is not in that report.** Needed 8.66in screws at the corners, 9.45in at mid-height; end-grain withdrawal is outside the ESR (its angle table stops at **30°**), NDS does not permit it, and edge distance fails |
+
+**SPEC Toolbox** was checked as a cross-check and set aside: Eurocode 5 and
+AS 1720.1 rather than NDS or ESRs, no GRK listing, and Eurocode's edge-distance
+rule fails a 1½in member the same way.
+
+### ⚠⚠ This sharpens the `Ceg` question from a factor into a permissibility question
+
+The open item in this note has been *"`Ceg` is taken as 1.0 and 0.67 would cut
+every brace-end number by a third."* Larry's screw-path calculations put a harder
+version of it on the table, and it is the single most valuable thing in the new
+material for us:
+
+- The governing failure in his best screw scheme was **"screws pulling out of the
+  diagonal's end grain at mid-height"** — and he names it *"also the least certain
+  value."*
+- To get a number at all he **borrowed a 0.30 end-grain factor**.
+- He states plainly that **NDS does not permit withdrawal from end grain**, and
+  that the ESR's own angle table **stops at 30°**.
+
+So the question is no longer only *what factor* — it is *what load direction*. A
+screw driven level through a stud into the cut end of a diagonal carries the
+brace's axial force at an angle to the screw's own axis, which is neither clean
+lateral nor clean withdrawal. **Ask him this directly**, because our 1.0 sits on
+the assumption that it is lateral:
+
+> *The brace end is a plumb cut flush to the stud face; the screw goes level
+> through the stud and runs lengthwise into the brace, 2.375in of penetration.
+> Is that a lateral connection with `Ceg` (0.67), or are you reading it as
+> withdrawal from end grain — which you say NDS does not permit at all?*
+
+Everything after that answer follows from it. Nothing numeric has moved here.
+
+### The one screw detail that survived his own objections
+
+**Triangular wedge blocks in the corners**, which he sketched: one block against
+the plate and one against the chord at each corner, staggered, plus one above and
+below the mid-height joint. **Every RSS then goes straight through a 3½in member
+face into a block — perpendicular, in scope, no lap, no end grain.** He moved on
+to plates before developing it. If the plate path is ever rejected on cost or on
+Tommy's *"nothing goes on the straw side"* constraint, this is where to restart,
+and it is closer to the app's own detail than anything else he tried.
+
+### Two numbers worth keeping
+
+- **The plate version is ~70% stronger than the best screw version he reached**
+  on that geometry: ≈1,320 lb against ≈775 lb on a code basis (≈890 lb if an
+  unsupported plywood contribution is counted). The plate **also carries the
+  mid-height compression path**, which the screw schemes left undefined.
+- **If plates are ever adopted they can be screwed rather than nailed.**
+  **#10 × 1½in connector screws are about one-for-one with the 0.148in nails**
+  (184 lb vs 178 lb into SPF); Simpson SD Connector screws are listed for its own
+  plates. Slower and costlier, but they do not back out.
+
+### ✅ Closed: the LVL screw count
+
+This note's "Two catches in Larry's own numbers" recorded that **four** GRK RSS
+into the LVL top plate ran ~300 lb against ~290 lb capacity at a three-panel wall
+and **needed a fifth**, and that Larry had not flagged it. His final design
+specifies LVL screws **per panel type: 6 (K8), 5 (K9), 8 (K10)** — so it is fixed,
+and K9 is exactly the fifth screw.
+
+⚠ **One new condition on them.** 5/16 × 4in RSS into a flat 1½in plate **loses its
+6D penetration**. What rescues it in his design is the plate assembly being
+**2¼in** — a flat 2×4 plus a ¾in plywood skin. The app's plates are flat 2×4s;
+whether they carry that skin is a detail to check before quoting his LVL numbers.
+
+---
+
 ## Log
 
 - **2026-11-23** — Larry's transcript added to the repo (`c738ee7`), read against
@@ -220,4 +316,11 @@ at 980 lb a three-panel wall is marginal; at 4,700 it is not close.
   `Ceg`/`CΔ`. Tommy ruled out the straw-side plate on compression grounds —
   see the section above. Note-passing stays as it is for now; connecting
   Larry's own Claude to this repo is **undecided**, not declined.
-- *(next: Larry's answers on `Ceg`, `CΔ`, and ESR-2442 on predrilling)*
+- **2026-12-04** — Larry's final K-panel design arrived (four files, read in
+  `k-panel-final-design-2026-12-04.md`). Screw half summarised in the section
+  above. **His design uses plates; Tommy's call for screws is unaffected**, because
+  the two are different joints. The `Ceg` question is now sharper and worth asking
+  as a *load-direction* question rather than a factor. The LVL screw-count catch is
+  closed. The wedge-block detail is recorded as the fallback. Nothing numeric moved.
+- *(next: Larry's answer on whether the app's brace end is lateral or withdrawal —
+  see the question drafted above — and on `CΔ` and ESR-2442 on predrilling)*

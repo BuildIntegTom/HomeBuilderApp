@@ -9,6 +9,24 @@ PE**.
 > Read the transcript before relying on anything below. This file is a reading
 > of it, not a substitute for it.
 
+⚠⚠ **CONTINUED 2026-12-04, and two things in here are now out of date.** Larry's
+final design arrived in four more files; the reading is
+**`k-panel-final-design-2026-12-04.md`** and it should be read with this one, not
+instead of it — the envelope, the provenance split, the force ratios, the 36in
+chord-slenderness finding and the roof discussion below are all still current.
+What changed:
+
+1. **The plate count is answered.** Section 4's *"6 plates/panel or 12 —
+   ambiguous, ask him"* is resolved: **6 per panel**, four corner and two
+   mid-height, on the outer face of each frame.
+2. **Section 10's `47.5 / 14` vs `48 / 15.5` is not the conflict it looks like.**
+   The app's default thickness note defines `15.5" (14" + one 2x4)`, so Larry's
+   14in is plausibly the same 14in in a different role. See the new doc.
+
+Also: the single `3,610 lb` demand figure in section 3 is now **one row of
+three** (3,390 / 3,610 / 3,840 lb at 8 / 9 / 10 ft), and the hold-down hole
+section 6(c) describes now has **capacities to buy**.
+
 ---
 
 ## 0. Two provenance classes inside one document — read this first

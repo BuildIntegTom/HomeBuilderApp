@@ -1,0 +1,199 @@
+Text extracted from K_Panel_Design_Conversation_Record-2026-12-04.docx (Larry, 2026-11-24).
+Extraction only -- the .docx is the source of record.
+
+K-Panel Design Conversation Record
+Nov 24, 2026 · @Larry
+A chronological record of the November 23–24, 2026 conversation on lateral design of Building Integrity's straw K panels. Each part gives the questions asked (in the engineer's words, lightly condensed) and the answers and results, condensed. It is a working record, not a verbatim transcript: tool runs and intermediate drafts are left out, and corrections made along the way are noted where they happened. Units are imperial; standards are US (NDS, IBC 2024, ASCE 7-22, ICC-ES).
+Deliverables
+The current design lives in the drawings and the spreadsheet. The design table doc and the first plate files are superseded.
+Deliverable
+Status
+What it holds
+K-Panel Drawings
+Current
+K8, K9, K10 elevations, corner and mid-height plates in place, hole coordinates
+DXF files K8-C, K8-M, K9-C, K9-M, K10-C, K10-M
+Current
+Plate cutting files (inches; layers CUT and HOLES), sent in the conversation
+K-Panel Design Summary spreadsheet
+Current
+Capacity, panels required (adjustable use limit), hold-downs, design notes
+K-Panel Preliminary Testing Plan
+Current
+In-house joint (ASTM D1761 style) and racking (ASTM E564 style) tests
+K-Panel Design Table
+Superseded
+First design table: 47 1/2 in panels, chords 3 1/2 in in plane, SPF plates
+P1 and P2 DXF files
+Superseded
+First plate design; P1 was short of chord and plate nails
+1. Background and analysis process
+Q: We are part of Building Integrity LLC, which makes straw panels similar to EcoCocon. Are you familiar with straw panels as building components?
+A: Described compressed-straw prefab panels (timber frame, about 100–110 kg/m³ straw, clay plaster inside, wood fiber board and render or rainscreen outside): passive-house wall performance, vapor-open, good charring fire performance, low embodied carbon. Challenges: moisture during construction, detailing, and US code acceptance (IRC Appendix AS covers straw bale, not prefab panels).
+Q: We resist lateral load with plywood or metal straps; EcoCocon uses K panels and truss-like headers. Outline how to analyze the strength of a K panel used for lateral bracing.
+A: Nine-step process:
+Define demand (ASCE 7 wind and seismic, wall-line shears, overturning).
+Define the panel and its load path.
+Idealize as a pin-jointed truss and solve forces.
+Check members per NDS (tension, column stability, combined).
+Design connections, which usually govern.
+Check stiffness and drift, where connection slip dominates.
+Settle the seismic code path: K bracing is not a listed ASCE 7 system, so use an engineered design, a low-R category, or AC130 / FEMA P695 qualification.
+Test: connection tests and ASTM E564 / E2126 racking.
+Package as design tables with engineer-of-record approval.
+Q: Let's start with some basic parameters in step 1. / I am the engineer of record, a licensed professional engineer.
+A: Listed the step 1 inputs (code basis, wind, seismic, geometry, dead loads) and recommended defining a product rating envelope. Re-pitched the discussion to engineer level.
+2. Design loads and the first 48 in panel numbers
+Q: Use 115 mph basic wind speed; ignore areas where seismic governs; site class D; K_zt = 1.0; Exposure C (conservative); IBC 2024 / ASCE 7-22; ASD. Representative building: rectangular, 40 × 60 ft, one story; SDC A or B.
+A (assumed 10 ft plate height, 6:12 gable, ridge along the 60 ft side):
+q_h = 28.8 psf; with K_d = 0.85 (moved into the pressure equations in 7-22), 24.5 psf. Chapter 28 envelope method.
+End wall (wind perpendicular to ridge): 3,830 lb ASD per 40 ft wall. Side wall: 2,170 lb. Seismic weight about 75 kips with about 28 psf walls.
+Correction made: SDC B is 0.167 ≤ S_DS < 0.33, not 0.50.
+If K panels end up as an unlisted R = 2 system, seismic governs above S_DS ≈ 0.28 for end walls and about 0.16 for side walls. With R = 6.5 equivalence, wind governs through SDC B.
+Q: Use Imperial units from now on.
+Q: K panels will be 47.5 in wide, 14 in thick, straw 7 pcf, U-0.026. Height 9 ft; 2×4 set in from each face; K layout from the corners to mid-height of a center stud. How should brace ends be fastened (gusset plates need expensive tooling)?
+A: At 9 ft the end-wall load is 3,610 lb ASD. Two frames per panel each carry half. Introduced the choices for fastening the brace ends. A photo the engineer uploaded later showed the real layout: diagonals from both left corners to mid-height of the right chord. Each diagonal then carries 1.53 V and the hold-down 2.32 V per frame.
+3. Brace-end connections
+Q: Block at mid-height — stronger as a horizontal stud? Bottom plate 2×4 SPF; inclined screws suit our process; corners can be cut to bear on plate and chord; LVL top plate attached with four 5/16 × 4 in GRK RSS.
+A: A full horizontal stud adds no real strength, because the diagonals' horizontal components cancel at the joint. Suggested a vertical seat block instead. Found a chord slenderness issue: buckling through the 1½ in thickness over 9 ft (l_e/d = 72).
+Q: Chords are braced every 36 in by internal members (which also resist straw bowing). Use US standards and GRK RSS screws.
+A: The 36 in bracing fixes chord slenderness. GRK's ESR-2442 requires screws perpendicular to the side-member face; inclined and end-grain installation are outside its scope. Proposed lapped diagonals with 1/4 in RSS (5/16 in fails the 6D penetration minimum in 1½ in members).
+Q: Lapped diagonals complicate siding. Is there a screw with published inclined values?
+A: Rothoblaas VGZ (ESR-4645) has an inclined-screw design method (Section 4.1.7). Schmid RAPID (ESR-4549) excludes inclined lateral design.
+Q: Smallest Rothoblaas size available is 0.276 in × 5.5 in.
+A: Strength is fine: about 600 lb per screw, 2 per joint. But the 4D edge distance (1.10 in) needs members 2.2 in thick; a 1½ in member fails. Options: thicker members, steel plates, or test qualification.
+Q: Explore steel plates on the outer face of the diagonal and chord.
+A: 16 ga plates with 0.148 × 1½ in nails. NDS yield equations give Z = 111 lb (Mode IIIs), Z′ = 178 lb in SPF. Bearing-cut ends carry compression and the plates carry tension. Estimated drift is comparable to a plywood wall.
+4. First plate drawings and the 48 in design table
+Q: Proceed with drawing.
+A: Published the first plate drawing page with P1 (corner) and P2 (mid-height) plates and DXF files. The mid-height chord group went from 8 to 10 nails for margin. These are now superseded.
+Q: Create a design table for 4 ft panels: 9, 10 and 12 ft one story, and two story (9 ft + 8 ft), 40 × 60 footprint.
+A: Made the K-Panel Design Table doc. With unbraced diagonals, buckling governs at every height. Allowable shear per panel: 1,670 lb (8 ft), 1,370 lb (9 ft), 1,120 lb (10 ft), 770 lb (12 ft). Proposed an aspect-ratio limit of h/b ≤ 2.5 for standard use and 3.0 maximum. The two-story first floor needs 7 panels per end wall.
+Correction made in that doc: P1 needs 4 + 4 (3 panels) to 5 + 5 nails into the chord and plate, not 3 + 3. The plate has to tie the top plate down to the chord when the diagonal bears up into the corner.
+5. Wedge-block screws, references and the testing plan
+Q: Revisit screws instead of plates — what exactly was the issue with GRK RSS?
+A: The issue was geometry. The members are flush in one plane, and ESR-2442 covers only screws perpendicular to the side-member face, not inclined or into end grain. Lapped joints were ruled out for siding, and Rothoblaas VGZ edge distance fails in 1½ in members. New idea: triangular wedge blocks in the corners. Every RSS screw then goes straight through a 3½ in member face into a block, which ESR-2442 covers.
+Q: Draw this idea (early draft).
+A: Showed an inline sketch: two staggered blocks at each corner (one against the plate, one against the chord) and one block above and below the mid-height joint.
+Q: Link to the GRK RSS design tables you are referencing.
+A: ICC-ES ESR-2442 (GRK, PDF). Several RSS values were NDS yield-equation estimates, which run lower than the tables (168 vs 236 lb) and need checking against the original.
+Q: Can SPEC Toolbox help with inclined screws?
+A: Useful as a cross-check and for planning tests. It is based on Eurocode 5 and AS 1720.1, not NDS or ESRs, does not list GRK, and Eurocode's edge-distance rule still fails 1½ in members.
+Q: Without an official test, what steps could produce a preliminary ASTM D1761 test? / Create a Claude Doc from your last answer.
+A: Made the K-Panel Preliminary Testing Plan: equipment, joint tests, racking tests, interpreting the results, and safety.
+6. Screws along the diagonal, and changes to the frame
+Q: Use Simpson SDWS or SDCF fully threaded screws, at least 6 in, driven through the top and bottom plates parallel to the diagonal's grain, predrilled, 2 per end. Calculate the panel strength.
+A: SDCF (ESR-3046; SDWS is not in that report) works for the screw, but 6 in is too short: 8.66 in screws at the corners, 9.45 in at mid-height. Withdrawal from end grain is outside the ESR (its angle table stops at 30°), NDS does not permit it, and edge distance fails. Estimated about 915 lb per 9 ft panel, using a borrowed 0.30 end-grain factor.
+Q: Top and bottom plates are flat (1½ in on the face).
+A: Diagonal angle 50.1°. A 6 in screw now works for one corner screw. About 890 lb per panel, with end-grain withdrawal at mid-height governing; diagonal buckling at 1,323 lb.
+Q: What is the most limiting part?
+A: Screws pulling out of the diagonal's end grain at mid-height (2 × 347 lb), and that is also the least certain value. Longer screws (about 11.8 in) would bring it up to the buckling limit. The compression path at mid-height is still undefined.
+Q: Run the chords flat (1½ in on the face).
+A: Helps mid-height but hurts corners: only one screw fits per corner, anchored in 2 in of plate. About 770 lb per panel. Straw bowing now bends the chords about their weak axis.
+Q: The LVL is installed in the field.
+A: No change to capacity. It rules out anchoring corner screws through the LVL. The LVL-to-plate screws then lose their 6D penetration in a 1½ in plate.
+Q: Plates have ¾ in plywood skins top and bottom (2¼ in total).
+A: Fixes the LVL screw penetration. Corner screw anchorage improves to about 1,070 lb per panel, but only if the plywood is counted, which the ESR does not support. Still only one corner screw fits. Code basis about 775 lb.
+7. Steel plates with flat chords, bracing and plate materials
+Q: With chords 1½ in on the face, what is the 9 ft panel's strength with 16 ga plates instead of screws?
+A: About 1,320 lb (334 plf), governed by diagonal buckling. Nailed plates can develop the full diagonal with single rows on the 1½ in faces. About 70% stronger than the screw version, and the plate also carries the mid-height compression path.
+Q: If the diagonal were braced in the middle, would strength increase?
+A: Yes, to about 1,960 lb (+48%). Chord bearing on the SPF bottom plate (425 psi) then governs. The brace must resist movement through the wall thickness and tie to something fixed.
+Q: The spreader is a 2×6 (1½ in on the face) and crosses the diagonals; a block could brace near center.
+A: Fastening the diagonal at the spreader crossing is enough (about 2,890 lb buckling limit). A center block adds nothing while bearing governs.
+Q: Southern pine plates? Should the diagonal also be SP?
+A: SP (565 psi) raises the panel to about 2,610 lb. SP diagonals add no buckling strength (same E_min), only better nail values (223 vs 178 lb).
+Q: Other lumber, such as LVL?
+A: Flat bearing values: LP LVL 550 psi, SP 565, Douglas fir No. 2 625, Microllam LVL 680, LP LSL 1.35E 685 psi. About 625 psi is the useful target, where the braced diagonal (about 2,890 lb) governs again.
+8. Hold-downs, dead load, uplift and snow
+Q: How is the hold-down affected when a truss roof is added and dead load is counted against uplift?
+A: Hold-down = 2.35 V (full height) minus about 290 lb of 0.6 × panel weight. On end walls the roof adds almost nothing. On side walls, roof wind uplift (about 12.8 psf ASD) exceeds 0.6D, which adds about 170 lb per chord if the panel carries roof uplift. In short, dead load relieves only 5–10% of overturning.
+Q: Run with 30 psf ground snow.
+A: ASCE 7-22 ground snow is strength level, and ASD combinations use 0.7S. Roof snow p_s = 0.7 × 1.0 × 1.1 × 30 = 23.1 psf. D + 0.6W governs the chord bearing; the snow combination D + 0.75(0.6W) + 0.75(0.7S) is milder, and unbalanced snow does not raise the wall reaction. Hold-downs are unchanged, since snow is not counted against uplift. Dead load cuts side-wall capacity by 17–25% and end-wall capacity by about 10%.
+9. Panel width, screws in plates and the 36 in / 48 in design
+Q: Does making panels less than 48 in wide reduce capacity?
+A: Per panel yes, per foot of wall no. With braced diagonals and bearing governing, capacity stays about 720 plf at any width, and hold-down force at capacity stays constant. Narrow panels cost more in aspect ratio, drift and hold-downs. Suggested minimum width for 9 ft: 36 in.
+Q: Can the 16 ga plates be installed with screws?
+A: Yes. #10 × 1½ in connector screws are about one-for-one with the 0.148 in nails (184 vs 178 lb into SPF). Simpson SD Connector screws are listed for its plates. Screws are slower and costlier but don't back out.
+Q: Summarize a 36 in panel with corner plates, unbraced diagonal, for 8, 9 and 10 ft walls.
+A: Gave a design table and panel counts: 10 / 10 / 14 K panels. The 10 ft panel exceeded h/b 3.0. Noted that mid-height plates are required as well as corner plates.
+Q: Use a 48 in panel for 10 ft walls. / Brace it.
+A: Unbraced, the 48 in panel gives 1,095 lb, so 12 panels. Braced at the spreaders it gives 1,550 lb (end wall) and 1,290 lb (side wall), so 10 panels.
+Q: Use Southern pine top and bottom plates.
+A: K8 1,730 lb (diagonal buckling), K9 1,360 lb (diagonal buckling), K10 2,130 / 1,870 lb (bearing). Totals 8 / 10 / 8 K panels at full capacity.
+Q: Can the nail rows on plates and chords be staggered?
+A: Yes on the chords: two rows ½ in from each edge, offset along the grain, predrilled 7/64 in. That halves the row length and reduces splitting. Keep a single centered row in the top and bottom plates, where nails are loaded across the grain.
+10. Final design
+Q: Redo using no more than 80% of panel capacity. / Create drawings of the K panels and 16 ga plates. / Summarize with capacity tables, panels required at 80% and hold-down capacity. / Create a spreadsheet.
+Design:
+Panel types: K8 (8 ft wall, 36 in, unbraced), K9 (9 ft, 36 in, unbraced), K10 (10 ft, 48 in, diagonals fastened to spreaders).
+Frames: two 2×4 SPF No. 2 frames per panel; chords 1½ in on the face; diagonals 3½ in in plane, K layout, bearing-cut ends.
+Top and bottom: flat Southern pine No. 2 plus ¾ in plywood skin.
+Plates: 16 ga, 4 corner and 2 mid-height per panel.
+Fasteners: 0.148 × 1½ in nails or #10 screws; staggered on chords, single row on plates.
+Top of wall: field LVL with 5/16 × 4 in GRK RSS. Hold-downs at each chord.
+
+K8
+K9
+K10
+Allowable shear, end / side (lb)
+1,730 / 1,730
+1,360 / 1,360
+2,130 / 1,870
+Governs
+Diagonal buckling
+Diagonal buckling
+Chord bearing, SP plate
+Aspect ratio h/b
+2.67
+3.0
+2.53
+Corner plate nails: diagonal / chord / plate
+9 / 7 / 6
+7 / 6 / 5
+10 / 8 / 7
+Mid plate nails: each diagonal / chord
+9 / 14
+7 / 12
+10 / 16
+Plates
+K8-C 10 1/2 × 9 9/16 in; K8-M 8 5/8 × 19 5/16 in
+K9-C 9 × 8 15/16 in; K9-M 7 1/2 × 18 1/8 in
+K10-C 12 1/16 × 10 7/16 in; K10-M 9 1/16 × 19 15/16 in
+K panels required at 80% maximum use (40 × 60 one story):
+Wall height
+End wall shear (lb)
+Per end wall
+Side wall shear (lb)
+Per side wall
+Total
+8 ft (K8)
+3,390
+3
+1,950
+2
+10
+9 ft (K9)
+3,610
+4
+2,060
+2
+12
+10 ft (K10)
+3,840
+3
+2,170
+2
+10
+Hold-downs per chord (ASD, net of 0.6 × panel weight): at demand, 2,600–3,130 lb, so at least about 3,200 lb for this building. At full allowable, 4,030–5,240 lb, so about 5,300 lb for a standard panel in any layout.
+Drawings, six DXF plate files and the spreadsheet (with an adjustable use limit) were delivered; see Deliverables.
+Open items
+☐ Brace the K9 diagonals at the spreaders to bring 9 ft end walls from 4 panels to about 3.
+☐ Confirm the nail value (111 lb; 178 lb into SPF, 223 lb into SP, with C_D = 1.6) against NDS Table 12P.
+☐ Check RSS values taken from ESR-2442 against the original tables.
+☐ Select hold-downs and use their published slip in place of the assumed 1/8 in.
+☐ Check ¾ in plywood bearing under the bottom plate.
+☐ Mock up joints to check splitting with the staggered nail pattern.
+☐ Decide whether roof uplift goes through the K-panel hold-downs or a separate path.
+☐ Check seismic separately; the design applies only where wind governs.
+☐ Confirm capacity and drift by racking tests per the testing plan.
