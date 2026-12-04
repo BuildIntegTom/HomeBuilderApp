@@ -13,6 +13,9 @@ import { buildCrossTiltPanelMembers, maxCrossTiltRowPitchIn12 } from "@building-
 import { ROOF_PITCH_OPTIONS_IN12 } from "./gableProfilePoints";
 import { crossTiltMinimumLowHeightIn } from "@building-integrity/panel-catalog";
 import { computeCrossTiltTakeoff, crossTiltWallIdsFor, type CrossTiltTakeoffInput } from "./crossTiltTakeoff";
+import { retile, roofSpanFt, type PanelSlot } from "@building-integrity/geometry";
+import { decideRoofForm, seedWindowWidthsIn } from "@building-integrity/panel-catalog";
+import { STARTER_TEMPLATES, footprintForPlan, type StarterPlan } from "./starterTemplates";
 
 /**
  * ⚠ **THE JUNCTION between the tilted gable row and the documents**, which is
@@ -602,5 +605,114 @@ describe("⚠⚠ the SHED pitch picker's ceiling, which is this row's top plate 
   it("a PEAKED roof has no cross-tilted row, which is why its picker keeps 12", () => {
     expect(crossTiltWallIdsFor(footprint, "peaked", 12, EAVE_FT).size).toBe(0);
     expect(crossTiltWallIdsFor(footprint, "shed", 12, EAVE_FT).size).toBe(1);
+  });
+});
+
+/**
+ * ⚠⚠ **EVERY STARTER TEMPLATE'S ROW, SWEPT FOR A PANEL THAT CANNOT BE BUILT.**
+ *
+ * > *"I like the absorbing to 17. Sounds good."* — Tommy, 2026-12-04
+ *
+ * ## What this found, and why nothing above could see it
+ *
+ * The wall's safety gap used to ride into the row as a width of its own, and
+ * the row builds a panel per width — so a 3/4in gap became a 3/4in PANEL. Its
+ * two end studs go at `0` and `widthIn - 1.5`, which is **x = -0.75**: a 1.5in
+ * board lying entirely outside its own panel, with `refusal: null`, drawn,
+ * weighed and priced.
+ *
+ * Measured the morning of 2026-12-04: **eleven of them**, on every template
+ * that draws a row at all — the Tiny House, the 16ft octagon, the square
+ * courtyard, and all eight walls of the octagon courtyard.
+ *
+ * Every test above this builds its footprint with `buildRectangleFootprint`
+ * and hands the takeoff a `wallSlotsByWallId` **written by hand**, so no
+ * safety gap ever reached them. The lesson `AGENTS.md` keeps: a hand-built
+ * input cannot find a fault in what the real tiler produces. This one draws
+ * each Home tile the way the app does — real `footprintForPlan`, real
+ * `retile`, real `decideRoofForm` — and asks only what a shop could ask:
+ * **is every panel in this row a panel somebody can build.**
+ */
+describe("⚠⚠ no starter template draws a row panel that cannot be built", () => {
+  const PITCH = 4;
+  const EAVE_FT = 10;
+  /** His 2026-11-12 band: *"Second story/roof helper panels can be 15.5\" to 4'
+   *  wide."* The row is given these two and refuses outside them. */
+  const MIN_IN = 15.5;
+  const MAX_IN = 48;
+
+  /* Every tile carries its plan on an option, even the ones whose switch has
+     a single position — so this is every drawable Home tile, not a subset. */
+  const plans: { label: string; plan: StarterPlan }[] = STARTER_TEMPLATES.flatMap((t) =>
+    t.options.map((o) => ({ label: `${t.id}/${o.id}`, plan: o.plan })),
+  );
+
+  /** How many of them draw a row at all — the non-vacuity figure. */
+  let drawnRows = 0;
+
+  it.each(plans)("$label", ({ plan }) => {
+    const { footprint: fp } = footprintForPlan(plan);
+    const thicknessIn = plan.thicknessIn ?? DEPTH_IN;
+    const primary = new Set(fp.corners.map((c) => c.id));
+    /* Fixed: the opening seeder is random by design, and a moving building
+       cannot be asserted against. */
+    const slots: Record<string, PanelSlot[]> = retile(
+      fp,
+      fp.corners[0]!.id,
+      primary,
+      MAX_IN,
+      MIN_IN,
+      thicknessIn,
+      { windowWidthsIn: seedWindowWidthsIn.value, randomFn: () => 0.5 },
+      {},
+      true,
+    );
+    const form =
+      decideRoofForm({ buildingWidthIn: roofSpanFt(fp) * 12, pitchIn12: PITCH }).kind === "shed" ? "shed" : "peaked";
+    const ids = crossTiltWallIdsFor(fp, form, PITCH, EAVE_FT);
+    if (ids.size === 0) return;
+
+    const tilt = computeCrossTiltTakeoff({
+      footprint: fp,
+      crossTiltWallIds: ids,
+      depthIn: thicknessIn,
+      roofGableEndInsetIn: thicknessIn,
+      wallSlotsByWallId: slots,
+      roofPitchIn12: PITCH,
+      roofEaveHeightFt: EAVE_FT,
+      wallHeightFt: EAVE_FT,
+    });
+    if (tilt.runs.length > 0) drawnRows += 1;
+
+    for (const run of tilt.runs) {
+      for (const widthIn of run.widthsIn) {
+        expect(
+          widthIn,
+          `wall ${run.wallId} is given a ${widthIn}in panel — outside the ${MIN_IN}–${MAX_IN}in band the row builds at`,
+        ).toBeGreaterThanOrEqual(MIN_IN);
+        expect(widthIn).toBeLessThanOrEqual(MAX_IN);
+      }
+      /* ⚠ Absorbing a gap must conserve the run: the row is still the row.
+         To the EIGHTH, which is `computeUpperRowWidths`'s own declared
+         tolerance and not a rounding allowance — the octagon courtyard's
+         inner walls run 79.5495in, so their rows are already 0.0495in short
+         of the run by that rule, before any gap is absorbed. Absorption
+         itself is exact: it only adds two widths together. */
+      const sumIn = run.widthsIn.reduce((total, w) => total + w, 0);
+      expect(
+        Math.abs(sumIn - run.runIn),
+        `wall ${run.wallId} sums to ${sumIn}in against a run of ${run.runIn}in`,
+      ).toBeLessThanOrEqual(1 / 8);
+    }
+    /* ⚠ And every panel the 3D view places is one a builder could build —
+       asserted on the INSTANCES, not just the planned widths, because a
+       refusal mid-row drops an instance and leaves the width behind. */
+    for (const inst of tilt.instances) {
+      expect(inst.widthIn, `${inst.name} is ${inst.widthIn}in wide`).toBeGreaterThanOrEqual(MIN_IN);
+    }
+  });
+
+  it("⚠ and the sweep is not vacuous — some of them really do draw a row", () => {
+    expect(drawnRows).toBeGreaterThan(0);
   });
 });

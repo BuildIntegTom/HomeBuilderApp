@@ -6,6 +6,7 @@ import {
   maxCrossTiltRowPitchIn12,
 } from "./crossTiltPanelMembers";
 import { buildGablePanelMembers } from "./gablePanelMembers";
+import { overlappingMemberPairs } from "./memberPrism";
 
 const W = 48;
 const D = 15.5;
@@ -358,5 +359,66 @@ describe("⚠⚠ the top plate is the row's OWN pitch ceiling, at 11:12", () => 
   it("the ceiling can be asked for below its own value, for a caller with a lower cap", () => {
     expect(maxCrossTiltRowPitchIn12(9)).toBe(9);
     expect(maxCrossTiltRowPitchIn12(13)).toBe(11);
+  });
+
+  it("⚠⚠ REFUSES a panel too narrow for its own members, instead of a board at negative x", () => {
+    /* Measured 2026-12-04: a 3/4in safety gap reached here as a WIDTH and this
+       built `studXs = [0, -0.75]` — a 1.5in board lying entirely outside the
+       panel — and returned `refusal: null`, so it was drawn, weighed and
+       priced. The guard beside this one has always checked a stud's LENGTH and
+       never the panel's width.
+
+       Fixed at source in `computeUpperRowWidths`; this is the backstop,
+       because the fault was in a CALLER and nothing here was watching. */
+    for (const widthIn of [0.5, 0.75, 1.5, 2.9, 4.9]) {
+      const got = buildCrossTiltPanelMembers({ widthIn, depthIn: D, lowHeightIn: 96, pitchIn12: 4 });
+      expect(got.refusal, `${widthIn}in`).not.toBeNull();
+      expect(got.refusal, `${widthIn}in`).toContain("outside the panel it belongs to");
+      expect(got.members, `${widthIn}in`).toHaveLength(0);
+    }
+    /* ⚠ The two schedules fail at DIFFERENT widths, which is the whole
+       argument for checking members rather than picking a number: the stud
+       pair runs backwards below 3in, the end girts leave the panel below 5in.
+       A guard set at the studs' own 3in would have passed a 4in panel. */
+    expect(buildCrossTiltPanelMembers({ widthIn: 0.75, depthIn: D, lowHeightIn: 96, pitchIn12: 4 }).refusal).toContain(
+      "stud lands at x = -0.75in",
+    );
+    expect(buildCrossTiltPanelMembers({ widthIn: 4, depthIn: D, lowHeightIn: 96, pitchIn12: 4 }).refusal).toContain(
+      "girt lands at x = -1.00in",
+    );
+    /* ⚠ And at every width it DOES accept, no member STARTS outside the
+       panel — the fault itself, asserted directly. Only the origin: which of
+       a member's three dims runs along x depends on its orientation and its
+       two rotations, and `member_position_is_centre` is the standing warning
+       that this one field carries several conventions at once. x < 0 needs
+       none of that to be wrong. */
+    for (const widthIn of [10, 15.5, 16, 24.25, 41, 48]) {
+      const got = buildCrossTiltPanelMembers({ widthIn, depthIn: D, lowHeightIn: 96, pitchIn12: 4 });
+      expect(got.refusal, `${widthIn}in`).toBeNull();
+      expect(got.members.length, `${widthIn}in`).toBeGreaterThan(0);
+      for (const m of got.members) {
+        expect(m.position.xIn, `${widthIn}in ${m.role}`).toBeGreaterThanOrEqual(-1e-9);
+        expect(m.position.xIn, `${widthIn}in ${m.role}`).toBeLessThanOrEqual(widthIn + 1e-9);
+      }
+    }
+  });
+
+  it("⚠ between 5in and 10in the guard passes it and the OVERLAP audit is what catches it", () => {
+    /* Recorded, not shrugged at. In that band both end girts are inside the
+       panel and merely cross each other, so a position check cannot see it.
+       Running `overlappingMemberPairs` inside every panel build would be an
+       O(n²) prism intersection on a hot path, so the division of labour is
+       deliberate — and nothing reaches the band anyway, because the row
+       refuses anything under 15.5in. If that ever changes, this test says
+       where to look. */
+    for (const widthIn of [5, 6, 8, 9.9]) {
+      const got = buildCrossTiltPanelMembers({ widthIn, depthIn: D, lowHeightIn: 96, pitchIn12: 4 });
+      expect(got.refusal, `${widthIn}in`).toBeNull();
+      expect(overlappingMemberPairs(got.members).length, `${widthIn}in`).toBeGreaterThan(0);
+    }
+    /* ⚠ And the first width the row may actually build at is clean. */
+    const ok = buildCrossTiltPanelMembers({ widthIn: 15.5, depthIn: D, lowHeightIn: 96, pitchIn12: 4 });
+    expect(ok.refusal).toBeNull();
+    expect(overlappingMemberPairs(ok.members)).toEqual([]);
   });
 });

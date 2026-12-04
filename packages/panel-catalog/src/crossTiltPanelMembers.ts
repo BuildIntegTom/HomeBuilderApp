@@ -548,5 +548,45 @@ export function buildCrossTiltPanelMembers(options: CrossTiltPanelOptions): Cros
 
   /* A ring girt's rails are cut around the panel's own verticals once the
      panel is whole — the same pass every other panel type ends with. */
-  return { members: cutRingGirtsAroundVerticals(members, depthIn), highHeightIn, tiltDeg, topPlateRip, refusal: null };
+  const finished = cutRingGirtsAroundVerticals(members, depthIn);
+
+  /**
+   * ⚠⚠ **NO MEMBER MAY START OUTSIDE THE PANEL** — the guard at the top of
+   * this function has always checked a stud's LENGTH and never the panel's
+   * WIDTH, and `widthIn > 0` was the whole of it.
+   *
+   * On a panel too narrow the schedules run backwards. The stud pair goes at
+   * `0` and `widthIn - PLATE_2X4_THICKNESS_IN`, so at 0.75in the second sits
+   * at **x = -0.75**; the end girts go at `1.5` and `widthIn - 5`, so they
+   * cross each other below 10in. Measured 2026-12-04: a 3/4in safety gap
+   * reached here as a WIDTH and built exactly that, with `refusal: null` —
+   * drawn, weighed and priced — on every starter template that draws a row.
+   *
+   * ⚠ **This asserts the invariant rather than a width**, deliberately. A
+   * number here (two plate thicknesses? the girt pair's 10in?) would be a
+   * second schedule to keep in step with the real ones, and the fault was
+   * that the two already disagreed. Swept 2026-12-04 over 8,976 panels —
+   * every eighth from 10in to 80in, four girt styles, four pitches — and
+   * nothing legitimate starts outside its own panel.
+   *
+   * ⚠ **What this does NOT catch, measured:** between 5in and 10in both end
+   * girts are still inside the panel and simply CROSS each other, so this
+   * passes them. That is an overlap, which `no_overlapping_members`' own
+   * audit reports — and running it here would mean an O(n²) prism
+   * intersection inside every panel build. Nothing reaches that band in any
+   * case: the row refuses anything under 15.5in before it gets here. Pinned
+   * in this module's test, so the hole is a recorded fact and not a surprise.
+   *
+   * ⚠ Fixed at source in `computeUpperRowWidths`; this is the backstop,
+   * because the fault was in a CALLER and nothing here was watching.
+   */
+  const stray = finished.find((m) => m.position.xIn < -1e-9 || m.position.xIn > widthIn + 1e-9);
+  if (stray !== undefined) {
+    return {
+      ...empty,
+      refusal: `A ${widthIn.toFixed(2)}in panel is too narrow for its own members: the ${stray.role} lands at x = ${stray.position.xIn.toFixed(2)}in, outside the panel it belongs to. Its two end studs alone need ${(2 * PLATE_2X4_THICKNESS_IN).toFixed(2)}in, and the end girts need 10in.`,
+    };
+  }
+
+  return { members: finished, highHeightIn, tiltDeg, topPlateRip, refusal: null };
 }

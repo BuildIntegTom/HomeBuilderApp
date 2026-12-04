@@ -15,7 +15,9 @@
  * His: *"instead of the upstairs panels being for instance a door header,
  * they would simply be the same width as a door header."* So this takes
  * WIDTHS and nothing else. A door below is a width; a window below is a
- * width; the wall's own safety gap is a width that happens to be 3/4in.
+ * width; the wall's own safety gap is a width too — one it hands to the
+ * neighbour beside it, because a 3/4in panel cannot be built (see the
+ * absorption note on `computeUpperRowWidths`).
  *
  * ⚠ **It refuses rather than approximating.** His call, 2026-11-12: *"build
  * the exact match rule, refuse the exceptions."* A row that cannot take the
@@ -26,8 +28,9 @@
 /** One slot of the wall below, as this needs to see it. */
 export interface WallSlotWidth {
   widthIn: number;
-  /** A safety gap is carried through at its own width even though it is far
-   * under the minimum — it is a gap, not a panel. */
+  /** A safety gap is a width in the wall, never a panel in the row: it is far
+   * under the minimum, so it is ABSORBED into whichever neighbour can take it
+   * — see the absorption note on `computeUpperRowWidths`. */
   isSafetyGap?: boolean;
   /**
    * For a slot WIDER than the maximum panel: where its header's zigzag peaks
@@ -147,19 +150,19 @@ export function computeUpperRowWidths(input: UpperRowWidthsInput): UpperRowWidth
   const covered = spans.filter((s) => s.startIn >= startSpan.startIn - tol && s.endIn <= endSpan.endIn + tol);
   if (covered.length === 0) return refuse("The row covers no whole panel of the wall below.");
 
-  const widthsIn: number[] = [];
+  /** One width this row will be cut into, before the gaps are absorbed. */
+  type Piece = { widthIn: number; isGap: boolean; atIn: number };
+  const pieces: Piece[] = [];
   for (const { slot, startIn } of covered) {
-    /* A safety gap rides through at its own width. His 2026-11-12 spec:
-       the row "should have the same safety gaps as the walls below it", and
-       copying the wall's widths is what delivers that — the gap is simply one
-       of the widths. */
+    /* A safety gap is carried through HERE at its own width and absorbed
+       below — it is a width in the wall, not a panel in the row. */
     if (slot.isSafetyGap) {
-      widthsIn.push(slot.widthIn);
+      pieces.push({ widthIn: slot.widthIn, isGap: true, atIn: startIn });
       continue;
     }
     if (slot.widthIn > maxPanelWidthIn) {
-      const pieces = splitAtPeaks(slot, minPanelWidthIn, maxPanelWidthIn);
-      if (pieces === null) {
+      const split = splitAtPeaks(slot, minPanelWidthIn, maxPanelWidthIn);
+      if (split === null) {
         return refuse(
           `The wall has a ${inches(slot.widthIn)} panel at ${inches(startIn)}, wider than the ` +
             `${inches(maxPanelWidthIn)} this row may be built at. ` +
@@ -169,7 +172,7 @@ export function computeUpperRowWidths(input: UpperRowWidthsInput): UpperRowWidth
                 "put a joint over nothing."),
         );
       }
-      widthsIn.push(...pieces);
+      for (const widthIn of split) pieces.push({ widthIn, isGap: false, atIn: startIn });
       continue;
     }
     if (slot.widthIn < minPanelWidthIn) {
@@ -178,8 +181,64 @@ export function computeUpperRowWidths(input: UpperRowWidthsInput): UpperRowWidth
           `${inches(minPanelWidthIn)} this row may be built at.`,
       );
     }
-    widthsIn.push(slot.widthIn);
+    pieces.push({ widthIn: slot.widthIn, isGap: false, atIn: startIn });
   }
+
+  /**
+   * ⚠⚠ **A SAFETY GAP IS ABSORBED INTO ITS NEIGHBOUR, NOT BUILT AS A PANEL.**
+   *
+   * > *"I like the absorbing to 17. Sounds good."* — Tommy, 2026-12-04
+   *
+   * It used to ride through as a width of its own, and the row builds a panel
+   * per width — so a 3/4in gap became a 3/4in PANEL. `buildCrossTiltPanelMembers`
+   * puts its two end studs at `0` and `widthIn - 1.5`, which for 0.75in is
+   * **x = 0 and x = -0.75**: a 1.5in board lying entirely outside the panel it
+   * belongs to, drawn, weighed and priced with `refusal: null`. Measured
+   * 2026-12-04 across the Home tiles: **eleven such panels**, on every template
+   * that draws a row at all — the Tiny House, the 16ft octagon, the square
+   * courtyard, and all eight walls of the octagon courtyard.
+   *
+   * ⚠ **This conserves the sum, so it cannot move a joint.** Absorbing only
+   * DELETES a joint; every joint that remains is still a joint of the wall
+   * below, which is this whole module's reason to exist. That is why it beats
+   * the alternative of splitting the oversized result, which would put a joint
+   * over nothing.
+   *
+   * ⚠ **The NARROWER neighbour takes it**, and only if the result still fits
+   * the band. Preferring the narrow side keeps the row's widths even and is
+   * what makes all eleven land: the Tiny House's gap sits beside a 48 and a
+   * 40.25 (→ 41), the octagon's beside a 15.5 and a 48 (→ 16). Where NEITHER
+   * side can take it the row refuses with both numbers rather than shipping
+   * the sliver — his *"build the exact match rule, refuse the exceptions."*
+   *
+   * ⚠ **This is a deliberate narrowing of one line of his 2026-11-12 spec**,
+   * that the row "should have the same safety gaps as the walls below it". The
+   * row has no erection gap at that station now. A 3/4in panel was never a gap
+   * either — it was a solid — so the choice was which of the two to be, and he
+   * took absorption. The row's LENGTH is unchanged either way.
+   */
+  for (let i = 0; i < pieces.length; i++) {
+    const gap = pieces[i]!;
+    if (!gap.isGap) continue;
+    const nearest = (step: -1 | 1) => {
+      for (let j = i + step; j >= 0 && j < pieces.length; j += step) if (!pieces[j]!.isGap) return j;
+      return -1;
+    };
+    const fits = (idx: number) => idx >= 0 && pieces[idx]!.widthIn + gap.widthIn <= maxPanelWidthIn + tol;
+    const sides = [nearest(-1), nearest(1)].filter(fits);
+    if (sides.length === 0) {
+      const widths = [nearest(-1), nearest(1)].filter((idx) => idx >= 0).map((idx) => inches(pieces[idx]!.widthIn));
+      return refuse(
+        `The wall has a ${inches(gap.widthIn)} safety gap at ${inches(gap.atIn)}, and the row cannot build a panel that ` +
+          `narrow. Absorbing it into a neighbour would pass the ${inches(maxPanelWidthIn)} this row may be built at ` +
+          `${widths.length > 0 ? `(${widths.join(" and ")} either side)` : "(it has no panel beside it)"}.`,
+      );
+    }
+    const into = sides.reduce((best, idx) => (pieces[idx]!.widthIn < pieces[best]!.widthIn ? idx : best));
+    pieces[into]!.widthIn += gap.widthIn;
+    gap.widthIn = 0;
+  }
+  const widthsIn = pieces.filter((piece) => !piece.isGap).map((piece) => piece.widthIn);
 
   /* The sum is the invariant everything else here exists to protect: the row
      has to be the row, to the eighth. */

@@ -40,7 +40,7 @@ describe("the upper row follows the wall below", () => {
     expect(WALL_LEN - 2 * 15.5).toBe(257);
   });
 
-  it("⚠ copies the wall's widths exactly, safety gap and all", () => {
+  it("⚠ copies the wall's widths exactly, the safety gap ABSORBED into a neighbour", () => {
     const got = computeUpperRowWidths({
       wallSlotsIn: WALL,
       rowStartIn: 15.5,
@@ -50,14 +50,14 @@ describe("the upper row follows the wall below", () => {
     });
     expect(got.refusal).toBeNull();
     /* The wall's middle, slot for slot, corners excluded — nothing resized,
-       nothing merged, nothing invented. */
-    expect(got.widthsIn).toEqual([48, 48, 48, 48, 0.75, 32.125, 32.125]);
+       nothing invented. The one merge is the gap: 32.125 + 0.75 = 32.875. */
+    expect(got.widthsIn).toEqual([48, 48, 48, 48, 32.875, 32.125]);
   });
 
-  it("⚠ the safety gap rides through at 3/4in, under the minimum, because it is a GAP", () => {
-    /* His 2026-11-12 spec: the row "should have the same safety gaps as the
-       walls below it". Copying widths is what delivers that — the gap is just
-       one of the widths, and it must not be rejected for being narrow. */
+  it("⚠⚠ a safety gap is NEVER a width of its own — a 3/4in panel cannot be built", () => {
+    /* His 2026-12-04 *"I like the absorbing to 17"*. It used to ride through
+       at its own width, and the row builds a panel per width, so a 3/4in gap
+       became a 3/4in PANEL whose second end stud sat at x = -0.75. */
     const got = computeUpperRowWidths({
       wallSlotsIn: WALL,
       rowStartIn: 15.5,
@@ -65,7 +65,97 @@ describe("the upper row follows the wall below", () => {
       minPanelWidthIn: MIN,
       maxPanelWidthIn: MAX,
     });
-    expect(got.widthsIn).toContain(0.75);
+    expect(got.widthsIn).not.toContain(0.75);
+    for (const w of got.widthsIn!) expect(w).toBeGreaterThanOrEqual(MIN);
+  });
+
+  it("⚠⚠ absorbing conserves the row's length, so it DELETES a joint and never moves one", () => {
+    /* The whole module exists to put every row joint on a wall joint. Merging
+       two adjacent widths can only remove a joint from that set; splitting an
+       over-wide result would have ADDED one that the wall does not have. */
+    const got = computeUpperRowWidths({
+      wallSlotsIn: WALL,
+      rowStartIn: 15.5,
+      rowRunIn: 257,
+      minPanelWidthIn: MIN,
+      maxPanelWidthIn: MAX,
+    });
+    const wallJoints = new Set<number>();
+    let at = 0;
+    for (const s of WALL) {
+      wallJoints.add(Number((at - 15.5).toFixed(3)));
+      at += s.widthIn;
+    }
+    wallJoints.add(Number((at - 15.5).toFixed(3)));
+    let rowAt = 0;
+    for (const w of got.widthsIn!) {
+      rowAt += w;
+      expect(wallJoints.has(Number(rowAt.toFixed(3))), `row joint at ${rowAt}in is not a wall joint`).toBe(true);
+    }
+    expect(rowAt).toBeCloseTo(257, 6);
+  });
+
+  it("⚠ the NARROWER neighbour takes the gap, on whichever side it is", () => {
+    /* Both measured 2026-12-04. The 16ft octagon hands it BACKWARD (a 15.5in
+       corner beside a 48, which is already at the maximum); the octagon
+       courtyard hands it FORWARD (48 then gap then 15.5). */
+    const backward = computeUpperRowWidths({
+      wallSlotsIn: [{ widthIn: 15.5 }, { widthIn: 0.5, isSafetyGap: true }, { widthIn: 48 }, { widthIn: 15.5 }],
+      rowStartIn: 0,
+      rowRunIn: 79.5,
+      minPanelWidthIn: MIN,
+      maxPanelWidthIn: MAX,
+    });
+    expect(backward.widthsIn).toEqual([16, 48, 15.5]);
+    const forward = computeUpperRowWidths({
+      wallSlotsIn: [{ widthIn: 15.5 }, { widthIn: 48 }, { widthIn: 0.5, isSafetyGap: true }, { widthIn: 15.5 }],
+      rowStartIn: 0,
+      rowRunIn: 79.5,
+      minPanelWidthIn: MIN,
+      maxPanelWidthIn: MAX,
+    });
+    expect(forward.widthsIn).toEqual([15.5, 48, 16]);
+  });
+
+  it("⚠⚠ where BOTH sides could take it, the narrower one does — the row's widths stay even", () => {
+    /* The octagon courtyard's own row, measured 2026-12-04: a 1/2in gap
+       between a 23.75 and a 24.25, both of which have room. Handing it to the
+       narrow side gives two equal 24.25s; handing it to the wide side gives
+       23.75 and 24.75, two different panels where one pair would do.
+       ⚠ The other direction's tests cannot see this choice at all — there the
+       wide neighbour is already at the 48in maximum, so only one side FITS and
+       the preference never runs. */
+    const got = computeUpperRowWidths({
+      wallSlotsIn: [
+        { widthIn: 15.5 },
+        { widthIn: 23.75 },
+        { widthIn: 0.5, isSafetyGap: true },
+        { widthIn: 24.25 },
+        { widthIn: 15.5 },
+      ],
+      rowStartIn: 0,
+      rowRunIn: 79.5,
+      minPanelWidthIn: MIN,
+      maxPanelWidthIn: MAX,
+    });
+    expect(got.refusal).toBeNull();
+    expect(got.widthsIn).toEqual([15.5, 24.25, 24.25, 15.5]);
+  });
+
+  it("⚠ REFUSES when neither side can take the gap, naming both widths", () => {
+    /* A gap between two panels already at the maximum. Absorbing either way
+       would build a 48.75in panel, so it says so rather than shipping the
+       sliver — *"build the exact match rule, refuse the exceptions."* */
+    const got = computeUpperRowWidths({
+      wallSlotsIn: [{ widthIn: 48 }, { widthIn: 0.75, isSafetyGap: true }, { widthIn: 48 }],
+      rowStartIn: 0,
+      rowRunIn: 96.75,
+      minPanelWidthIn: MIN,
+      maxPanelWidthIn: MAX,
+    });
+    expect(got.kind).toBe("refused");
+    expect(got.refusal).toMatch(/0\.750in safety gap at 48\.000in/);
+    expect(got.refusal).toMatch(/48\.000in and 48\.000in either side/);
   });
 
   it("⚠ REFUSES a row that does not start on a wall joint, and says by how much", () => {
@@ -157,7 +247,7 @@ describe("the upper row follows the wall below", () => {
     expect(got.refusal).toMatch(/header's own peaks leaves a piece outside/);
   });
 
-  it("every width it returns is inside the band, or is a safety gap", () => {
+  it("⚠ every width it returns is inside the band — no exceptions, not even a gap", () => {
     const got = computeUpperRowWidths({
       wallSlotsIn: [
         { widthIn: 48 },
@@ -172,7 +262,7 @@ describe("the upper row follows the wall below", () => {
     });
     expect(got.refusal).toBeNull();
     for (const w of got.widthsIn!) {
-      const ok = w === 0.75 || (w >= MIN - 1e-9 && w <= MAX + 1e-9);
+      const ok = w >= MIN - 1e-9 && w <= MAX + 1e-9;
       expect({ w, ok }).toEqual({ w, ok: true });
     }
   });
