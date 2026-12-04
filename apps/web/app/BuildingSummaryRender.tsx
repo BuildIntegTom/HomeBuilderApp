@@ -41,6 +41,10 @@ export interface BuildingSummaryRenderProps {
   gableCrossRiseInByWallId?: Record<string, number>;
   gablePlanMitreByTile?: Record<string, PanelPlanMitre>;
   wallPlanMitreByWallId?: Record<string, PanelPlanMitre>;
+  /** The deck seams inside each wall slot, forwarded straight through to
+   *  `Building3DView` — see its own prop doc. The printed summary image has
+   *  to show the same studs the live model and the cut list do. */
+  seamStudXsByWallId?: Record<string, number[][]>;
   gableTilesByWallId?: Record<
     string,
     {

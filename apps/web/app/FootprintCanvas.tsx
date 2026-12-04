@@ -383,6 +383,18 @@ export default function FootprintCanvas({
            corner-brace combine that produced such a slot was deleted on
            2026-11-02, and a stored one is un-combined on load
            (`uncombineSafetyGapSlots`), so this should never see one. */
+        /* ⚠ **NO DECK SEAM STUDS HERE, AND THAT IS NOT AN OVERSIGHT.** Every
+           other `standardPanelMembersFor` call site in the app takes
+           `seamStudXsIn` (his 2026-12-03 absorption ask); this one does not,
+           because the ONLY thing it does with the members is ask them for a
+           capacity. `computeBracedPanelShearCapacityLb` reads
+           `role === "brace"` and nothing else, and a standard panel's bearing
+           is `computeStudPackBearingCapacityLb()`, a flat per-panel figure that
+           takes no members at all — so a seam stud (role "stud", orientation
+           "vertical") cannot move either number. Threading the prop in would be
+           a second path to keep in step for no change in the answer. If this
+           map ever starts DRAWING members, or bearing starts counting studs,
+           it needs the seams. */
         const defaultStyle = bracingStyleToPatternMirror(bracingStyle);
         const bracedMembers =
           slot.type === "braced" || slot.secondaryType === "braced"

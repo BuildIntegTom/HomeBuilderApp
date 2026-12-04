@@ -197,6 +197,39 @@ export interface FloorRoofPanelRunOptions {
   /** The same at the far end. Defaults to `runStartInsetIn`, because every
    *  inset this app applies today is symmetric. */
   runEndInsetIn?: number;
+  /**
+   * ⚠⚠ **WHICH END OF THE BUILDING THE LEFTOVER PANEL GOES AT — the
+   * second half of his one grid, and it was missing.**
+   *
+   * `gridOriginEndFor` states the rule this run has to obey: *"if both runs
+   * start at the same point and put their leftover at the same end, every
+   * wall joint is a deck seam."* `runStartInsetIn` above answered the first
+   * clause for the roof. **Nothing answered the second**, and a roof plane's
+   * run direction comes from that plane's own winding rather than from the
+   * building's grid — so on a plain shed the floor laid its 24in module
+   * UPWARD from x=0 and the roof laid the identical module DOWNWARD from the
+   * far gable wall. Both obeyed the inset; their leftovers landed at
+   * opposite ends of the building, and every interior seam came out
+   * `runLength mod field` apart.
+   *
+   * Measured on the Tiny House before this existed: the floor's seams were
+   * 15.5 + 24k and the roof's were 32.5 + 24k — **17in apart, every one of
+   * them**, with the only two shared stations being the run's own two ends.
+   * That is the same number the roof's own `runStartInsetIn` comment claims
+   * to have fixed, which is worth knowing: the inset fix was necessary and
+   * it was not sufficient.
+   *
+   * Pass `true` when the run is laid AGAINST the building's grid direction
+   * (its start is the higher coordinate along its axis), and the leftover
+   * moves to the run's start, which is the building's far end — the same
+   * end the floor's leftover is at. Left out, `false`, which is the floor's
+   * answer and keeps every existing call byte-identical.
+   *
+   * ⚠ **Ignored on a mitred run.** `forcedWidthsIn` is computed against
+   * corner stations in this run's OWN coordinate, so reversing it would put
+   * every joint somewhere there is no corner.
+   */
+  leftoverAtRunStart?: boolean;
 }
 
 /**
@@ -251,8 +284,13 @@ export function planFloorRoofPanelRun(options: FloorRoofPanelRunOptions): FloorR
   const endInsetIn = options.runEndInsetIn ?? startInsetIn;
   const leadEdgeIn = Math.max(0, edgeWidthIn - startInsetIn);
   const trailEdgeIn = Math.max(0, edgeWidthIn - endInsetIn);
-  const widths =
+  const plannedWidths =
     options.forcedWidthsIn ?? planFloorRoofPanelWidthsIn(options.runLengthIn, leadEdgeIn, fieldWidthIn, trailEdgeIn);
+  /* ⚠ See `leftoverAtRunStart`. The reversal is of the WIDTH LIST only —
+     the run's origin, direction and total length are untouched, so this moves
+     which panel is the odd one and nothing else. */
+  const reverseWidths = options.leftoverAtRunStart === true && options.forcedWidthsIn === undefined;
+  const widths = plannedWidths === null ? null : reverseWidths ? [...plannedWidths].reverse() : plannedWidths;
   if (widths === null || widths.length === 0) {
     const endsIn = leadEdgeIn + trailEdgeIn;
     return {
@@ -268,8 +306,10 @@ export function planFloorRoofPanelRun(options: FloorRoofPanelRunOptions): FloorR
   /* ⚠ A mitred run (`forcedWidthsIn`) plans its own ends with `depthIn` and
      has always labelled them "edge" — left exactly as it was, because
      nothing about this change reaches it. */
-  const hasLeadEdge = options.forcedWidthsIn !== undefined || leadEdgeIn > 0;
-  const hasTrailEdge = options.forcedWidthsIn !== undefined || trailEdgeIn > 0;
+  /* ⚠ Swapped with the list when the list is reversed, or a reversed run
+     would label its far edge panel as its leading one. */
+  const hasLeadEdge = options.forcedWidthsIn !== undefined || (reverseWidths ? trailEdgeIn : leadEdgeIn) > 0;
+  const hasTrailEdge = options.forcedWidthsIn !== undefined || (reverseWidths ? leadEdgeIn : trailEdgeIn) > 0;
 
   const prefix = options.kind === "floor" ? "F" : "R";
   const instances: FloorRoofPanelInstance[] = [];

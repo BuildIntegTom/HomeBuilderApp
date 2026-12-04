@@ -53,6 +53,14 @@ export function shearMembersFor(inst: PanelInstance, ctx: ShearMemberContext): P
      is measured at the wrong angle as well as the wrong length: the error ran
      in the unsafe direction, inflating the building's reported shear. */
   const heightIn = inst.heightOverrideIn ?? ctx.wallHeightIn;
+  /* ⚠ **NO DECK SEAM STUDS HERE, AND THAT IS DELIBERATE.** Every other
+     place that builds a wall panel's members takes `seamStudXsIn` (his
+     2026-12-03 absorption ask). This one does not, because
+     `computeBracedPanelShearCapacityLb` reads `role === "brace"` and nothing
+     else, so a seam stud — role "stud", orientation "vertical" — cannot
+     move the answer. Threading it in would be a second path to keep in step
+     for no change in the number. If shear ever starts counting studs or
+     sheathing, this needs the seams. */
   if (inst.panelType === "braced") {
     const style = resolveBracedStyle(inst, ctx.defaultBracePattern, ctx.defaultBracedMirrored);
     return buildBracedPanelMembers(

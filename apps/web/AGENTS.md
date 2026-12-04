@@ -1978,3 +1978,62 @@ geometry change moves a capacity number** — nothing in the gates will.
   The cases that went away are pins on panels that no longer exist — not
   invariant checks that stopped running, which is what the drop would mean
   if it were a bug.
+
+
+## ⚠⚠ A TEST CAN MEASURE RUN COORDINATES AND CLAIM BUILDING SPACE (2026-12-03)
+
+`deckPanelTakeoff.test.ts`'s *"every ROOF seam lands on a FLOOR seam, **in
+building space**"* was written on 2026-12-02 for the `runStartInsetIn` fix. It
+walked each run's planned widths forward from the inset:
+
+```ts
+let atIn = offsetIn;
+takeoff.instances.filter((i) => i.runIndex === runIndex).map((i) => (atIn += i.widthIn))
+```
+
+**That is the run's own coordinate, and it assumes every run goes the way the
+floor does.** A roof plane's run direction comes from that plane's winding
+(`spanPointsInward`), so a gable roof has one plane running each way and a
+plain shed's single plane can run backwards. The backward ones' seams were
+`runLength mod fieldWidth` off the floor's — **17in on the Tiny House, on
+every interior seam** — while this assertion read them as exact.
+
+| Tiny House, 24 x 16 | stations in building X |
+|---|---|
+| floor | 0, 15.5, 39.5, 63.5, … 255.5, 272.5, 288 |
+| roof, as built | 15.5, **32.5, 56.5, 80.5** … 272.5 |
+
+Two interleaved families, sharing only the run's two ends. The roof's own
+`runStartInsetIn` doc comment claims the field *"lands on the floor's own
+seams by construction rather than by luck"*; it fixed where the run STARTS
+and not which end its LEFTOVER goes at, and `gridOriginEndFor` states the
+rule in both halves.
+
+⚠ **It was found by building a list the feature needed, not by the gate.**
+`DeckSeamStations` collects every panel edge so a wall panel can put a stud
+on one; printing it on the Tiny House showed 24 stations where 14 were
+expected. **When a derivation finally makes two systems' answers
+comparable, PRINT them before asserting anything** — and read a test's
+title against the expression under it, which this file already records as a
+family (*"when a comment and an assertion disagree, the COMMENT is the
+spec"*).
+
+⚠ **The fix is `leftoverAtRunStart` on `planFloorRoofPanelRun`** — the
+width list reversed, nothing else: same origin, same direction, same total,
+same widths, so coverage, price and weight do not move. What DOES move is
+which panel is the odd one (R1 is now the 17in remainder), the plywood sheet
+layout along the run, and the roof's install numbering.
+
+⚠ **The corrected test reads `world.anchorX` and the rotation**, which is
+where the part actually is, and there is now a second one asserting both
+decks put their odd panel in the same HALF of the building — asserted on
+the leftover's position, because its index in the plan is exactly what moved.
+
+⚠ **AND A SECOND PRE-EXISTING DEFECT CAME OUT OF THE SAME PRINTOUT:**
+`includeNailer: true` puts the optional vertical nailer at
+`widthIn/2 - 1.75, yIn 0, zIn skin+plate, rotationDeg 90` — the identical
+position `buildCentreNailerStuds` gives `stud_centre_1_exterior`. Every
+standard width returns `["stud_centre_1_exterior x nailer"]`, and every width
+returns `[]` with the toggle off, which is the app's default. No test swept
+that toggle. Filed as its own task; the toggle being off by default is the
+only reason no shipped building has it.

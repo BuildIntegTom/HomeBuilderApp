@@ -2658,3 +2658,160 @@ His first option is not built. A 40in door header still shifts everything
 after it by 16in on a wall that HAS seams. The girt is the fallback and it is
 unconditional; making the opening itself land on the module is the
 optimisation, and it is the last of the four causes in Addendum 27.
+
+
+## Addendum 31 — absorption: a stud at the deck seam, and the two things that found (2026-12-03)
+
+> *"Is there a way to make absorption happen to get everything back on track
+> to the pattern, while placing vertical studs or cripples or something like
+> that? Connect the seam? Depending on placement maybe diagonal? Ive looked
+> at a lot of European projects and it's so clever how you can just embed
+> pieces of wood into panels via panel surgery to do a lot of work
+> structurally."* — Tommy
+
+This is the other half of Addendum 30, and he specified HOW: embedded wood,
+not a re-tile.
+
+### ✅ The rule was already written here. It was half built.
+
+`MAX_STUD_SPACING_IN`'s own doc comment:
+
+> *"Equal to the floor/roof panel module on purpose ... a stud under every
+> one of those seams is what makes the load path run straight down instead of
+> through a top plate in bending."*
+
+`buildCentreNailerStuds` puts that stud at the panel's **midpoint**, which is
+the seam only while the panel's edges sit on the grid. Nothing ever compared
+the two.
+
+### What was built
+
+`planSeamStuds` (`packages/panel-catalog/src/seamStudMembers.ts`), applied to
+the **finished** member list through `withSeamStuds` rather than threaded
+through the three builders — because a patterned panel has no centre nailer
+at all, so a builder parameter would have reached the plain panels and missed
+every braced one. **No panel changed width, no panel count changed, no new
+part was invented.** A flat 2x4, 1 1/2in into the panel, 3 1/2in face out:
+the same board a centre nailer is, at a station the centre nailer cannot
+reach.
+
+| outcome | meaning |
+|---|---|
+| `met` | a vertical already stands there; nothing added |
+| `pair` | both wythes clear — a board on each, which is what a centre nailer is |
+| `single` | one wythe clear — **one** full-height board, and nothing on the blocked wythe |
+| `cripples` | neither wythe clear — the better one filled in pieces |
+| `refused` | no clear stretch on either wythe reaches 7in |
+
+⚠ **A DIAGONAL IS NOT COUNTED AS MEETING A SEAM**, deliberately: it crosses
+every station at some height, so counting it would make the whole feature a
+no-op on a braced wall, and it carries that seam's load to a corner rather
+than straight down.
+
+⚠ **One full stud beats a pile of cripples.** The first version filled every
+clear stretch on both faces and produced **five pieces at one seam on a Super
+Carrot** — 12in, 18in, 12in, 18in, 12in up the exterior face — beside a
+clean full-height board on the interior. Five parts for a job one part was
+already doing.
+
+⚠ **A bounding box is the wrong blocking test for a diagonal.** A carrot
+leg's aabb spans most of the panel in both x and z, so it would have refused
+every patterned panel. `memberPrism` returns a brace as `axis: "y"` with its
+polygon in (x, z), so clipping that polygon to the seam's x-slab gives the
+exact blocked z range.
+
+### ⚠⚠ FINDING 1: it is not really about the 40in door
+
+He asked about an off-module opening. That case is real and is covered. **It
+is the smaller half.** `applyDrawTimeBracing` gives nearly every standard
+wall panel a carrot, and a patterned panel has no centre nailer — his own
+2026-11-02 call, *"Nailers can be replaced by diagonals. That's not a
+problem."* So on a panel sitting **squarely on the grid**, the deck seam at
+its midpoint has had a diagonal across it and no stud on it, on every
+building this app has drawn since draw-time bracing shipped.
+
+Measured on the Tiny House, whose every opening IS a module width:
+
+| | |
+|---|---|
+| panels crossing a deck seam | **8**, on walls AB and CD |
+| already met | **0** |
+| `single` (one board, clear wythe) | **8** |
+| `pair` / `cripples` / `refused` | 0 / 0 / 0 |
+| wood added | **+84.2 lb** (wall-panel wood 679.04 → 717.24 kg) |
+
+Panel counts, coverage and price unmoved — a stud is a member inside a
+panel. **The 2026-11-02 decision is not reversed: the diagonal stays and the
+stud goes beside it**, on the wythe the diagonal leaves clear.
+
+### ⚠⚠ FINDING 2: the roof's seams were never on the floor's grid
+
+Building the station list is what made the two decks comparable for the first
+time, and printing it on the Tiny House showed **24 stations where 14 were
+expected** — two interleaved families 17in apart:
+
+| | stations in building X |
+|---|---|
+| floor | 0, 15.5, 39.5, 63.5 … 255.5, 272.5, 288 |
+| roof, as built | 15.5, **32.5, 56.5, 80.5** … 272.5 |
+
+`gridOriginEndFor` states the rule in two clauses — same start, same
+leftover end. `runStartInsetIn` (Addendum of 2026-12-02) answered the first
+for the roof and its own comment claims the field *"lands on the floor's own
+seams by construction rather than by luck"*. **A roof plane's run DIRECTION
+comes from that plane's winding**, so the floor laid the 24in module up from
+x=0 while the roof laid it down from the far gable wall. Both obeyed the
+inset; their leftovers landed at opposite ends.
+
+`leftoverAtRunStart` on `planFloorRoofPanelRun` reverses the width list when
+the run opposes the grid — same origin, same direction, same total, same
+widths. 24 stations → **14**, every roof seam on a floor seam. Coverage,
+price and weight do not move; what moves is which panel is the odd one (R1 is
+now the 17in remainder), the plywood sheet layout along the run, and the
+roof's install numbering.
+
+⚠ **And the test that was supposed to catch it passed on the broken code.**
+*"every ROOF seam lands on a FLOOR seam, **in building space**"* walked each
+run's planned widths forward from the inset — which is the RUN's coordinate.
+It now reads `world.anchorX` and the rotation, and a second test asserts both
+decks put their odd panel in the same half of the building.
+
+### ⚠ A third thing, filed rather than fixed
+
+`includeNailer: true` puts the optional vertical nailer at exactly the
+position `buildCentreNailerStuds` gives `stud_centre_1_exterior`. Every
+standard width returns `["stud_centre_1_exterior x nailer"]`; every width
+returns `[]` with the toggle off, which is the default. No test swept that
+toggle. It is one switch from a part buried inside another, and what should
+happen — replace the stud, slide the nailer, or retire the toggle — is
+Tommy's call.
+
+### Where it is wired
+
+Every seam a wall panel's members are built at: the weight sum, `allInstances`,
+the Shop Fabrication sheets (the stations are in `groupKeyFor`, so two 48in
+panels with different seams cannot share one sheet), the 3D view, the printed
+summary image, and the Panel Editor. **NOT** `FootprintCanvas`'s hover map or
+`shearMembers` — both build members only to ask for a capacity, and neither
+bearing nor shear reads a stud; both say so in a comment.
+
+⚠ **Ground story only**, which is where the stations are derived; and Square
+Bale panelization has its own builder and is not wired for seams.
+
+### Measured end to end
+
+Tiny House: 17 wall + 12 gable + 7 tilted gable + 13 floor + 11 roof + 4
+window header/sill pairs + 3 door headers, 6 safety gaps. $45,269.20. Bearing
+~282,238 lb and shear ~58,172 lb, both unmoved (a seam stud is role `stud`
+and neither capacity counts one). Review Log reads *"8 deck seams inside a
+wall panel have a stud on them"*. Zero console errors.
+
+Gates: 285 files / **5,710 tests** (up 2 files and 19 tests), tsc clean in all
+four packages.
+
+### ⚠ Still open
+
+The deck **safety gaps** in floor and roof runs (he answered *"Yes, floor and
+roof both"*; not built). The second story is out of scope for seam studs —
+its walls stand on the deck of the story below, whose seams nothing surveys.
+Whether a gable tile wants a seam stud is not answered.

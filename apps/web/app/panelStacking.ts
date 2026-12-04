@@ -285,3 +285,78 @@ export function wallBearingPointsFor(input: {
     openingBearingIn: openingBearingIn.slice().sort((a, b) => a - b),
   };
 }
+
+/* ────────────────────────────────────────────────────────────────────────
+   ⚠⚠ **ABSORPTION BY PANEL SURGERY — which deck seams fall INSIDE each
+   wall panel. His 2026-12-03 second ask.**
+
+   > *"Is there a way to make absorption happen to get everything back on
+   > track to the pattern, while placing vertical studs or cripples or
+   > something like that? Connect the seam? ... it's so clever how you can
+   > just embed pieces of wood into panels via panel surgery to do a lot of
+   > work structurally."*
+
+   ⚠ **This is the other half of `reportWallStacking`, and it answers the
+   question that one gives up on.** That function measures whether a wall
+   JOINT lands on a deck seam. When it does not — a 40in door header is the
+   case he named — the seam is still there and still carries a joist; it just
+   falls somewhere inside a panel. This says exactly where, in that panel's
+   own x, so `planSeamStuds` can put a stud at it.
+
+   ⚠ **His rule is "studs/seam", not "seam".** *"the center line between
+   joists/seam of panels of the floor to be vertically lined up with the
+   studs/seam of wall panels"* — a stud satisfies it as well as a joint
+   does, and `MAX_STUD_SPACING_IN`'s own doc comment in panel-catalog has
+   said the same thing since the module was set: *"a stud under every one of
+   those seams is what makes the load path run straight down."*
+   ──────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Per slot, the deck seams that fall inside it, in that slot's own x from
+ * its start edge.
+ *
+ * Returns one array per slot, in the slots' own order, so a caller can index
+ * it by `slotIndexInWall` without carrying a second map.
+ *
+ * ⚠ **A wall only crosses the seams on its OWN axis.** A seam in
+ * `seamStationsIn.x` is a plane perpendicular to x; a wall running along x
+ * crosses every one of them and a wall running along y crosses none. That is
+ * the same fact `DeckBearingReport` records — a deck has seams along one
+ * axis — read from the wall's side instead of the deck's.
+ *
+ * ⚠ **`runStartOffsetIn` is `wallGeometryFor`'s own**, taken rather than
+ * derived: a reflex corner makes a wall LONGER than its `lengthFt` and its
+ * run starts before its own corner.
+ */
+export function seamStudXsForWallSlots(input: {
+  startPointIn: { x: number; y: number };
+  endPointIn: { x: number; y: number };
+  runStartOffsetIn: number;
+  slots: readonly { widthIn: number }[];
+  seamStationsIn: { x: readonly number[]; y: readonly number[] };
+}): number[][] {
+  const dx = input.endPointIn.x - input.startPointIn.x;
+  const dy = input.endPointIn.y - input.startPointIn.y;
+  const axis: PlanAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+  const along = axis === "x" ? dx : dy;
+  const dir = along >= 0 ? 1 : -1;
+  const startAlongIn = axis === "x" ? input.startPointIn.x : input.startPointIn.y;
+  /* Building inches back to this wall's own run coordinate. */
+  const localOf = (buildingIn: number) => dir * (buildingIn - startAlongIn);
+  const stations = (axis === "x" ? input.seamStationsIn.x : input.seamStationsIn.y).map(localOf);
+
+  const out: number[][] = [];
+  let cursorIn = input.runStartOffsetIn;
+  for (const slot of input.slots) {
+    const endIn = cursorIn + slot.widthIn;
+    const from = cursorIn;
+    out.push(
+      stations
+        .filter((localIn) => localIn > from + STACKING_TOLERANCE_IN && localIn < endIn - STACKING_TOLERANCE_IN)
+        .map((localIn) => Number((localIn - from).toFixed(4)))
+        .sort((a, b) => a - b),
+    );
+    cursorIn = endIn;
+  }
+  return out;
+}

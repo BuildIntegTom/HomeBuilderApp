@@ -35,7 +35,7 @@ import { resolveBracedStyle } from "./bracedStyle";
 import { gableTileRoofTopLiftIn, gableWindowCapHeightsIn, gableWindowFit } from "./gableProfilePoints";
 import { computeCrossTiltTakeoff } from "./crossTiltTakeoff";
 import { computeRingRoofTakeoff } from "./ringRoofTakeoff";
-import { standardPanelMembersFor } from "./standardPanelMembers";
+import { standardPanelMembersFor, withSeamStuds } from "./standardPanelMembers";
 import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import PanelLabel from "./PanelLabel";
 import {
@@ -139,6 +139,7 @@ const EMPTY_ID_SET: Set<string> = new Set();
 const EMPTY_GABLE_CROSS_RISE_BY_WALL_ID: Record<string, number> = {};
 const EMPTY_GABLE_PLAN_MITRE_BY_TILE: Record<string, PanelPlanMitre> = {};
 const EMPTY_WALL_PLAN_MITRE_BY_WALL_ID: Record<string, PanelPlanMitre> = {};
+const EMPTY_SEAM_STUD_XS_BY_WALL_ID: Record<string, number[][]> = {};
 
 const EMPTY_GABLE_TILES_BY_WALL_ID: Record<string, { widthIn: number; xStartIn: number; leftEdgeHeightIn: number; rightEdgeHeightIn: number }[]> =
   {};
@@ -247,19 +248,37 @@ function membersForSlot(
    * has nothing at either end but the next panel along.
    */
   planMitreIn: PanelPlanMitre = NO_PANEL_PLAN_MITRE,
+  /**
+   * ⚠ **The deck seams inside this slot, in its own x.** A standard panel
+   * takes them through `standardPanelMembersFor`; a braced one has to be told,
+   * because its builder knows nothing about them and it has no centre nailer
+   * to begin with. Absent — every other slot type, and the second story —
+   * leaves the panel byte-identical to the one this view drew before
+   * 2026-12-03. See `planSeamStuds`.
+   */
+  seamStudXsIn?: readonly number[],
 ): PanelMember[] | null {
   switch (slot.type) {
     case "standard":
       return isSquareBalePanelization
-        ? buildSquareBalePanelMembers(slot.widthIn, thicknessIn, heightIn, includeNailer, squareBaleStudConfig, nailerOffsetIn)
-        : standardPanelMembersFor(slot, slot.widthIn, thicknessIn, heightIn, includeNailer, girtStyle);
+        ? /* ⚠ A Square Bale panel is a whole-bale build at a fixed width and
+             takes no seam studs: its own two studs are the bale's, and there
+             is no straw bay to let a board into. Left alone deliberately. */
+          buildSquareBalePanelMembers(slot.widthIn, thicknessIn, heightIn, includeNailer, squareBaleStudConfig, nailerOffsetIn)
+        : standardPanelMembersFor({ ...slot, seamStudXsIn }, slot.widthIn, thicknessIn, heightIn, includeNailer, girtStyle);
     case "braced": {
       if (isMidWallBandAffected && computeStandardGirtRowCount(heightIn) === 0) {
-        return standardPanelMembersFor(slot, slot.widthIn, thicknessIn, heightIn, includeNailer, girtStyle);
+        return standardPanelMembersFor({ ...slot, seamStudXsIn }, slot.widthIn, thicknessIn, heightIn, includeNailer, girtStyle);
       }
       const defaultStyle = bracingStyleToPatternMirror(bracingStyle);
       const style = resolveBracedStyle(slot, defaultStyle.pattern, defaultStyle.mirrored);
-      return buildBracedPanelMembers(slot.widthIn, thicknessIn, heightIn, includeNailer, style.pattern, style.mirrored, false, girtStyle);
+      return withSeamStuds(
+        buildBracedPanelMembers(slot.widthIn, thicknessIn, heightIn, includeNailer, style.pattern, style.mirrored, false, girtStyle),
+        seamStudXsIn,
+        slot.widthIn,
+        thicknessIn,
+        heightIn,
+      );
     }
     case "column":
       /* ⚠ `slot.widthIn`, for the same reason the corner case below spells
@@ -1101,6 +1120,21 @@ interface Building3DViewProps {
    * given slot takes, from its index alone.
    */
   wallPlanMitreByWallId?: Record<string, PanelPlanMitre>;
+  /**
+   * ⚠⚠ **THE DECK SEAMS INSIDE EACH WALL SLOT** — page.tsx's
+   * `wallSeamStudXs`, handed over rather than re-derived, per wall and indexed
+   * by slot. His 2026-12-03 "absorption" ask: a stud at the seam rather than
+   * at the panel's midpoint. See `planSeamStuds`.
+   *
+   * ⚠ **Handed over, not computed here**, for the reason
+   * `deckPanelTakeoffInput`'s own note gives: the only way two calls to one
+   * pure function can disagree is by being given different inputs, and this
+   * view draws the panels the Shop Fabrication sheets describe.
+   *
+   * Ground story only — the stations are the floor deck's and the roof's.
+   * Absent means every panel is built exactly as it was before that date.
+   */
+  seamStudXsByWallId?: Record<string, number[][]>;
   gableTilesByWallId?: Record<
     string,
     {
@@ -1575,6 +1609,7 @@ export default function Building3DView({
   gableCrossRiseInByWallId = EMPTY_GABLE_CROSS_RISE_BY_WALL_ID,
   gablePlanMitreByTile = EMPTY_GABLE_PLAN_MITRE_BY_TILE,
   wallPlanMitreByWallId = EMPTY_WALL_PLAN_MITRE_BY_WALL_ID,
+  seamStudXsByWallId = EMPTY_SEAM_STUD_XS_BY_WALL_ID,
   gableTilesByWallId = EMPTY_GABLE_TILES_BY_WALL_ID,
   roofEnabled = false,
   boxBeamCoverageByWallId = EMPTY_BOX_BEAM_COVERAGE_BY_WALL_ID,
@@ -1789,11 +1824,13 @@ export default function Building3DView({
             wallPlanMitreByWallId[box.wallId] ?? NO_PANEL_PLAN_MITRE,
             box.slotIndex,
           ),
+          seamStudXsByWallId[box.wallId]?.[box.slotIndex],
         ),
       })),
     [
       slotBoxes,
       wallPlanMitreByWallId,
+      seamStudXsByWallId,
       thicknessIn,
       includeNailer,
       girtStyle,

@@ -103,6 +103,43 @@ export interface DeckOpeningGirt {
   spanIn: number;
 }
 
+/**
+ * ⚠⚠ **EVERY DECK SEAM, IN BUILDING INCHES, by the axis it is measured
+ * along** — what a wall panel needs in order to put a stud under one.
+ *
+ * > *"Is there a way to make absorption happen to get everything back on
+ * > track to the pattern, while placing vertical studs or cripples ...
+ * > Connect the seam?"* — Tommy, 2026-12-03
+ *
+ * ⚠ **A seam is a panel EDGE, and both edges of every panel are in here.**
+ * A wall panel's own edge coinciding with one is the good case, not a
+ * duplicate to filter: `planSeamStuds` skips a station on its own edge
+ * because the panel JOINT carries it, so the two lists are read together and
+ * neither has to know about the other.
+ *
+ * ⚠⚠ **FLOOR AND ROOF BOTH, AND BUILDING THIS LIST IS HOW THEY WERE
+ * CAUGHT DISAGREEING.** The roof's `runStartInsetIn` (2026-12-02) made its
+ * run begin on the building's grid rather than at its own gable inset, and
+ * its own comment claims the field *"lands on the floor's own seams"*. It
+ * did not: a roof plane's run DIRECTION comes from that plane's winding, so
+ * the floor laid the 24in module up from x=0 while the roof laid it down
+ * from the far gable wall, and the two leftovers landed at opposite ends of
+ * the building. Measured here on the Tiny House: **24 stations in two
+ * interleaved families 17in apart**, sharing only the run's own two ends.
+ * `leftoverAtRunStart` closes it, and this list is now 14 stations with
+ * every roof seam on a floor seam. `planSeamStuds` dedupes them, so one
+ * stud serves both; where a building ever makes them differ again, each
+ * gets its own.
+ *
+ * ⚠ A roof plane whose eave is not axis-aligned contributes nothing: its
+ * run coordinate is a projection rather than a position, which is the same
+ * reason `clipRoofBandPanels` refuses to cut one.
+ */
+export interface DeckSeamStations {
+  x: number[];
+  y: number[];
+}
+
 export interface DeckPanelTakeoffInstance {
   /** Stable id, and the same one the 3D view uses for its React keys. */
   id: string;
@@ -264,6 +301,17 @@ export interface DeckPanelTakeoff {
   openingGirts: DeckOpeningGirt[];
   /** Whether the caller asked for them at all — see `openingGirts`. */
   openingGirtsRequested: boolean;
+  /**
+   * ⚠⚠ **Where the walls above and below have to put a stud** — see
+   * `DeckSeamStations`. Sorted, deduped to the 1/8in grid's own precision.
+   */
+  seamStationsIn: DeckSeamStations;
+}
+
+/** Sorted, and deduped at the 1/8in grid's own precision — a floor seam and
+ *  a roof seam at the same station are one place to put a stud, not two. */
+function dedupeStationsIn(stationsIn: readonly number[]): number[] {
+  return Array.from(new Set(stationsIn.map((v) => Number(v.toFixed(4))))).sort((a, b) => a - b);
 }
 
 export interface DeckPanelTakeoffInput {
@@ -342,6 +390,7 @@ const EMPTY: DeckPanelTakeoff = {
   coverageSqFt: { floor: 0, roof: 0 },
   openingGirts: [],
   openingGirtsRequested: false,
+  seamStationsIn: { x: [], y: [] },
 };
 
 /** The girt signature, so two panels group together only if a shop would cut
@@ -737,6 +786,9 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
      the single bridging bite it always was. See
      `DeckPanelCut.straddlesHoleEdge`. */
   const floorStraddleNames: string[] = [];
+  /* ⚠ **Both edges of every deck panel, in building inches.** Filled by the
+     floor block and the roof block alike — see `DeckSeamStations`. */
+  const seamStationsIn: DeckSeamStations = { x: [], y: [] };
   {
     const { spanFt, runFt, axis } = footprintSpanAndRun(footprint);
     /* ⚠ **WHERE THE RUN HAS TO LAND A JOINT**, so that no panel straddles a
@@ -799,9 +851,16 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           spanIn: placed.spanIn,
           plan,
         });
+        /* ⚠ **The RUN axis is the one the span is NOT on**, and the run is
+           measured from the low end of it — the same convention
+           `openingGirtStationsForDeck` reads (`acrossRunIn` is a position
+           along the run, measured from `minX`/`minY`). */
+        const floorRunAxis: "x" | "y" = axis === "y" ? "x" : "y";
+        const floorRunOriginIn = (floorRunAxis === "x" ? deckBounds.minX : deckBounds.minY) * IN_PER_FT;
         for (const p of placed.placements) {
           const planned = plan.instances[p.index]!;
           const cut = cuts[p.index];
+          seamStationsIn[floorRunAxis].push(floorRunOriginIn + p.atIn, floorRunOriginIn + p.atIn + p.widthIn);
           /* ⚠⚠ **ONE PLANNED PANEL CAN BE MORE THAN ONE REAL PANEL, and a
              courtyard is why.** A station through a ring crosses the outer
              wall, the ring, the open court, the ring again and the far wall,
@@ -1068,6 +1127,15 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
                drops the edge panel that has nothing to sit under and the
                run's field lands on the floor's own seams. */
             runStartInsetIn: roofGableEndInsetIn,
+            /* ⚠⚠ **AND ITS LEFTOVER GOES AT THE BUILDING'S FAR END, not at
+               this run's — see `leftoverAtRunStart`.** A roof plane's run
+               direction comes from that plane's own winding (`spanPointsInward`
+               above), not from the building's grid, so on a plain shed this run
+               starts at the HIGH coordinate and walks down while the floor
+               walks up from the low one. Both obeyed the inset and their
+               leftovers still landed at opposite ends, which put every interior
+               roof seam 17in off the floor seam under it on the Tiny House. */
+            leftoverAtRunStart: runSign === -1,
             pitchIn12: roofPitchIn12,
             ...(cutThisPlane && cornerSplitsIn.length > 0
               ? {
@@ -1206,6 +1274,13 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           /* The inset is where the row STARTS, so a panel's distance into the
              building is its distance along the plan plus that inset. */
           const alongFt = (roofGableEndInsetIn + planned.atIn) / IN_PER_FT;
+          /* ⚠ Only an axis-aligned eave has a run coordinate that IS a
+             position; a diagonal one would project. Same gate the band clip
+             uses, and for the same reason. */
+          if (eaveIsAxisAligned) {
+            const atIn = runOriginFt * IN_PER_FT + runSign * planned.atIn;
+            seamStationsIn[runAxis].push(atIn, atIn + runSign * planned.widthIn);
+          }
           push(
             {
               id: `roof-${planeIndex}-${slopeBandIndex}-${i}`,
@@ -1301,5 +1376,9 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     coverageSqFt: { floor: floorCoverageSqFt, roof: roofCoverageSqFt },
     openingGirts: openingGirtStations,
     openingGirtsRequested: wallSlotsByWallId !== undefined && primaryCornerIds !== undefined,
+    seamStationsIn: {
+      x: dedupeStationsIn(seamStationsIn.x),
+      y: dedupeStationsIn(seamStationsIn.y),
+    },
   };
 }

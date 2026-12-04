@@ -106,6 +106,17 @@ export interface PanelInstance {
    * slotIndexInWall, since they're stacked in elevation, not sequential
    * in plan. */
   slotIndexInWall: number;
+  /**
+   * ⚠⚠ **The deck seams that fall inside this panel, in its own x from
+   * its start edge** — his 2026-12-03 ask, carried on the instance so the
+   * shop sheet, the cut list, the weight and the 3D view all build the same
+   * panel. See `planSeamStuds` and `seamStudXsForWallSlots`.
+   *
+   * Absent on every panel type but `standard` and `braced`, and absent
+   * whenever the caller hands over no stations — which is byte-identical to
+   * every panel this app built before that date.
+   */
+  seamStudXsIn?: number[];
   /** Only set for "header"/"sill" instances — which opening type produced
    * them ("window" or "door"), since both collapse into the same
    * `panelType` ("header") otherwise. Lets a caller pick a door-header vs.
@@ -409,6 +420,24 @@ export function allPanelInstances(
    * panel. See `interiorBearingWallBuilds`.
    */
   interiorBearingWallsByWallId?: Record<string, { panelTopIn: number; courseMaxHeightIn: number }>,
+  /**
+   * ⚠⚠ **The deck seams inside each wall slot** — per wall, indexed by
+   * `slotIndexInWall`, in that slot's own x. His 2026-12-03 "absorption"
+   * ask; see `seamStudXsForWallSlots` and `planSeamStuds`.
+   *
+   * ⚠ **Read INSIDE `pushInstance` rather than threaded through its
+   * twenty-five positionals**, which it can do because `wallId` and
+   * `slotIndexInWall` are already two of them. One lookup, every instance, no
+   * call site changed.
+   *
+   * ⚠ **Only `standard` and `braced` instances take it**, and that is a
+   * correctness gate rather than a shortcut: a GABLE instance's
+   * `slotIndexInWall` is its tile's index in the gable row, not a wall slot's,
+   * so handing it this wall's slot list would stamp one panel's seams onto a
+   * different panel. A gable tile's own seams are a separate question and are
+   * not answered here.
+   */
+  seamStudXsByWallId?: Record<string, number[][]>,
 ): PanelInstance[] {
   const instances: PanelInstance[] = [];
   /* ⚠ Keyed on the SERIES label, not the compass direction, so an interior
@@ -449,6 +478,10 @@ export function allPanelInstances(
   ) => {
     counters[direction] = (counters[direction] ?? 0) + 1;
     const indexInSeries = counters[direction]!;
+    const seamStudXsIn =
+      panelType === "standard" || panelType === "braced"
+        ? seamStudXsByWallId?.[wallId]?.[slotIndexInWall]
+        : undefined;
     instances.push({
       // NO HYPHEN — Tommy, 2026-09-24: "I have spray paint stencils in the
       // shop, and there is no huphen stencil. So let's drop the hyphen."
@@ -477,6 +510,7 @@ export function allPanelInstances(
       ...(braceFigure !== undefined && { braceFigure }),
       ...(editedMembers !== undefined && { editedMembers }),
       ...(panelName !== undefined && { panelName }),
+      ...(seamStudXsIn !== undefined && seamStudXsIn.length > 0 && { seamStudXsIn }),
       ...(bigHeader?.heightIn !== undefined && { bigHeaderHeightIn: bigHeader.heightIn }),
       ...(bigHeader !== undefined && { includeSillOnBigHeader: bigHeader.includeSill }),
       ...(gablePeakApex !== undefined && {

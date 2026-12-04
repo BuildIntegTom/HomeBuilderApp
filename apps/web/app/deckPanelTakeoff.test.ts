@@ -246,31 +246,83 @@ describe("one takeoff, so a sheet and a drawing describe the same panel", () => 
    * end), and the floor's in-between seams are the ones that land on a wall
    * panel's middle — so "every roof seam is a floor seam" is the real rule
    * and a literal list would only pin this one fixture.
+   *
+   * ⚠⚠ **THIS TEST MEASURED RUN COORDINATES AND CLAIMED BUILDING SPACE,
+   * AND IT PASSED ON A BUILDING THAT WAS OFF-GRID — corrected 2026-12-03.**
+   * It walked each run's widths forward from `DEPTH_IN`, which assumes every
+   * run goes the same way the floor does. **A roof plane's run direction
+   * comes from that plane's own winding**, so a gable roof has one plane
+   * running each way, and the backward one's seams were `runLength mod field`
+   * off the floor's while this assertion read them as exact. It is the family
+   * `AGENTS.md` records twice over: a comment (here, a title) that states the
+   * intent while the line below it measures something else. It now reads each
+   * panel's `world` anchor, which is where the part actually is.
    */
   it("⚠⚠ every ROOF seam lands on a FLOOR seam, in building space", () => {
     const takeoff = computeDeckPanelTakeoff(input());
-    const seamsIn = (runIndex: number, offsetIn: number) => {
-      let atIn = offsetIn;
-      return takeoff.instances
-        .filter((i) => i.runIndex === runIndex)
-        .map((i) => +(atIn += i.widthIn).toFixed(6))
-        .slice(0, -1); // the run's far end is the building, not a seam
+    /** A panel's two edges along the run, in BUILDING inches on the run's own
+     *  axis — read off the placement, not off the plan. */
+    const seamsIn = (runIndex: number) => {
+      const out: number[] = [];
+      for (const i of takeoff.instances.filter((x) => x.runIndex === runIndex)) {
+        const alongX = Math.abs(Math.cos(i.world.rotationRad)) >= Math.abs(Math.sin(i.world.rotationRad));
+        const at0 = (alongX ? i.world.anchorX : i.world.anchorZ) * IN_PER_FT;
+        const sign = (alongX ? Math.cos(i.world.rotationRad) : Math.sin(i.world.rotationRad)) >= 0 ? 1 : -1;
+        out.push(+at0.toFixed(6), +(at0 + sign * i.widthIn).toFixed(6));
+      }
+      return out;
     };
     const floorRun = takeoff.runs.find((r) => r.kind === "floor");
     expect(floorRun).toBeDefined();
-    /* A floor run IS the building, so it starts at 0. */
-    const floorSeams = new Set(seamsIn(floorRun!.index, 0));
+    const floorSeams = new Set(seamsIn(floorRun!.index));
     expect(floorSeams.size).toBeGreaterThan(4);
 
     const roofRuns = takeoff.runs.filter((r) => r.kind === "roof");
     expect(roofRuns.length).toBeGreaterThan(0);
     for (const run of roofRuns) {
-      /* The roof run begins `roofGableEndInsetIn` along the eave — the same
-         DEPTH_IN this fixture passes. */
-      const roof = seamsIn(run.index, DEPTH_IN);
+      const roof = seamsIn(run.index);
       expect(roof.length, `roof run ${run.index} has seams`).toBeGreaterThan(0);
-      const offGrid = roof.filter((s) => !floorSeams.has(s));
+      const offGrid = [...new Set(roof.filter((s) => !floorSeams.has(s)))];
       expect(offGrid, `roof run ${run.index}: seams that are not floor seams`).toEqual([]);
+    }
+  });
+
+  /**
+   * ⚠⚠ **AND THE LEFTOVER IS AT THE SAME END OF THE BUILDING ON BOTH
+   * DECKS, which is the clause that was missing.**
+   *
+   * `gridOriginEndFor` states the rule in two parts — same start, same
+   * leftover end — and `runStartInsetIn` only answered the first. Asserted
+   * on the odd panel's own position rather than on its index in the plan,
+   * because its index is exactly what moved.
+   */
+  it("⚠ both decks put their odd panel at the same end of the building", () => {
+    const takeoff = computeDeckPanelTakeoff(input());
+    /** The midpoint, in building inches along the run axis, of the one panel
+     *  that is neither a field panel nor an edge panel. */
+    const oddMidpointIn = (runIndex: number): number | null => {
+      for (const i of takeoff.instances.filter((x) => x.runIndex === runIndex)) {
+        if (i.role !== "remainder") continue;
+        const alongX = Math.abs(Math.cos(i.world.rotationRad)) >= Math.abs(Math.sin(i.world.rotationRad));
+        const at0 = (alongX ? i.world.anchorX : i.world.anchorZ) * IN_PER_FT;
+        const sign = (alongX ? Math.cos(i.world.rotationRad) : Math.sin(i.world.rotationRad)) >= 0 ? 1 : -1;
+        return at0 + (sign * i.widthIn) / 2;
+      }
+      return null;
+    };
+    const floorRun = takeoff.runs.find((r) => r.kind === "floor")!;
+    const floorOdd = oddMidpointIn(floorRun.index);
+    /* Non-vacuity: a run that divides evenly has no odd panel and this test
+       would assert nothing at all. */
+    expect(floorOdd, "the fixture's floor run has no leftover panel").not.toBeNull();
+
+    for (const run of takeoff.runs.filter((r) => r.kind === "roof")) {
+      const roofOdd = oddMidpointIn(run.index);
+      if (roofOdd === null) continue;
+      /* Same HALF of the building, which is all "the same end" can mean when
+         the two runs are different lengths. */
+      const mid = takeoff.runs.find((r) => r.kind === "floor")!.runIn / 2;
+      expect(roofOdd > mid, `roof run ${run.index} leftover at ${roofOdd.toFixed(1)}in`).toEqual(floorOdd! > mid);
     }
   });
 

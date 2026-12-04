@@ -5,6 +5,7 @@ export * from "./componentSchema";
 export * from "./panelMemberHelpers";
 export * from "./panelPlanMitre";
 export * from "./standardPanelMembers";
+export * from "./seamStudMembers";
 export * from "./floorRoofPanelMembers";
 export * from "./roofBraceMembers";
 export * from "./roofZigzagBracing";

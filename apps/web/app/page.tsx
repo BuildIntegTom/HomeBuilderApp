@@ -242,6 +242,7 @@ import {
   buildBigHeaderMembers,
   bracePairAddedMembers,
   buildBracedPanelMembers,
+  planSeamStuds,
   DEFAULT_GIRT_STYLE,
   GIRT_WEB_PLY_SPEC,
   GIRT_WEB_THICK_PLY_SPEC,
@@ -519,6 +520,11 @@ type PanelMemberSource = Pick<
      per-tile lookup on. Arrives here for free, like `wallId`: all four call
      sites already hand over the instance. */
   | "slotIndexInWall"
+  /* The deck seams inside this panel — his 2026-12-03 "absorption" ask.
+     Arrives here for the same reason the two above do: every call site
+     already hands over the instance, and the per-type NOMINAL path has no
+     wall and therefore no seams. See `planSeamStuds`. */
+  | "seamStudXsIn"
 >;
 import { shearMembersFor } from "./shearMembers";
 import {
@@ -561,7 +567,8 @@ import { computeCrossTiltTakeoff, crossTiltWallIdsFor, type CrossTiltTakeoffInpu
 import { computeRingRoofTakeoff } from "./ringRoofTakeoff";
 import { isGablePeakColumn } from "./panelInstances";
 import { applyDrawTimeBracing } from "./drawTimeBracing";
-import { standardPanelMembersFor } from "./standardPanelMembers";
+import { standardPanelMembersFor, withSeamStuds } from "./standardPanelMembers";
+import { seamStudXsForWallSlots } from "./panelStacking";
 import HomePage from "./HomePage";
 import { pitchFromStoredRiseFt, riseFtForPitch, roofFormFromProfilePositions } from "./roofPitchFromRise";
 import { footprintForPlan, type StarterPlan } from "./starterTemplates";
@@ -9423,45 +9430,6 @@ export default function LayoutEditor() {
     );
   }, [stories, thicknessIn, densityLbFt3, roofBearingModel]);
 
-  // Summed from each real instance's own member geometry (not a flat
-  // per-panel constant multiplied by count) — the only way a braced
-  // panel's diagonal braces/connector (real trapezoid-cut length, per
-  // bracingStyle) actually count toward the project's wood weight total
-  // (Tommy: "make sure trapezoid pieces... have wood weight... that fill
-  // into project totals"). Same per-story summing as strawWeight above,
-  // since wood weight is height-dependent too.
-  const totalWoodWeightKg = useMemo(() => {
-    /* ⚠ **Per wall since B34 stride 3b**, for the same reason `strawWeight`
-       above is: a roof-bearing dividing wall's panels are built to the plate
-       under the roof, and its girt rows, studs and skins are all height-
-       driven. Built at the story height, a 20ft wall came out with an 8ft
-       wall's lumber in it. */
-    const bearingTopInFor = (storyIndex: number, wallId: string): number | undefined =>
-      (roofBearingModel.story === "ground" ? storyIndex === 0 : roofBearingModel.story === "second" && storyIndex === 1)
-        ? roofBearingModel.byWallId[wallId]?.panelTopIn
-        : undefined;
-    return stories.reduce((sum, story, storyIndex) => {
-      return (
-        sum +
-        Object.entries(story.wallSlots)
-          .flatMap(([wallId, slots]) => slots.map((sl) => ({ slot: sl, heightIn: bearingTopInFor(storyIndex, wallId) ?? story.wallHeightFt * 12 })))
-          .filter(({ slot }) => slot.type === "standard" || slot.type === "braced")
-          .reduce((acc, { slot: s, heightIn }) => {
-            let members: PanelMember[];
-            if (s.type === "braced") {
-              const style = resolveBracedStyle(s, defaultBracePattern, defaultBracedMirrored);
-              members = buildBracedPanelMembers(s.widthIn, thicknessIn, heightIn, includeNailer, style.pattern, style.mirrored, false, girtStyle);
-            } else {
-              members = standardPanelMembersFor(s, s.widthIn, thicknessIn, heightIn, includeNailer, girtStyle);
-            }
-            return acc + computeMemberSetWoodWeight(members).weightKg;
-          }, 0)
-      );
-    }, 0);
-  }, [stories, thicknessIn, includeNailer, girtStyle, defaultBracePattern, defaultBracedMirrored, roofBearingModel]);
-  // The project's own total weight is assembled further down, right after
-  // the spanning-header fabrication groups it now also has to include — see
-  // `totalWeightKg` there.
 
   /**
    * ⚠ **The inputs to the ONE floor and roof panel takeoff, in one place
@@ -9515,6 +9483,134 @@ export default function LayoutEditor() {
   );
 
   const deckPanelTakeoff = useMemo(() => computeDeckPanelTakeoff(deckPanelTakeoffInput), [deckPanelTakeoffInput]);
+
+  /**
+   * ⚠⚠ **WHICH DECK SEAMS FALL INSIDE EACH WALL PANEL — his
+   * 2026-12-03 "absorption" ask, answered with wood rather than with a
+   * re-tile.**
+   *
+   * > *"Is there a way to make absorption happen to get everything back on
+   * > track to the pattern, while placing vertical studs or cripples or
+   * > something like that? Connect the seam? ... it's so clever how you can
+   * > just embed pieces of wood into panels via panel surgery to do a lot of
+   * > work structurally."*
+   *
+   * ⚠ **THE RULE WAS ALREADY WRITTEN AND ONLY HALF BUILT.**
+   * `MAX_STUD_SPACING_IN`'s own doc comment in panel-catalog says *"a stud
+   * under every one of those seams is what makes the load path run straight
+   * down instead of through a top plate in bending"* — and
+   * `buildCentreNailerStuds` puts that stud at the panel's MIDPOINT, which is
+   * the seam only for as long as the panel's own edges sit on the grid. A
+   * 40in door header knocks the run off the module and the two part company:
+   * the nailer stands where no joist lands and the joist lands on straw.
+   *
+   * ⚠ **It is declared HERE because it needs the takeoff**, which is why
+   * `totalWoodWeightKg` moved down to sit below it — that sum walks the
+   * standard and braced SLOTS and so has to see the seam studs' wood too.
+   * Nothing between the two places read it.
+   *
+   * ⚠ **GROUND STORY ONLY, and that is a scope rather than an oversight.**
+   * These stations are the floor deck's and the roof's, which are below and
+   * above the building; a second story's own floor is not panelised by this
+   * app yet. A second-story wall therefore keeps the centre nailer it has
+   * always had, and the Review Log says so rather than leaving a reader to
+   * assume the whole building was surveyed.
+   */
+  const wallSeamStudXs = useMemo(() => {
+    const out: Record<string, number[][]> = {};
+    if (!footprint) return out;
+    const seamStationsIn = deckPanelTakeoff.seamStationsIn;
+    if (seamStationsIn.x.length === 0 && seamStationsIn.y.length === 0) return out;
+    for (const wall of footprint.walls) {
+      const slots = overlayWallSlots[wall.id];
+      if (!slots || slots.length === 0) continue;
+      /* ⚠ `wallGeometryFor`'s own `runStartOffsetIn`, taken rather than
+         derived — a reflex corner makes a wall LONGER than its `lengthFt`
+         and its run starts BEFORE its own corner. The same read
+         `openingGirtStationsForDeck` makes, for the same reason. */
+      /* ⚠ **The PURE one, not the component-body wrapper.** A function
+         declared in the body is a new value every render, so reading it from
+         a memo grows a missing dependency and `exhaustive-deps` may never
+         rise — AGENTS.md records that trap twice. The run stops are passed
+         explicitly instead and listed as a dep. */
+      const geo = wallGeometryForPure(
+        footprint,
+        wall.id,
+        primaryCornerIds,
+        leastAccessibleCorner,
+        thicknessIn,
+        wallRunStopsByWallId,
+      );
+      const startCorner = footprint.corners.find((c) => c.id === wall.startCorner)?.point;
+      const endCorner = footprint.corners.find((c) => c.id === wall.endCorner)?.point;
+      if (!geo || !startCorner || !endCorner) continue;
+      out[wall.id] = seamStudXsForWallSlots({
+        startPointIn: { x: startCorner.x * 12, y: startCorner.y * 12 },
+        endPointIn: { x: endCorner.x * 12, y: endCorner.y * 12 },
+        runStartOffsetIn: geo.runStartOffsetIn,
+        slots,
+        seamStationsIn,
+      });
+    }
+    return out;
+  }, [footprint, overlayWallSlots, thicknessIn, primaryCornerIds, leastAccessibleCorner, wallRunStopsByWallId, deckPanelTakeoff]);
+
+  // Summed from each real instance's own member geometry (not a flat
+  // per-panel constant multiplied by count) — the only way a braced
+  // panel's diagonal braces/connector (real trapezoid-cut length, per
+  // bracingStyle) actually count toward the project's wood weight total
+  // (Tommy: "make sure trapezoid pieces... have wood weight... that fill
+  // into project totals"). Same per-story summing as strawWeight above,
+  // since wood weight is height-dependent too.
+  const totalWoodWeightKg = useMemo(() => {
+    /* ⚠ **Per wall since B34 stride 3b**, for the same reason `strawWeight`
+       above is: a roof-bearing dividing wall's panels are built to the plate
+       under the roof, and its girt rows, studs and skins are all height-
+       driven. Built at the story height, a 20ft wall came out with an 8ft
+       wall's lumber in it. */
+    const bearingTopInFor = (storyIndex: number, wallId: string): number | undefined =>
+      (roofBearingModel.story === "ground" ? storyIndex === 0 : roofBearingModel.story === "second" && storyIndex === 1)
+        ? roofBearingModel.byWallId[wallId]?.panelTopIn
+        : undefined;
+    return stories.reduce((sum, story, storyIndex) => {
+      return (
+        sum +
+        Object.entries(story.wallSlots)
+          .flatMap(([wallId, slots]) =>
+            slots.map((sl, slotIndex) => ({
+              slot: sl,
+              heightIn: bearingTopInFor(storyIndex, wallId) ?? story.wallHeightFt * 12,
+              /* ⚠ **The seam studs weigh something, and this is the sum that
+                 carries standard and braced.** Ground story only — see
+                 `wallSeamStudXs`. Leaving them out here would have bought the
+                 wood in Material Totals (`allRealPanelBuild`) and never
+                 weighed it. */
+              seamStudXsIn: storyIndex === 0 ? wallSeamStudXs[wallId]?.[slotIndex] : undefined,
+            })),
+          )
+          .filter(({ slot }) => slot.type === "standard" || slot.type === "braced")
+          .reduce((acc, { slot: s, heightIn, seamStudXsIn }) => {
+            let members: PanelMember[];
+            if (s.type === "braced") {
+              const style = resolveBracedStyle(s, defaultBracePattern, defaultBracedMirrored);
+              members = withSeamStuds(
+                buildBracedPanelMembers(s.widthIn, thicknessIn, heightIn, includeNailer, style.pattern, style.mirrored, false, girtStyle),
+                seamStudXsIn,
+                s.widthIn,
+                thicknessIn,
+                heightIn,
+              );
+            } else {
+              members = standardPanelMembersFor({ ...s, seamStudXsIn }, s.widthIn, thicknessIn, heightIn, includeNailer, girtStyle);
+            }
+            return acc + computeMemberSetWoodWeight(members).weightKg;
+          }, 0)
+      );
+    }, 0);
+  }, [stories, thicknessIn, includeNailer, girtStyle, defaultBracePattern, defaultBracedMirrored, roofBearingModel, wallSeamStudXs]);
+  // The project's own total weight is assembled further down, right after
+  // the spanning-header fabrication groups it now also has to include — see
+  // `totalWeightKg` there.
 
   /** How many bands one roof plane is built in — 1 on every roof without an
    *  interior wall under it, which is every roof before B34 stride 3c. Read
@@ -9870,6 +9966,11 @@ export default function LayoutEditor() {
                building, where the roof bears on the second story's copy of
                these walls and this one carries a floor instead. */
             groundInteriorBearingWalls,
+            /* ⚠ **A stud under every deck seam inside a panel** — his
+               2026-12-03 "absorption" ask. Ground story only: these stations
+               are the floor deck's and the roof's, and a second story's own
+               floor is not panelised by this app yet. See `wallSeamStudXs`. */
+            wallSeamStudXs,
           )
         : [],
     [
@@ -9883,6 +9984,7 @@ export default function LayoutEditor() {
       maxPanelHeightIn,
       gableEaveHeightIn,
       groundInteriorBearingWalls,
+      wallSeamStudXs,
     ],
   );
 
@@ -10260,9 +10362,19 @@ export default function LayoutEditor() {
             ? buildSquareBalePanelMembers(inst.widthIn, thicknessIn, instHeightIn, includeNailer, squareBaleStudConfig, nailerOffsetIn)
             : standardPanelMembersFor(inst, inst.widthIn, thicknessIn, instHeightIn, includeNailer, girtStyle)
           : inst.panelType === "braced"
-            ? (({ pattern, mirrored }) =>
-                buildBracedPanelMembers(inst.widthIn, thicknessIn, instHeightIn, includeNailer, pattern, mirrored, false, girtStyle))(
-                resolveBracedStyle(inst, defaultBracePattern, defaultBracedMirrored),
+            ? /* ⚠ The seam studs are part of this panel's plywood area and
+                 board feet, exactly as its diagonals are. A braced panel has
+                 no centre nailer at all, so a seam inside one had nothing on
+                 it before 2026-12-03. */
+              withSeamStuds(
+                (({ pattern, mirrored }) =>
+                  buildBracedPanelMembers(inst.widthIn, thicknessIn, instHeightIn, includeNailer, pattern, mirrored, false, girtStyle))(
+                  resolveBracedStyle(inst, defaultBracePattern, defaultBracedMirrored),
+                ),
+                inst.seamStudXsIn,
+                inst.widthIn,
+                thicknessIn,
+                instHeightIn,
               )
             : inst.panelType === "column"
               ? /* ⚠ This instance's REAL width, the same correction the corner
@@ -10877,15 +10989,26 @@ export default function LayoutEditor() {
     const base = panelTypeId === "standard"
       ? standardPanelMembersFor(source ?? {}, widthIn, thicknessIn, heightIn, includeNailer, girtStyle)
       : panelTypeId === "braced"
-        ? buildBracedPanelMembers(
+        ? /* ⚠ Seam studs on the shop sheet too — the standard branch above
+             gets them through `standardPanelMembersFor`, and a braced panel
+             has to be told, since its builder knows nothing about them.
+             `source` is absent on the per-type NOMINAL path, which has no
+             wall and therefore no seams, and that is right. */
+          withSeamStuds(
+            buildBracedPanelMembers(
+              widthIn,
+              thicknessIn,
+              heightIn,
+              includeNailer,
+              bracedPatternOverride ?? defaultBracePattern,
+              bracedMirroredOverride ?? defaultBracedMirrored,
+              false,
+              girtStyle,
+            ),
+            source?.seamStudXsIn,
             widthIn,
             thicknessIn,
             heightIn,
-            includeNailer,
-            bracedPatternOverride ?? defaultBracePattern,
-            bracedMirroredOverride ?? defaultBracedMirrored,
-            false,
-            girtStyle,
           )
         : panelTypeId === "column"
           ? /* ⚠ **A column in the GABLE ROW is a Gable Peak Panel** — the one
@@ -11687,6 +11810,18 @@ export default function LayoutEditor() {
       // piece, above-band piece, and an unrelated full-height copy of the
       // same width never merge onto one Shop Fab page.
       const parts = [panelTypeId, inst.widthIn.toFixed(3), (inst.heightOverrideIn ?? -1).toFixed(3)];
+      /* ⚠⚠ **AND ITS SEAM STUDS — 2026-12-03.** Two 48in panels on the
+         same wall can now hold DIFFERENT members: one whose deck seams land
+         on its own edges and centre nailer, and one past a 40in door header
+         whose seams fall at 16in and 40in and therefore carry two more studs.
+         Without this they share one Shop Fabrication sheet and half of them
+         get built wrong — the same family of defect as the corner panel's
+         plan mitre and the Big Header's height, both recorded in AGENTS.md.
+         The STATIONS are the key and not their count: 16/40 and 8/32 are two
+         different panels. */
+      if (inst.seamStudXsIn !== undefined && inst.seamStudXsIn.length > 0) {
+        parts.push(`seam:${inst.seamStudXsIn.map((x) => x.toFixed(3)).join(",")}`);
+      }
       /* B33 — `heightOverrideIn` is already in `parts` above, but a Big
          Header's height is not that field (see `bigHeaderHeightIn`), so
          without this two Big Headers of the same width and different heights
@@ -15138,6 +15273,136 @@ export default function LayoutEditor() {
     ];
   }, [deckPanelTakeoff]);
 
+  /**
+   * ⚠⚠ **WHAT CONNECTS A WALL PANEL TO THE DECK SEAM UNDER IT — the
+   * ABSORPTION half of his 2026-12-03 ask.**
+   *
+   * > *"Is there a way to make absorption happen to get everything back on
+   * > track to the pattern, while placing vertical studs or cripples or
+   * > something like that? Connect the seam? ... it's so clever how you can
+   * > just embed pieces of wood into panels via panel surgery to do a lot of
+   * > work structurally."*
+   *
+   * ⚠ **The RULE was already written here and only half built.**
+   * `MAX_STUD_SPACING_IN`'s own doc comment says 24in is *"equal to the
+   * floor/roof panel module on purpose ... a stud under every one of those
+   * seams is what makes the load path run straight down instead of through a
+   * top plate in bending."* `buildCentreNailerStuds` puts that stud at the
+   * panel's MIDPOINT, which IS the seam only while the panel's own edges sit
+   * on the grid. A 40in door knocks the run off the module and the two part
+   * company — and nothing said so.
+   *
+   * ⚠ **It has to distinguish "no seam was unmet" from "nobody
+   * surveyed", exactly as the girt entry above does.** An empty placement
+   * list means either, and reading it alone would let the whole feature
+   * unwire itself and still read as fine.
+   */
+  const seamStudReviewEntries = useMemo(() => {
+    /* ⚠ Square Bale is its own panelization with its own builder, and it
+       is not wired for seams — see `Building3DView`'s standard branch. Say
+       nothing rather than describe studs that are not there. */
+    if (isSquareBalePanelization) return [];
+    const surveyed = allInstances.filter(
+      (inst) =>
+        (inst.panelType === "standard" || inst.panelType === "braced") &&
+        inst.seamStudXsIn !== undefined &&
+        inst.seamStudXsIn.length > 0,
+    );
+    if (surveyed.length === 0) return [];
+    const counts = { met: 0, pair: 0, single: 0, cripples: 0, refused: 0 };
+    let pieces = 0;
+    const refusals = new Set<string>();
+    const wallIds = new Set<string>();
+    for (const inst of surveyed) {
+      const instHeightIn = inst.heightOverrideIn ?? heightIn;
+      /* ⚠ The UN-seamed list, which is what the plan is read against. Asking
+         `planSeamStuds` about an already-seamed panel answers "met" every
+         time — that is the idempotence the feature relies on, and it makes
+         the seamed list useless as a report. */
+      const base =
+        inst.panelType === "braced"
+          ? (({ pattern, mirrored }) =>
+              buildBracedPanelMembers(inst.widthIn, thicknessIn, instHeightIn, includeNailer, pattern, mirrored, false, girtStyle))(
+              resolveBracedStyle(inst, defaultBracePattern, defaultBracedMirrored),
+            )
+          : standardPanelMembersFor(
+              { ...inst, seamStudXsIn: undefined },
+              inst.widthIn,
+              thicknessIn,
+              instHeightIn,
+              includeNailer,
+              girtStyle,
+            );
+      const plan = planSeamStuds({
+        members: base,
+        widthIn: inst.widthIn,
+        depthIn: thicknessIn,
+        heightIn: instHeightIn,
+        seamXsIn: inst.seamStudXsIn ?? [],
+      });
+      wallIds.add(inst.wallId);
+      pieces += plan.addedCount;
+      for (const p of plan.placements) {
+        counts[p.outcome] += 1;
+        if (p.outcome === "refused" && p.reason !== undefined) refusals.add(p.reason);
+      }
+    }
+    const added = counts.pair + counts.single + counts.cripples;
+    const walls = [...wallIds].sort().join(", ");
+    return [
+      {
+        label:
+          added > 0
+            ? `${added} deck seam${added === 1 ? "" : "s"} inside a wall panel ${added === 1 ? "has" : "have"} a stud on ${added === 1 ? "it" : "them"}`
+            : "Every deck seam inside a wall panel already had a vertical on it",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `A floor or roof deck's panels are laid side by side, so the line between two of them is a seam that runs ` +
+          `up the wall above it. The app's own stud spacing is set to the deck module for this reason — a stud on ` +
+          `every seam is what makes the load path run straight down a stud instead of across a top plate in bending — ` +
+          `but the centre nailer sits at the PANEL'S midpoint, which is the seam only while that panel's edges land on ` +
+          `the grid. An opening that is not a module width, a 40in door header above all, shifts every panel after it ` +
+          `and the two part company. ` +
+          `⚠⚠ AND THE BIGGER HALF IS NOT THE OPENING AT ALL — IT IS THE BRACING. Nearly every standard wall ` +
+          `panel is given a carrot at draw time, and a patterned panel has no centre nailer: a diagonal and a ` +
+          `centre stud occupy the same place, which was decided on 2026-11-02 ("Nailers can be replaced by ` +
+          `diagonals. That's not a problem."). So on a panel sitting squarely on the grid, the seam at its ` +
+          `midpoint has had a DIAGONAL across it rather than a stud on it, on every building drawn since. That ` +
+          `decision is not reversed here: the diagonal stays, and the stud goes beside it on the wythe the ` +
+          `diagonal leaves clear. ` +
+          `⚠ THE ANSWER HERE IS A STUD AT THE SEAM, NOT A RE-TILE. No panel changed width, no panel count changed and ` +
+          `no new part was invented: a flat 2x4 is let into the panel at the seam, which is his own "embed pieces of ` +
+          `wood into panels via panel surgery". A flat board gives the sheathing above a 3 1/2in landing instead of a ` +
+          `corner stud's 1 1/2in. ` +
+          `⚠ WHAT IT FOUND ON THIS BUILDING: ${surveyed.length} panel${surveyed.length === 1 ? "" : "s"} on wall${wallIds.size === 1 ? "" : "s"} ${walls} ` +
+          `cross${surveyed.length === 1 ? "es" : ""} a deck seam. ${counts.met} seam${counts.met === 1 ? "" : "s"} already had a vertical on ` +
+          `${counts.met === 1 ? "it" : "them"} and nothing was added there. ${counts.pair} got a board in BOTH wythes, ` +
+          `${counts.single} in one wythe only, and ${counts.cripples} had to be made up of cripples between the diagonals. ` +
+          `${counts.refused} seam${counts.refused === 1 ? " was" : "s were"} refused` +
+          (refusals.size > 0 ? ` (${[...refusals].join("; ")})` : "") +
+          `. ${pieces} piece${pieces === 1 ? "" : "s"} of wood in total. ` +
+          `⚠ A DIAGONAL IS NOT COUNTED AS MEETING A SEAM, deliberately. A brace crosses every station at some ` +
+          `height, so counting one would make this feature do nothing at all on a braced wall — and a diagonal ` +
+          `carries load to a panel's corner rather than straight down. Where the diagonals leave no clear run, the ` +
+          `wythe with the most clear length gets cripples between them; where one whole wythe is clear, that wythe ` +
+          `gets ONE full-height board and the blocked wythe gets nothing, because one board does the job of five ` +
+          `cripples. ` +
+          `⚠ NOTHING HERE IS A FORCE CALCULATION. That a stud belongs on a seam is the app's own spacing rule and ` +
+          `his ask; what the seam delivers and what one 2x4 can take are not computed, and a cripple's end bearing on ` +
+          `a diagonal is not checked at all. The minimum length a cripple is worth cutting (7in) is a judgement.`,
+      },
+    ];
+  }, [
+    allInstances,
+    thicknessIn,
+    heightIn,
+    includeNailer,
+    girtStyle,
+    isSquareBalePanelization,
+    defaultBracePattern,
+    defaultBracedMirrored,
+  ]);
+
   const girtBraceDodgeReviewEntries = useMemo(() => {
     const groups = deckPanelTakeoff.groups.filter(
       (group) => group.girtDodge.shiftedCount > 0 || group.girtDodge.crossesBraceCount > 0,
@@ -16025,6 +16290,7 @@ export default function LayoutEditor() {
          the app can draw that is not a box. */
       ...jogRoofReviewEntries,
       ...openingBearingReviewEntries,
+      ...seamStudReviewEntries,
       ...girtBraceDodgeReviewEntries,
       ...crossTiltRefusedReviewEntries,
       /* Beside it again: this one reports a part that is RIGHT but not as good
@@ -16318,6 +16584,7 @@ export default function LayoutEditor() {
     courtyardReviewEntries,
     jogRoofReviewEntries,
     openingBearingReviewEntries,
+    seamStudReviewEntries,
     girtBraceDodgeReviewEntries,
     crossTiltRefusedReviewEntries,
     gableBevelRefusedReviewEntries,
@@ -20653,6 +20920,7 @@ export default function LayoutEditor() {
                   gableCrossRiseInByWallId={gableCrossRiseInByWallId}
                   gablePlanMitreByTile={gablePlanMitreByTile}
                   wallPlanMitreByWallId={wallPlanMitreByWallId}
+                  seamStudXsByWallId={wallSeamStudXs}
                   gableTilesByWallId={gableTilesByWallId}
                   roofEnabled={roofEnabled}
                   boxBeamCoverageByWallId={boxBeamCoverageByWallId}
@@ -20729,6 +20997,7 @@ export default function LayoutEditor() {
               gableCrossRiseInByWallId={gableCrossRiseInByWallId}
               gablePlanMitreByTile={gablePlanMitreByTile}
               wallPlanMitreByWallId={wallPlanMitreByWallId}
+              seamStudXsByWallId={wallSeamStudXs}
               gableTilesByWallId={gableTilesByWallId}
               roofEnabled={roofEnabled}
               /* ⚠ **The decks, 2026-11-26.** See this component's own prop
@@ -21709,18 +21978,34 @@ export default function LayoutEditor() {
             const panel = { widthIn: slot.widthIn, depthIn: thicknessIn, heightIn };
             const specs = effectivePanelSpecs(slot, panel.widthIn, heightIn);
             const canEditMembers = slot.type === "standard";
+            /* ⚠ **The deck seams, so the editor keeps its own promise below.**
+               Without this the note would draw a panel with one fewer stud than
+               the plan, the 3D view and the cut list — and the editor's whole
+               claim is that an unedited panel draws exactly what they show.
+               Ground story only, which is where `wallSeamStudXs` is derived:
+               see that memo. A seam stud is DERIVED, not an added member, so
+               `effectivePanelSpecs` never sees it and the editor's own list
+               cannot edit or delete one — the same standing as a plate or a
+               girt. */
+            const editorSeamStudXsIn = story === "ground" ? wallSeamStudXs[wallId]?.[slotIndex] : undefined;
             /* ⚠ Built through the SAME seam the rest of the app reads, with the
                editor's effective list substituted in — so an unedited panel
                draws exactly what the plan and the cut list already show, and an
                edited one draws what they are about to show. */
             const members =
               slot.type === "braced"
-                ? (({ pattern, mirrored }) =>
-                    buildBracedPanelMembers(slot.widthIn, thicknessIn, heightIn, includeNailer, pattern, mirrored, false, girtStyle))(
-                    resolveBracedStyle(slot, defaultBracePattern, defaultBracedMirrored),
+                ? withSeamStuds(
+                    (({ pattern, mirrored }) =>
+                      buildBracedPanelMembers(slot.widthIn, thicknessIn, heightIn, includeNailer, pattern, mirrored, false, girtStyle))(
+                      resolveBracedStyle(slot, defaultBracePattern, defaultBracedMirrored),
+                    ),
+                    editorSeamStudXsIn,
+                    slot.widthIn,
+                    thicknessIn,
+                    heightIn,
                   )
                 : standardPanelMembersFor(
-                    { ...slot, editedMembers: specs, panelName: slot.panelName },
+                    { ...slot, editedMembers: specs, panelName: slot.panelName, seamStudXsIn: editorSeamStudXsIn },
                     panel.widthIn,
                     thicknessIn,
                     heightIn,

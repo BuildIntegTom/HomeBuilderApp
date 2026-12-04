@@ -5,6 +5,7 @@ import {
   bracePairAddedMembers,
   buildPanelFromRecipe,
   buildStandardPanelMembers,
+  planSeamStuds,
 } from "@building-integrity/panel-catalog";
 import type { StoredPanelMemberSpec } from "@building-integrity/geometry";
 
@@ -71,6 +72,35 @@ export function toAddedMemberSpecs(stored: readonly StoredPanelMemberSpec[]): Ad
  * be replaced by diagonals. That's not a problem."* So the centre still
  * carries wood down to the joint, just on the slant.
  */
+/**
+ * ⚠⚠ **A STUD AT EVERY DECK SEAM INSIDE THIS PANEL — his 2026-12-03
+ * "absorption" ask, applied to the FINISHED panel.**
+ *
+ * It is here, at the one seam every consumer reads, rather than as a
+ * parameter on the three builders, for a reason worth keeping: **a patterned
+ * panel has no centre nailer at all** (a diagonal and a centre stud occupy
+ * the same place — his 2026-11-02 *"Nailers can be replaced by
+ * diagonals"*), so a builder parameter would have reached the plain panels
+ * and missed every braced one. Taking the built member list means the
+ * diagonals are visible and a stud can go where they are not. See
+ * `planSeamStuds`.
+ *
+ * ⚠ **Idempotent, which is what makes it safe on a hand-edited panel.** A
+ * seam already carrying a vertical — including a seam stud the Panel Editor
+ * seeded into `editedMembers` on an earlier render — is reported as met and
+ * nothing is added, so this cannot stack two studs in one place.
+ */
+export function withSeamStuds(
+  members: PanelMember[],
+  seamStudXsIn: readonly number[] | undefined,
+  widthIn: number,
+  depthIn: number,
+  heightIn: number,
+): PanelMember[] {
+  if (seamStudXsIn === undefined || seamStudXsIn.length === 0) return members;
+  return planSeamStuds({ members, widthIn, depthIn, heightIn, seamXsIn: seamStudXsIn }).members;
+}
+
 export function standardPanelMembersFor(
   source: {
     bracePairPattern?: "superbrace" | "braced" | "nailer";
@@ -78,6 +108,10 @@ export function standardPanelMembersFor(
     braceFigure?: "super-carrot" | "big-carrot" | "little-carrot";
     editedMembers?: StoredPanelMemberSpec[];
     panelName?: string;
+    /** The deck seams inside this panel, in its own x — see `withSeamStuds`.
+     *  Absent on a panel nobody has surveyed, which is byte-identical to
+     *  every panel this app built before 2026-12-03. */
+    seamStudXsIn?: readonly number[];
   },
   widthIn: number,
   depthIn: number,
@@ -88,7 +122,8 @@ export function standardPanelMembersFor(
    * at the default brace figure — same shape of defect, one field over. */
   girtStyle: GirtStyle,
 ): PanelMember[] {
-  const { bracePairPattern, bracePairHalf, braceFigure, editedMembers } = source;
+  const { bracePairPattern, bracePairHalf, braceFigure, editedMembers, seamStudXsIn } = source;
+  const seam = (members: PanelMember[]) => withSeamStuds(members, seamStudXsIn, widthIn, depthIn, heightIn);
   /* ⚠ **A hand-edited panel is its own panel — B19's panel editor.**
      The stored list REPLACES the pattern rather than adding to it, which is
      the only way deleting a carrot leg can stick: a pattern asked for the
@@ -100,26 +135,30 @@ export function standardPanelMembersFor(
      overlap check, the 3D view and every file export read members through
      this one function, so the edit reaches all of them at once. */
   if (editedMembers !== undefined) {
-    return buildPanelFromRecipe({
-      name: source.panelName ?? `Standard ${widthIn}in — edited`,
+    return seam(
+      buildPanelFromRecipe({
+        name: source.panelName ?? `Standard ${widthIn}in — edited`,
+        widthIn,
+        depthIn,
+        heightIn,
+        includeNailer,
+        girtStyle,
+        added: toAddedMemberSpecs(editedMembers),
+      }),
+    );
+  }
+  if (bracePairPattern === undefined || bracePairHalf === undefined) {
+    return seam(buildStandardPanelMembers(widthIn, depthIn, heightIn, includeNailer, girtStyle));
+  }
+  return seam(
+    buildPanelFromRecipe({
+      name: `Standard ${widthIn}in — ${braceFigure ?? bracePairPattern} ${bracePairHalf}`,
       widthIn,
       depthIn,
       heightIn,
       includeNailer,
       girtStyle,
-      added: toAddedMemberSpecs(editedMembers),
-    });
-  }
-  if (bracePairPattern === undefined || bracePairHalf === undefined) {
-    return buildStandardPanelMembers(widthIn, depthIn, heightIn, includeNailer, girtStyle);
-  }
-  return buildPanelFromRecipe({
-    name: `Standard ${widthIn}in — ${braceFigure ?? bracePairPattern} ${bracePairHalf}`,
-    widthIn,
-    depthIn,
-    heightIn,
-    includeNailer,
-    girtStyle,
-    added: bracePairAddedMembers({ pattern: bracePairPattern, widthIn, heightIn, half: bracePairHalf, figure: braceFigure }),
-  });
+      added: bracePairAddedMembers({ pattern: bracePairPattern, widthIn, heightIn, half: bracePairHalf, figure: braceFigure }),
+    }),
+  );
 }
