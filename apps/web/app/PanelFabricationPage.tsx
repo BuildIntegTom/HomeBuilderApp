@@ -346,6 +346,30 @@ export default function PanelFabricationPage({
               independent structural review.
             </p>
           </>
+        ) : loadBearingCapacity.status === "confirmed" && shearValue.status === "confirmed" ? (
+          /* ⚠⚠ **A CONFIRMED STRUCTURAL ENTRY HERE MEANS "THERE IS NOTHING
+              TO MODEL", NOT "A FIGURE WAS CONFIRMED"**, and today the safety
+              gap is the only panel type that has one. Without this branch its
+              sheet read *"not yet modeled ... exists YET"*, which promises a
+              capacity that is never coming — his 2026-12-04 decision is that a
+              gap has none, and the note below is the reason he gave. */
+          /* ⚠ **The two notes are printed ONCE when they are the same string**,
+              which on the safety gap they are: both carry
+              `SAFETY_GAP_NO_ENGINEERING_NOTE`, and labelling the identical
+              paragraph *Load-bearing:* and then *Shear:* put it on the sheet
+              twice. Same defect family as the Reference Points sheet's five
+              copies of one paragraph — a reader skips the second and misses
+              that it was the same. */
+          <p className={styles.pendingCell}>
+            Nothing here is waiting on a number — this is a decision, not an omission.{" "}
+            {loadBearingCapacity.note === shearValue.note ? (
+              loadBearingCapacity.note
+            ) : (
+              <>
+                Load-bearing: {loadBearingCapacity.note} Shear: {shearValue.note}
+              </>
+            )}
+          </p>
         ) : (
           <p className={styles.pendingCell}>
             Not yet modeled — neither a real engineering value nor an estimate exists yet for this panel type.

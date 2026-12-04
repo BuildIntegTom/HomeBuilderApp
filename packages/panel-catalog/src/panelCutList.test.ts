@@ -67,6 +67,16 @@ describe("computePanelCutList", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.letter).toBe("A");
     expect(rows[0]!.qty).toBe(1);
+    /* ⚠⚠ **AND IT IS NAMED A GAP SHEET, NOT A SIDE PLY.** The gap's one
+       member carries `role: "skin"` and `orientation: "vertical"`, which is
+       also a Column or Corner panel's thin edge strip — so until 2026-12-04
+       every gap sheet in the app printed as *"3/4in Plywood Side Ply"*, on the
+       wall gap's sheet as well as the deck's. A side ply is a strip at a
+       panel's side; a gap sheet is the entire part. Read off a shop packet in
+       the browser, not caught by any assertion, which is why there is one
+       here now. */
+    expect(rows[0]!.partLabel).toBe('3/4" Plywood Safety Gap Sheet');
+    expect(rows[0]!.partLabel).not.toContain("Side Ply");
   });
 
   it("counts qty as the number of distinct member positions sharing a letter, not each member's own qty field", () => {

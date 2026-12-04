@@ -1,3 +1,4 @@
+import { SAFETY_GAP_NO_ENGINEERING_NOTE } from "./safetyGapNoEngineering";
 import type {
   CatalogRange,
   CatalogStatus,
@@ -1597,8 +1598,25 @@ export const panelTypes: PanelTypeDef[] = [
       "— until then a gap next to a corner grew to standard width + 3/4\" and took the corner brace's role " +
       "as well, which is why a stored project may still show one until it is loaded once. The Material Totals " +
       "page carries its plywood contribution on whichever of the two rows matches its thickness.",
-    loadBearingCapacity: { status: "pending-BI-confirmation", note: STRUCTURAL_PENDING_NOTE },
-    shearValue: { status: "pending-BI-confirmation", note: STRUCTURAL_PENDING_NOTE },
+    /**
+     * ⚠⚠ **A SAFETY GAP IS THE ONE PANEL TYPE WHOSE STRUCTURAL ENTRY IS
+     * `confirmed`, and what is confirmed is that there is NOTHING TO MODEL.**
+     *
+     * Every other type here is `pending-BI-confirmation`, which says *a real
+     * number is coming*. That was this entry's status too until 2026-12-04, and
+     * it made the fabrication sheet read *"not yet modeled"* — as though a
+     * capacity for the gap were on its way. It is not, by his decision:
+     *
+     * > *"No engineering values for safety gaps and with a note that says
+     * > why."* — Tommy, 2026-12-04
+     *
+     * `SAFETY_GAP_NO_ENGINEERING_NOTE` is that note, and it is the same string
+     * the deck gap's groups and the Review Log entry carry, so the reason is
+     * written once. `confirmed` here does NOT mean a figure was confirmed — it
+     * means the ABSENCE was, which is why the note says so in words.
+     */
+    loadBearingCapacity: { status: "confirmed", note: SAFETY_GAP_NO_ENGINEERING_NOTE },
+    shearValue: { status: "confirmed", note: SAFETY_GAP_NO_ENGINEERING_NOTE },
   },
 ];
 

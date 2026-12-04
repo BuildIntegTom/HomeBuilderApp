@@ -285,6 +285,7 @@ import {
   jackStud2x4Wythes,
   jackStudConfigLabel,
   JACK_STUD_CONFIGS,
+  SAFETY_GAP_THICKNESS_IN,
   safetyGapSheetThicknessIn,
   PLATE_2X4_THICKNESS_IN,
   PLATE_2X4_WIDTH_IN,
@@ -12267,6 +12268,11 @@ export default function LayoutEditor() {
     safetyGap:
       wallPanelInstances.filter((inst) => inst.panelType === "safety-gap").length +
       gableTilesAll.filter((t) => t.isSafetyGap === true).length,
+    /** The deck's own gap strips — a separate tally from `safetyGap` above,
+     *  which is wall slots plus the gable row's filler tiles. One per STRIP,
+     *  so a gap a courtyard splits counts twice, because that is two parts to
+     *  fabricate. Outside `panelsTotal` for the same reason. */
+    deckSafetyGap: deckPanelTakeoff.safetyGapGroups.reduce((n, g) => n + g.instances.length, 0),
     floor: deckPanelTakeoff.instances.filter((i) => i.kind === "floor").length,
     roof: deckPanelTakeoff.instances.filter((i) => i.kind === "roof").length,
     /* The cross-tilted row on a shed's tall wall — real fabricated panels,
@@ -12310,9 +12316,18 @@ export default function LayoutEditor() {
     .join(" + ") +
     "." +
     /* ⚠ Named, not hidden. It is built in the shop and claimed by a crew;
-       it is only the PANEL count it stays out of. */
+       it is only the PANEL count it stays out of.
+
+       ⚠⚠ **AND THE DECK'S OWN GAPS ARE NAMED SEPARATELY**, because
+       *"shipped with the walls"* was only ever true of the wall ones. A deck
+       strip goes down with the floor or up with the roof, and until stride 2
+       there were none to name. Both are outside the panel count, which is his
+       2026-11-14 rule: *"those simply don't count as panels."* */
     (panelCounts.safetyGap > 0
-      ? ` Plus ${panelCounts.safetyGap} safety gap${panelCounts.safetyGap === 1 ? "" : "s"}, built and shipped with the walls but not counted as panels.`
+      ? ` Plus ${panelCounts.safetyGap} wall safety gap${panelCounts.safetyGap === 1 ? "" : "s"}, built and shipped with the walls but not counted as panels.`
+      : "") +
+    (panelCounts.deckSafetyGap > 0
+      ? ` Plus ${panelCounts.deckSafetyGap} floor/roof safety gap strip${panelCounts.deckSafetyGap === 1 ? "" : "s"}, laid with the deck they belong to and likewise not counted as panels.`
       : "");
 
   /**
@@ -12430,6 +12445,55 @@ export default function LayoutEditor() {
          them. A floor panel, and a roof run that refused, find nothing. */
       const bracing = deckPanelTakeoff.roofBracing.find((b) => b.runIndex === run.index);
       return { ...group, members, run, runs, plan: run.plan, runIn: run.runIn, weightBreakdown, bracing };
+    });
+  }, [deckPanelTakeoff, densityLbFt3]);
+
+  /**
+   * ⚠⚠ **A DECK SAFETY GAP'S OWN PLYWOOD — stride 2, his 2026-12-04 ruling.**
+   *
+   * > *"Safety gap / Wall Gap / deck Gap should all be the same plywood
+   * > materials list. Obviously not exact same since the dimensions of the
+   * > plywood are a little different. But yes they are all getting either 3/4
+   * > in or half inch plywood."* — Tommy
+   *
+   * Stride 1 placed the gaps and said in the Review Log that their money was
+   * missing. This is the money: one strip per gap, weighed, costed through the
+   * deck's own coverage, drawn in 3D, and on the shop list.
+   *
+   * ⚠ **NO STRAW AND NO FASTENERS, and neither is a rounding-down.** The strip
+   * IS the part — there is no cavity to pack, so the straw override is a real
+   * zero rather than an unmeasured one. The fasteners are `null`, which this
+   * file's own convention distinguishes from 0: a gap is shimmed into a joint,
+   * and whether anything pins it there is something nobody has said.
+   *
+   * ⚠ **NO ENGINEERING VALUES COME OFF IT AT ALL** — see
+   * `SAFETY_GAP_NO_ENGINEERING_NOTE` for his reason in his own words. It
+   * reaches no bearing total (`perTypeBearingLb` has no gap key and
+   * `BEARING_ELIGIBLE_TYPES` excludes it), no shear total (`shearMembersFor`
+   * returns null for anything with no brace pattern), and no panel count
+   * (`countsAsPanel: false`, the same answer a wall gap gives).
+   */
+  const deckSafetyGapFabricationGroups = useMemo(() => {
+    /* Derived locally, as the two deck memos above do. ⚠ It is unused in the
+       arithmetic here — the straw override is 0 — and is passed anyway rather
+       than faked, so the inputs describe the real building. */
+    const densityKgM3 = densityLbFt3 * LB_FT3_TO_KG_M3;
+    return deckPanelTakeoff.safetyGapGroups.map((group) => {
+        const woodWeightKg = computeMemberSetWoodWeight(group.members).weightKg;
+        return {
+          ...group,
+          weightBreakdown: computePanelWeightBreakdown({
+            widthIn: 0,
+            strawWeightKgOverride: 0,
+            thicknessIn: group.depthIn,
+            heightIn: group.cutLengthIn,
+            densityKgM3,
+            woodWeightKg,
+            fastenerWeightKg: null,
+            hasClayPlaster: false,
+            hasLimePlaster: false,
+          }),
+        };
     });
   }, [deckPanelTakeoff, densityLbFt3]);
 
@@ -12615,6 +12679,15 @@ export default function LayoutEditor() {
     /* The ring roof's tapered panels, whose two structural lids are the
        reason a courtyard's plywood count was short. */
     addCopies(ringRoofFabricationGroups);
+    /* ⚠⚠ **THE DECK SAFETY GAPS' OWN STRIPS — found missing here on
+       2026-12-04, after they had already reached the weight and the price.**
+       The strips are in `fabricatedExtraWeightKg` and, through the export
+       seam, in `shopItemPrice`; this list is what feeds the PLYWOOD SHEET
+       COUNT and the board feet, and it did not have them. So a building was
+       being charged for strips that no sheet on the Material Totals page was
+       covering — the opposite of the usual failure, and invisible because
+       both halves of it look right on their own page. */
+    addCopies(deckSafetyGapFabricationGroups);
     return out;
   }, [
     roofBearingFabricationGroups,
@@ -12623,6 +12696,7 @@ export default function LayoutEditor() {
     floorRoofPanelFabricationGroups,
     crossTiltFabricationGroups,
     ringRoofFabricationGroups,
+    deckSafetyGapFabricationGroups,
   ]);
 
   const everyFabricatedMember = useMemo(
@@ -12685,10 +12759,15 @@ export default function LayoutEditor() {
     addCopies(midWallBondBeamFabricationGroups);
     addCopies(spanningHeaderFabricationGroups);
     addCopies(floorRoofPanelFabricationGroups);
+    /* ⚠ The gap strips weigh what they weigh — his 2026-12-04 stride 2. They
+       were absent from every total until now, which the Review Log said out
+       loud rather than leaving to be found. */
+    addCopies(deckSafetyGapFabricationGroups);
     addCopies(crossTiltFabricationGroups);
     addCopies(ringRoofFabricationGroups);
     return kg;
   }, [
+    deckSafetyGapFabricationGroups,
     roofBearingFabricationGroups,
     midWallBondBeamFabricationGroups,
     spanningHeaderFabricationGroups,
@@ -12991,6 +13070,22 @@ export default function LayoutEditor() {
         countsAsPanel: () => true,
       }),
       ...toExportableAssemblies({
+        panelType: "Deck safety gap",
+        groups: deckSafetyGapFabricationGroups,
+        typeName: (g) => (g.kind === "floor" ? "Floor Safety Gap" : "Roof Safety Gap"),
+        label: (g) =>
+          `${g.kind === "floor" ? "Floor" : "Roof"} Safety Gap ${formatLengthIn(g.thicknessIn, unitSystem)}`,
+        widthIn: (g) => g.thicknessIn,
+        heightIn: (g) => g.cutLengthIn,
+        /* ⚠ **NOT A PANEL**, the same answer a wall gap gives — it is a shop
+           item a crew fabricates and claims, out of the panel tally. His
+           2026-11-14 rule: *"Those simply don't count as panels. But maybe
+           they count as surface area!"* Both halves hold here: the strip is on
+           the shop list and its ground is in the deck's coverage, and the
+           panel count does not move. */
+        countsAsPanel: () => false,
+      }),
+      ...toExportableAssemblies({
         panelType: "Tilted gable",
         groups: crossTiltFabricationGroups,
         typeName: () => "Tilted Gable Panel",
@@ -13017,6 +13112,7 @@ export default function LayoutEditor() {
       }),
     ],
     [
+      deckSafetyGapFabricationGroups,
       panelFabricationGroups,
       roofBearingFabricationGroups,
       midWallBondBeamFabricationGroups,
@@ -13549,6 +13645,23 @@ export default function LayoutEditor() {
             label: `Panel Fabrication: Floor Panel ${group.widthIn.toFixed(2)}in (${group.instances.length})`,
           });
         }
+        /* ⚠⚠ **AND THE DECK'S OWN GAP STRIPS — registered for exactly the
+           reason item 6 above records, and caught the same way: the sheets
+           rendered and nothing could reach them.** A `StickyNote` returns
+           `null` unless it is open OR its page claims it, and a page claims
+           only the sections in THIS list. So the Tiny House's two gap strips
+           had a fabrication sheet in the JSX, a price, a weight and a sheet
+           count, and the Print page showed no sheet at all — found by reading
+           the packet in the browser on 2026-12-04, after `tsc`, 5,771 tests
+           and the typecheck had all passed. **Adding a sheet means adding a
+           line here, always.** */
+        for (const group of deckSafetyGapFabricationGroups) {
+          if (group.kind !== "floor") continue;
+          pages.push({
+            id: `shop-fab-${group.key}`,
+            label: `Panel Fabrication: Floor Safety Gap ${group.thicknessIn.toFixed(2)}in (${group.instances.length})`,
+          });
+        }
         // 2. Jack-Stud: no real placed instances yet (a real rough-opening
         // height isn't tracked) — keep the single preview-only page. Gable
         // now has real per-tile instances (see allPanelInstances'
@@ -13613,6 +13726,13 @@ export default function LayoutEditor() {
             label: `Panel Fabrication: Roof Panel ${group.widthIn.toFixed(2)}in (${group.instances.length})`,
           });
         }
+        for (const group of deckSafetyGapFabricationGroups) {
+          if (group.kind !== "roof") continue;
+          pages.push({
+            id: `shop-fab-${group.key}`,
+            label: `Panel Fabrication: Roof Safety Gap ${group.thicknessIn.toFixed(2)}in (${group.instances.length})`,
+          });
+        }
         /* 7b. A courtyard ring's roof, in the same place in the packet — it
            is the roof, and on a ring the loop above finds nothing. ⚠ Both end
            widths in the label: a tapered panel has no single width. */
@@ -13637,6 +13757,7 @@ export default function LayoutEditor() {
     }
     return pages;
   }, [
+    deckSafetyGapFabricationGroups,
     foundationType,
     docFloorJoistType,
     docIsThermalSlabFloor,
@@ -15274,20 +15395,26 @@ export default function LayoutEditor() {
   }, [deckPanelTakeoff]);
 
   /**
-   * ⚠⚠ **THE DECKS' OWN SAFETY GAPS — his 2026-11-26 ask, and the half of it
-   * that is NOT built is said out loud here.**
+   * ⚠⚠ **THE DECKS' OWN SAFETY GAPS — his 2026-11-26 ask, BUILT IN FULL
+   * as of stride 2, 2026-12-04.**
    *
    * > *"It's kind of occurring to me though that safety gaps in the floor and
    * > the roof and the gable ends would be awesome as well."* — Tommy
    *
    * > *"Yes, floor and roof both."*
    *
-   * The gaps are planned, placed and absorbed. **What is not built is the
-   * gap's own plywood sheet** — a wall gap is a panel instance carrying one
-   * `safety_gap_sheet` member, so it has a price, a weight, a square footage
-   * and a box in the 3D view; a deck gap has none of those yet. A part the
-   * building needs and the price does not know about is exactly the thing
-   * this log exists to refuse to let happen quietly.
+   * ⚠ **This comment and this entry both used to say the opposite, and the
+   * wording is worth keeping as a record of what stride 1 shipped**: *"what is
+   * not built is the gap's own plywood sheet ... the dimensions are right and
+   * the money is not."* That was true for one day. The strip, its price, its
+   * weight, its square footage, its shop sheet, its export row and its box in
+   * the 3D view all exist now, and the entry below says what IS built instead
+   * of what is missing.
+   *
+   * ⚠⚠ **The one thing a gap still deliberately has none of is an
+   * ENGINEERING value**, and that is his decision rather than an omission —
+   * see `SAFETY_GAP_NO_ENGINEERING_NOTE`, whose wording this entry quotes so
+   * there is exactly one statement of the reason in the app.
    */
   const deckSafetyGapReviewEntries = useMemo(() => {
     const gaps = deckPanelTakeoff.safetyGaps;
@@ -15296,11 +15423,23 @@ export default function LayoutEditor() {
     const floorCount = gaps.filter((g) => g.kind === "floor").length;
     const roofCount = gaps.length - floorCount;
     const widths = [...new Set(gaps.map((g) => g.widthIn))].sort((a, b) => a - b);
+    /* One per strip the building needs — the group's instances, not the gaps,
+       because a courtyard splits one gap into two strips. */
+    const stripCount = deckPanelTakeoff.safetyGapGroups.reduce((n, g) => n + g.instances.length, 0);
+    /* ⚠ **`plySpec` IS AN IDENTIFIER, NOT PROSE.** It read `3/4in_5ply_CDX`
+       in this sentence when the entry was first rendered in the browser —
+       correct as a key and wrong in a paragraph a person reads. The two real
+       sheets are spelled out here the way the Material Totals page already
+       spells them, keyed off the SAME thickness the spec is. */
+    const stripSheetNames = [...new Set(deckPanelTakeoff.safetyGapGroups.map((g) => g.thicknessIn))]
+      .sort((a, b) => b - a)
+      .map((t) => (t >= SAFETY_GAP_THICKNESS_IN ? "3/4in 5-ply CDX" : "1/2in 3-ply CDX"));
     return [
       {
         label:
           gaps.length > 0
-            ? `${gaps.length} deck safety gap${gaps.length === 1 ? "" : "s"} (${floorCount} floor, ${roofCount} roof) are placed but NOT priced`
+            ? `${gaps.length} deck safety gap${gaps.length === 1 ? "" : "s"} (${floorCount} floor, ${roofCount} roof) ` +
+              `carry ${stripCount} plywood strip${stripCount === 1 ? "" : "s"} and NO engineering value`
             : "No deck run could take a safety gap",
         status: "pending-BI-confirmation" as const,
         note:
@@ -15313,18 +15452,38 @@ export default function LayoutEditor() {
           `never moves and no deck seam after a gap leaves the module. That is the only reason a deck can have ` +
           `gaps at all: added rather than absorbed, one gap would knock every seam after it off his one vertical ` +
           `grid. The module grid published to the walls above is unchanged by these gaps, measured. ` +
-          `⚠⚠ WHAT IS NOT BUILT: the gap's own plywood sheet. A WALL gap is a panel instance carrying one ` +
-          `3/4in plywood sheet, so it has a weight, a square footage, a price and a box in the 3D view. A deck ` +
-          `gap is currently a reserved WIDTH and nothing else — it builds no members, is drawn nowhere, and is ` +
-          `in no total. The donor panel is 3/4in narrower, so the deck's coverage and price are each very ` +
-          `slightly LOWER than before the gaps, and the sheets that fill them are not costed. ` +
-          `⚠ THE DIMENSIONS ARE RIGHT AND THE MONEY IS NOT, which is the honest summary. ` +
+          `⚠⚠ AND THE STRIP THAT FILLS IT IS BUILT — ${stripCount} of them here, ` +
+          `${stripSheetNames.join(" and ")}, cut to the deck's ` +
+          `own ${formatLengthIn(thicknessIn, unitSystem)} depth. His 2026-12-04 ruling put all three gap kinds on ` +
+          `ONE plywood list: "Safety gap / Wall Gap / deck Gap should all be the same plywood materials list ... ` +
+          `they are all getting either 3/4 in or half inch plywood." A gap's sheet is exactly as thick as its own ` +
+          `slot is wide, so nothing resolves a width to a sheet twice. Each strip has a weight, a square footage, ` +
+          `a price, a shop sheet and a box in the 3D view, and a gap whose station crosses a courtyard is TWO ` +
+          `strips for the same reason one planned panel there is two panels. ` +
+          `⚠ THE DECK CLAIMS THE SAME GROUND IT DID BEFORE GAPS EXISTED: a gap's coverage is measured by the ` +
+          `same trapezoid its neighbour's is, so the floor and roof areas return to their pre-gap figures exactly ` +
+          `— asserted on eight of the nine Home templates and bounded on the ninth, where both the outer chamfer ` +
+          `and the inner court boundary are diagonal and sliding 3/4in of width along the run genuinely changes a ` +
+          `trapezoid by about 1/16 sq ft. ` +
+          `⚠⚠ NO ENGINEERING VALUES, AND HERE IS WHY — his own reason, 2026-12-04: "The safety gap is not ` +
+          `necessarily for engineering because during install it may change to 1/2in or even 1/4in or no plywood ` +
+          `depending on how tight the installers can be." So the strip that ships is a best guess at a tolerance ` +
+          `nobody can know until the deck is down, and a capacity figure taken off a board that may not be ` +
+          `installed is worse than no figure, because it would be counted. A gap is therefore in no bearing total, ` +
+          `no shear total and no panel count. ` +
+          `⚠ IT IS ALREADY FLANKED, which is the other half of his instruction — "when assembled the safety gap ` +
+          `should have studs from other panels on either side of it." A gap is never a run's first or last slot, ` +
+          `so both of its faces have a real panel's own framing hard against them, and those panels ARE counted. ` +
+          `That is both why the strip needs no framing of its own and why leaving it out on site does not leave ` +
+          `the deck unsupported there. ` +
           (notes.length > 0 ? `⚠ ${notes.join(" ")} ` : "") +
           `⚠ NOTHING HERE IS A NEW REAL-WORLD NUMBER: the two widths, the 144in threshold, the 24ft spacing and ` +
           `its tolerance are all his, taken from the wall rule rather than chosen again.`,
       },
     ];
-  }, [deckPanelTakeoff]);
+    /* ⚠ `thicknessIn` and `unitSystem` are both plain `useState` values, so
+       adding them costs nothing on this app's lint budget — see AGENTS.md. */
+  }, [deckPanelTakeoff, thicknessIn, unitSystem]);
 
   /**
    * ⚠⚠ **WHAT CONNECTS A WALL PANEL TO THE DECK SEAM UNDER IT — the
@@ -19780,6 +19939,92 @@ export default function LayoutEditor() {
    * the sheet itself, lifted out of that single `.map` so the two call sites
    * cannot drift into two different sheets.
    */
+  /**
+   * ⚠⚠ **A DECK SAFETY GAP'S OWN SHOP SHEET — stride 2, 2026-12-04.**
+   *
+   * A wall gap has had one since the gap replaced the safety panel; a deck gap
+   * had none, because until stride 2 it built no members to draw. It gets the
+   * same page every other part gets rather than a bespoke one, so its cut list,
+   * its weight checker and its install chips all read the way a fabricator
+   * already knows.
+   *
+   * ⚠ **The structural block says there is nothing to model, not that
+   * something is coming** — `safetyGapPanelType()`'s two `confirmed` entries
+   * carry `SAFETY_GAP_NO_ENGINEERING_NOTE`, which is his own reason, and
+   * `PanelFabricationPage` has a branch for exactly that case.
+   */
+  /* ⚠ **A FUNCTION, not a `const`** — AGENTS.md: a module-scope value read
+     out of `@building-integrity/panel-catalog` is not evaluated before this
+     module's top-level code runs under Turbopack and throws at module
+     evaluation, taking the whole page down. Reading the catalog INSIDE a call
+     is fine, which is what every other catalog read here does. */
+  const safetyGapPanelType = () => panelTypes.find((t) => t.id === "safety-gap")!;
+  const renderDeckSafetyGapSheet = (group: (typeof deckSafetyGapFabricationGroups)[number]) => {
+    const kindLabel = group.kind === "floor" ? "Floor" : "Roof";
+    const noteId = `shop-fab-${group.key}`;
+    return (
+      <StickyNote
+        key={group.key}
+        id={noteId}
+        label={`Panel Fabrication: ${kindLabel} Safety Gap ${formatLengthIn(group.thicknessIn, unitSystem)} (${group.instances.length})`}
+        isOpen={openNoteIds.has(noteId)}
+        isFullscreen={fullscreenNoteId === noteId}
+        cascadeIndex={noteOpenOrder.indexOf(noteId)}
+        onClose={() => handleToggleNote(noteId)}
+        onToggleFullscreen={() => handleToggleNoteFullscreen(noteId)}
+        onPrint={() => handlePrintNote(noteId)}
+      >
+        <p className={`${styles.note} print-hidden-chrome`}>
+          Fabricator document — one sheet per unique gap strip. A gap is not a panel and is not in the panel
+          count; it is a shop item with a square footage and a price, cut from the same plywood list as a wall
+          gap.
+        </p>
+        <PanelFabricationPage
+          panelNumbers={panelNumberContext}
+          typeLabel={`${kindLabel} Safety Gap`}
+          accentColor={panelSheetAccentColor(group.kind)}
+          title={`Panel Fabrication — ${kindLabel} Safety Gap ${formatLengthIn(group.thicknessIn, unitSystem)}`}
+          panelDescription={
+            <>
+              One plywood strip, no framing at all:{" "}
+              {group.thicknessIn >= SAFETY_GAP_THICKNESS_IN ? "3/4in 5-ply CDX" : "1/2in 3-ply CDX"}, as wide as the
+              deck is deep
+              ({formatLengthIn(group.depthIn, unitSystem)}) and cut to{" "}
+              {formatLengthIn(group.cutLengthIn, unitSystem)} along the span.{" "}
+              {/* ⚠ His 2026-12-04 ruling, quoted rather than paraphrased — one
+                  plywood list for all three gap kinds, and a gap's sheet is
+                  exactly as thick as its own slot is wide. */}
+              <strong>
+                Its thickness IS the width the run reserved for it
+              </strong>{" "}
+              — 3/4in on a run over 12ft, 1/2in on a run of 12ft or less, the same two sheets and the same
+              threshold a wall gap uses. Install it between the two panels either side; they carry the load path
+              through it with their own framing hard against both of its faces, and if the crew can hold the run
+              tighter than this, a thinner strip or none at all is the right answer on site.
+              {/* ⚠ `group.noEngineeringNote` is deliberately NOT repeated here. The
+                  Structural values block below already prints it, and printing it in
+                  the description as well put the SAME paragraph on one sheet three
+                  times — read off the packet on 2026-12-04, the same failure the
+                  Reference Points sheet had with five copies of one paragraph. One
+                  statement of the reason, in the block that is about the reason. */}
+            </>
+          }
+          widthIn={group.thicknessIn}
+          heightIn={group.cutLengthIn}
+          members={group.members}
+          instances={withPanelTags(
+            group.kind === "floor" ? "Floor safety gap" : "Roof safety gap",
+            group.instances.map((inst) => ({ name: inst.name, location: `Run ${inst.runIndex + 1}` })),
+          )}
+          weightBreakdown={group.weightBreakdown}
+          loadBearingCapacity={safetyGapPanelType().loadBearingCapacity}
+          shearValue={safetyGapPanelType().shearValue}
+          role={role}
+        />
+      </StickyNote>
+    );
+  };
+
   const renderDeckPanelSheet = (group: (typeof floorRoofPanelFabricationGroups)[number]) => {
     const kindLabel = group.kind === "floor" ? "Floor" : "Roof";
     const roleLabel =
@@ -19790,10 +20035,13 @@ export default function LayoutEditor() {
           : group.role === "closer"
             ? "8ft Closer"
             : group.role === "safety-gap"
-              ? /* ⚠ Unreachable today and deliberately spelled out: a gap is
-                   skipped before it can become a group, so it has no sheet.
-                   Left here so the day one does, it is not labelled
-                   "Remainder" on a shop drawing. */
+              ? /* ⚠ Still unreachable from THIS renderer, and no longer
+                   because a gap has no sheet — since stride 2 it has its own
+                   (`renderDeckSafetyGapSheet`), built from one plywood strip
+                   rather than from `FloorRoofPanelOptions`. A gap is skipped
+                   before it can become a deck PANEL group, which is what this
+                   branch is about. Left here so the day one does arrive, it is
+                   not labelled "Remainder" on a shop drawing. */
                 "Safety Gap"
               : "Remainder";
     const noteId = `shop-fab-${group.key}`;
@@ -22889,8 +23137,8 @@ export default function LayoutEditor() {
             }
             fastenerSchedule={[]}
             notes={[
-              `${PLYWOOD_THREE_QUARTER_ROW_LABEL}: every Standard/Braced/Sill panel's 2 skins, every Column/Corner panel's 2 side plies, every Gable panel's skins, every Door/Window Header's top+bottom plate caps, every Floor and Roof panel's two structural lids and a pitched roof panel's eave cap, and the plywood caps of every fabricated beam — each truss plate, box beam and Mid-Wall Bond Beam, at the real segment length its own Shop Fabrication sheet gives it, plus every spanning header. It also carries the Safety/Gap sheet of every wall run OVER 12ft (see the Safety/Gap redesign note on its own Shop Drawing page). ⚠ Every one of those is counted from the REAL MEMBERS on the fabrication sheets, one copy per installed part — the roof-bearing caps used to be estimated as the built wall perimeter times the wall depth instead, which could not know about a wall whose run stopped short of its corner.`,
-              `${PLYWOOD_HALF_ROW_LABEL}: the girt webs (girt bars themselves are dimensional lumber, tallied separately), plus the Safety/Gap sheet of every wall run of 12ft or LESS. Tommy, 2026-09-30: "Can we make it so that once below the threshold (of 12') the safety gap is 1/2in." Every run gets a safety gap; the 12ft line decides which of these two sheets it is, measured against the panel RUN rather than the wall (a wall that butts into a longer neighbour at both ends has a run two wall-thicknesses shorter than itself).`,
+              `${PLYWOOD_THREE_QUARTER_ROW_LABEL}: every Standard/Braced/Sill panel's 2 skins, every Column/Corner panel's 2 side plies, every Gable panel's skins, every Door/Window Header's top+bottom plate caps, every Floor and Roof panel's two structural lids and a pitched roof panel's eave cap, and the plywood caps of every fabricated beam — each truss plate, box beam and Mid-Wall Bond Beam, at the real segment length its own Shop Fabrication sheet gives it, plus every spanning header. It also carries the Safety/Gap sheet of every wall run OVER 12ft, and — since 2026-12-04 — the plywood strip of every FLOOR and ROOF safety gap on a run over 12ft, which is the same sheet on the same list (see the Safety/Gap redesign note on its own Shop Drawing page). ⚠ Every one of those is counted from the REAL MEMBERS on the fabrication sheets, one copy per installed part — the roof-bearing caps used to be estimated as the built wall perimeter times the wall depth instead, which could not know about a wall whose run stopped short of its corner.`,
+              `${PLYWOOD_HALF_ROW_LABEL}: the girt webs (girt bars themselves are dimensional lumber, tallied separately), plus the Safety/Gap sheet of every wall run of 12ft or LESS and the plywood strip of every floor and roof safety gap on a run of 12ft or less — his 2026-12-04 ruling put all three gap kinds on one plywood list. Tommy, 2026-09-30: "Can we make it so that once below the threshold (of 12') the safety gap is 1/2in." Every run gets a safety gap; the 12ft line decides which of these two sheets it is, measured against the panel RUN rather than the wall (a wall that butts into a longer neighbour at both ends has a run two wall-thicknesses shorter than itself).`,
               "⚠ The two sheets are not just two thicknesses: 3/4in CDX is 5-ply and 1/2in CDX is 3-ply. Order against the row, not against the thickness alone.",
               ...(panelizationType === "square-bale-panels"
                 ? [
@@ -23363,6 +23611,7 @@ export default function LayoutEditor() {
                 with it. The roof half of this same array is rendered at the
                 very end of this section. */}
             {floorRoofPanelFabricationGroups.filter((g) => g.kind === "floor").map(renderDeckPanelSheet)}
+            {deckSafetyGapFabricationGroups.filter((g) => g.kind === "floor").map(renderDeckSafetyGapSheet)}
             {shopDrawings
               .filter(({ panelType }) => panelType.id === "jack-stud")
               .map(({ panelType, instances }) => (
@@ -23693,6 +23942,7 @@ export default function LayoutEditor() {
                 `renderDeckPanelSheet`. The floor half of this same array is
                 rendered at the top of this section, ahead of the walls. */}
             {floorRoofPanelFabricationGroups.filter((g) => g.kind === "roof").map(renderDeckPanelSheet)}
+            {deckSafetyGapFabricationGroups.filter((g) => g.kind === "roof").map(renderDeckSafetyGapSheet)}
 
             {/* ⚠ **A COURTYARD RING'S ROOF — its first sheet ever**, in the
                 roof's place in the packet. Before 2026-11-29 this roof existed

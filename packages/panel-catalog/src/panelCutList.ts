@@ -176,6 +176,17 @@ function sheetThicknessLabel(member: PanelMember): string {
  * a full top/bottom cap) — differentiate them in the printed label so 2-3
  * rows in the same table don't all just say the ambiguous bare "Skin". */
 function roleLabelFor(member: PanelMember): string {
+  /* ⚠⚠ **A SAFETY GAP'S SHEET IS NOT A SIDE PLY, and it printed as one
+     on every gap sheet in the app** — read off the Tiny House's packet on
+     2026-12-04, when the deck gap got a fabrication sheet of its own and the
+     cut list's single row said *"3/4in Plywood Side Ply"*. A side ply is the
+     thin edge strip at a Column or Corner panel's own side; a gap sheet is
+     the entire part. The doc comment above has lumped the two together since
+     the gap replaced the safety panel, and the same `role`/`orientation` pair
+     really does describe both — which is why this reads the MEMBER ID, the
+     one thing that tells them apart. Same move as `Girt Blocking` below: the
+     label says what it is, the role says what it does. */
+  if (member.memberId === "safety_gap_sheet") return "Safety Gap Sheet";
   if (member.role === "skin" && member.orientation === "vertical") return "Side Ply";
   /* ⚠ **Same idea for a Blocking girt (B24), and it matters on the floor.**
      The 2x6 that bridges the bars keeps `role: "girt_web"` on purpose — it

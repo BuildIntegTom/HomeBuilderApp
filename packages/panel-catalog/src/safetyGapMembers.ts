@@ -104,6 +104,52 @@ export function buildSafetyGapMembers(
 }
 
 /**
+ * ⚠⚠ **A DECK's safety gap is THE SAME SHEET with different arguments** — his
+ * 2026-12-04 ruling, and it turned out to be literally true of the member:
+ *
+ * > *"Safety gap / Wall Gap / deck Gap should all be the same plywood materials
+ * > list. Obviously not exact same since the dimensions of the plywood are a
+ * > little different. But yes they are all getting either 3/4 in or half inch
+ * > plywood."* — Tommy
+ *
+ * A floor/roof panel's local frame is the same frame as a wall panel's —
+ * `X` across the width, `Y` through the depth, `Z` along the length (see
+ * `floorRoofPanelMembers`' own header, where a deck's `Z` is the span and a
+ * wall's is its height). So `orientation: "vertical"` at 0deg puts the sheet's
+ * thickness across the run and its face through the depth on BOTH, and the only
+ * difference is which numbers go in. No second member shape, no second ply list.
+ *
+ * ⚠ **It exists as its own function for one reason: there is no defaultable
+ * thickness parameter.** `buildSafetyGapMembers`' third argument defaults to
+ * 3/4in, and on 2026-12-04 that default was found live in `Building3DView`,
+ * drawing a 3/4in sheet inside sixteen 1/2in wall slots. A deck caller passes
+ * the slot's RESERVED WIDTH and this resolves the sheet from it, so the same
+ * mistake has nowhere to happen here.
+ *
+ * ⚠ **No engineering values come off this sheet, deliberately — see
+ * `SAFETY_GAP_NO_ENGINEERING_NOTE`.**
+ *
+ * @param depthIn       the deck panel's depth (its `Y`), same as a wall's
+ * @param cutLengthIn   the panel's own long point along the span (its `Z`)
+ * @param reservedWidthIn  what the run's plan reserved for the gap — 3/4in or
+ *                         1/2in by `deckSafetyGapWidthForRunIn`
+ */
+export function buildDeckSafetyGapMembers(
+  depthIn: number,
+  cutLengthIn: number,
+  reservedWidthIn: number,
+): PanelMember[] {
+  return buildSafetyGapMembers(depthIn, cutLengthIn, safetyGapSheetThicknessIn(reservedWidthIn));
+}
+
+/* ⚠ **The no-engineering note is declared in `safetyGapNoEngineering.ts`,
+   not here, and re-exported so every existing import still resolves.**
+   `data.ts` reads it at module scope and this file's own `panelMemberHelpers`
+   import reaches back into `data.ts`; see that module's comment for the cycle
+   it would otherwise close. */
+export { SAFETY_GAP_NO_ENGINEERING_NOTE } from "./safetyGapNoEngineering";
+
+/**
  * Wraps `buildSafetyGapMembers` in the full shared component schema — see
  * `buildStandardPanelSchema`'s doc comment for the same rationale.
  */

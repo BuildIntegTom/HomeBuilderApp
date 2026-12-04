@@ -2641,6 +2641,50 @@ export default function Building3DView({
     });
   }, [deckTakeoff, showFloorPanels, showRoofPanels, roofDeckSolid]);
 
+  /**
+   * ⚠⚠ **A DECK SAFETY GAP'S OWN PLYWOOD STRIP, DRAWN — stride 2,
+   * 2026-12-04.** Stride 1 reserved the width in the plan and built nothing, so
+   * a drawn building had a 3/4in slot of empty air at one end of every deck
+   * run while the Review Log said the dimensions were right and the money was
+   * not.
+   *
+   * ⚠ **It is read off the takeoff's own `safetyGapGroups`, not planned
+   * here** — the same rule the deck panels above it follow, and the reason
+   * `computeDeckPanelTakeoff` exists. The strip's placement comes from the
+   * takeoff too (`DeckSafetyGapSheet.world`), computed by the SAME
+   * `placeDeckSegment` / band-origin expressions as the panel beside it.
+   *
+   * ⚠ **No `outlineIn`, and that is not an omission.** A gap is ONE plywood
+   * sheet, so its framed view and its silhouette are the same box — there is
+   * no plumb cut to lose the corners of, which is the whole reason
+   * `DeckOutlinePrism` exists for a panel. Both views draw the member.
+   *
+   * ⚠ **NO ENGINEERING VALUE COMES OFF THIS** — see
+   * `SAFETY_GAP_NO_ENGINEERING_NOTE` for his reason. It is drawn so a person
+   * can see the slot is filled, and assembled it has the neighbouring panels'
+   * own studs hard against both faces.
+   */
+  const deckSafetyGapRenderData = useMemo(() => {
+    if (!showFloorPanels && !showRoofPanels) return [];
+    return deckTakeoff.safetyGapGroups.flatMap((group) =>
+      group.instances.flatMap((instance) => {
+        if (instance.kind === "floor" ? !showFloorPanels : !showRoofPanels) return [];
+        return [
+          {
+            id: `${group.key}-${instance.name}`,
+            kind: instance.kind,
+            anchorX: instance.world.anchorX,
+            anchorZ: instance.world.anchorZ,
+            anchorYFt: instance.world.anchorYFt,
+            rotationRad: instance.world.rotationRad,
+            tiltRad: instance.world.tiltRad,
+            members: group.members,
+          },
+        ];
+      }),
+    );
+  }, [deckTakeoff, showFloorPanels, showRoofPanels]);
+
   /* The ridge beam and the columns under it.
 
      > *"two sets of roof panels... resting on a center beam... the center
@@ -3223,7 +3267,13 @@ export default function Building3DView({
       /* ⚠ NOT included: the OBJ exporter has no way to express the tip the
          view applies above, so a deck panel would land in the file standing on
          end. Left out deliberately rather than exported wrong — the decks are
-         a view layer until the exporter can place them. */
+         a view layer until the exporter can place them.
+
+         ⚠ **The deck SAFETY GAP strips are out for exactly the same reason**,
+         and that is not an oversight of stride 2: a strip rides
+         `deckGroupRotationX` with the panel beside it, so including it here
+         would stand one 3/4in sheet on end in the middle of a floor that is
+         not in the file at all. They go back in with the decks. */
       /* The cross-tilted row DOES export, because nothing about it needs the
          tip: the view places it with a Y rotation alone, exactly like a gable
          or a ridge panel, and its ripped members carry their shape in
@@ -3936,6 +3986,16 @@ export default function Building3DView({
           {ridgeRenderData.map(({ id, anchorX, anchorZ, anchorYFt, rotationRad, members }) => (
             <group key={`ridge-${id}`} position={[anchorX, anchorYFt, anchorZ]} rotation={[0, -rotationRad, 0]}>
               <PanelMembersGroup members={members} />
+            </group>
+          ))}
+          {deckSafetyGapRenderData.map(({ id, anchorX, anchorZ, anchorYFt, rotationRad, tiltRad, members }) => (
+            <group key={`deckgap-${id}`} position={[anchorX, anchorYFt, anchorZ]} rotation={[0, -rotationRad, 0]}>
+              {/* The same tip the panel beside it takes — a gap strip's local
+                  frame IS a deck panel's, so it rides `deckGroupRotationX`
+                  rather than a second rotation of its own. */}
+              <group rotation={[deckGroupRotationX(tiltRad), 0, 0]}>
+                <PanelMembersGroup members={members} />
+              </group>
             </group>
           ))}
           {deckRenderData.map(({ id, anchorX, anchorZ, anchorYFt, rotationRad, tiltRad, outlineIn, members }) => (

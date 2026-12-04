@@ -22,8 +22,12 @@ import {
   type RoofForm,
 } from "@building-integrity/geometry";
 import {
+  SAFETY_GAP_NO_ENGINEERING_NOTE,
+  buildDeckSafetyGapMembers,
   buildFloorRoofPanelMembers,
   floorRoofGirtDodgeSummary,
+  safetyGapPlySpecFor,
+  safetyGapSheetThicknessIn,
   roofBraceGirtAvoidBandsIn,
   buildRoofPanelCapMembers,
   columnBearingGirtPositionsIn,
@@ -312,6 +316,9 @@ export interface DeckPanelTakeoff {
    *  one. Both empty on a building drawn before 2026-12-04's rule. */
   safetyGaps: DeckSafetyGap[];
   safetyGapNotes: string[];
+  /** The gaps' plywood, grouped per unique strip. Empty whenever
+   *  `safetyGaps` is. */
+  safetyGapGroups: DeckSafetyGapGroup[];
 }
 
 /** Sorted, and deduped at the 1/8in grid's own precision — a floor seam and
@@ -335,6 +342,100 @@ export interface DeckSafetyGap {
   atIn: number;
   /** Which neighbour gave up the width for it. */
   donorSide: "before" | "after";
+  /**
+   * ⚠⚠ **THE GAP'S OWN PLYWOOD — stride 2, 2026-12-04.** Stride 1 left this
+   * list empty on purpose and said so in the Review Log: the gap's dimensions
+   * were right and its money was not, because nothing was built for it.
+   *
+   * Usually one strip. **More than one on a courtyard**, where the gap's
+   * station crosses the open court and the deck there is two parts — the same
+   * reason one planned panel can be more than one real panel (see the
+   * segments note in the floor loop). Zero never happens for a gap that was
+   * placed.
+   */
+  sheets: DeckSafetyGapSheet[];
+  /**
+   * ⚠ **The gap's own covered area, measured by the SAME trapezoid the
+   * neighbouring panel's is**, so the deck claims the ground it stands on
+   * exactly once. Stride 1 left this out of `coverageSqFt` and the building's
+   * floor area therefore FELL by one strip per gap; adding it back restores
+   * the pre-gap figure exactly, which is asserted rather than described.
+   */
+  coverageSqFt: number;
+}
+
+/** One plywood strip in a deck safety gap. Its `thicknessIn` is the gap's
+ *  reserved width resolved to a real sheet (3/4in 5-ply or 1/2in 3-ply CDX,
+ *  `safetyGapSheetThicknessIn`), exactly as a wall gap's is. */
+export interface DeckSafetyGapSheet {
+  thicknessIn: number;
+  /** Through the deck's depth — the same `Y` a wall gap's sheet spans. */
+  depthIn: number;
+  /**
+   * ⚠⚠ **WHERE THE STRIP STANDS, in the same placement a deck PANEL
+   * carries — stride 2's 3D half.**
+   *
+   * A gap sheet's local frame is a deck panel's local frame with different
+   * numbers in it (see `buildDeckSafetyGapMembers`): `X` across the run is the
+   * sheet's thickness where a panel's is its width, `Y` is the depth on both,
+   * `Z` is the span on both. So this is computed by the SAME expression the
+   * panel beside it uses — `placeDeckSegment` for a floor, the band origin
+   * plus `roofTopAboveRooflineIn` for a roof — rather than by a second
+   * convention a drawing could disagree with.
+   */
+  world: DeckPanelWorldPlacement;
+  /** Along the span. ⚠ On a MITRED run this is the FULL span, so the strip
+   *  errs LONG and is trimmed on site; a 3/4in-wide strip's two edges differ
+   *  by under 1/3in at an octagon's 22.5deg, and erring long is the safe
+   *  direction for a shim. */
+  cutLengthIn: number;
+}
+
+/**
+ * ⚠⚠ **IDENTICAL GAP STRIPS, GROUPED — one sheet drawing, N copies**, the same
+ * bargain `DeckPanelTakeoffGroup` strikes and the same one a WALL gap already
+ * had (its fabrication group has been keyed on its sheet thickness since the
+ * gap replaced the safety panel).
+ *
+ * ⚠ **A group carries NO `options`**, unlike a panel group, because a gap is
+ * not built from `FloorRoofPanelOptions` and never was — it is one plywood
+ * strip. Faking an options object to fit the panel shape would make
+ * *"exactly what built `members`"* false for every panel group that reads it.
+ */
+export interface DeckSafetyGapGroup {
+  key: string;
+  kind: "floor" | "roof";
+  thicknessIn: number;
+  depthIn: number;
+  cutLengthIn: number;
+  /** The real sheet spec — `safetyGapPlySpecFor`, the one list his ruling
+   *  put all three gap kinds on. */
+  plySpec: string;
+  members: PanelMember[];
+  /**
+   * One per strip the building needs — the same shape every other fabrication
+   * group here carries, so this drops into `toExportableAssemblies` without a
+   * `count` field that only this pipeline would have.
+   */
+  instances: DeckSafetyGapInstance[];
+  /** ⚠ Quoted on every sheet and export row — see the constant's own comment
+   *  for his reason. A gap carries no bearing, no shear and no panel count. */
+  noEngineeringNote: string;
+}
+
+/** One installed strip. `name` is the gap's own name in its run's series; a
+ *  gap split by a courtyard names its second strip `F13B`, the same `B` rule
+ *  a split floor PANEL uses. */
+export interface DeckSafetyGapInstance {
+  name: string;
+  kind: "floor" | "roof";
+  runIndex: number;
+  /** How far along the run the gap sits. */
+  atIn: number;
+  /** Taken straight off the strip's own `DeckSafetyGapSheet.world`, so the
+   *  3D view places a gap by reading an instance exactly as it places a
+   *  panel. */
+  world: DeckPanelWorldPlacement;
 }
 
 /**
@@ -448,6 +549,7 @@ const EMPTY: DeckPanelTakeoff = {
   seamStationsIn: { x: [], y: [] },
   safetyGaps: [],
   safetyGapNotes: [],
+  safetyGapGroups: [],
 };
 
 /** The girt signature, so two panels group together only if a shop would cut
@@ -961,9 +1063,56 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
         for (const p of placed.placements) {
           const planned = plan.instances[p.index]!;
           const cut = cuts[p.index];
-          /* ⚠ **A GAP IS NOT A PANEL**: no members, no coverage, no price, no
-             group. It is reported on its own so it is not merely absent. */
+          /* ⚠ **A GAP IS NOT A PANEL — but since stride 2 it IS a part.** No
+             framing, no panel group, no panel count, and **no engineering
+             values at all** (see `SAFETY_GAP_NO_ENGINEERING_NOTE` for his
+             reason). What it does carry is the one plywood strip that fills it,
+             and the ground it stands on.
+
+             ⚠ **Its coverage uses the same trapezoid as the panel below**, not
+             a rectangle — so a mitred deck does not overclaim the strip any
+             more than it overclaims a panel, and the deck's total returns to
+             exactly what it was before gaps existed. */
           if (floorGaps.isGap(p.index)) {
+            /* ⚠ **THE SAME SEGMENTS AND THE SAME `placeDeckSegment` AS THE
+               PANEL PATH BELOW**, not a second reading of the cut. A courtyard
+               splits the gap exactly where it splits the panel at that station,
+               and the envelope and the anchor both have to come out of the one
+               function or the strip is drawn somewhere the deck is not. */
+            const gapSegments: DeckPanelCutSegment[] = cut
+              ? cut.segments
+              : [
+                  {
+                    nearStartIn: 0,
+                    nearEndIn: p.spanIn,
+                    farStartIn: 0,
+                    farEndIn: p.spanIn,
+                    maxLengthIn: p.spanIn,
+                    isMitred: false,
+                  },
+                ];
+            const gapTight = gapSegments.length > 1;
+            let gapCoverageSqFt = 0;
+            const sheets: DeckSafetyGapSheet[] = [];
+            for (const segment of gapSegments) {
+              const gapPlacement = placeDeckSegment(segment, p.spanIn, axis === "x", gapTight);
+              gapCoverageSqFt +=
+                ((segment.nearEndIn - segment.nearStartIn + (segment.farEndIn - segment.farStartIn)) / 2 / IN_PER_FT) *
+                (p.widthIn / IN_PER_FT);
+              sheets.push({
+                thicknessIn: safetyGapSheetThicknessIn(p.widthIn),
+                depthIn,
+                cutLengthIn: gapPlacement.lengthIn,
+                world: {
+                  anchorX: p.anchorX - (axis === "x" ? gapPlacement.localStartIn / IN_PER_FT : 0),
+                  anchorZ: p.anchorZ + (axis === "x" ? 0 : gapPlacement.localStartIn / IN_PER_FT),
+                  anchorYFt: 0,
+                  rotationRad: p.rotationRad,
+                  tiltRad: 0,
+                },
+              });
+            }
+            floorCoverageSqFt += gapCoverageSqFt;
             safetyGaps.push({
               runIndex,
               kind: "floor",
@@ -971,6 +1120,8 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
               widthIn: p.widthIn,
               atIn: p.atIn,
               donorSide: planned.gapDonorSide ?? "before",
+              sheets,
+              coverageSqFt: gapCoverageSqFt,
             });
             continue;
           }
@@ -1346,6 +1497,15 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           const roofGaps = deckGapStationMask(plan.instances);
           for (const [i, planned] of plan.instances.entries()) {
           if (roofGaps.isGap(i)) {
+            /* ⚠ One strip, never two: a hole in the deck is what splits a
+               floor panel, and a ring refuses the deck roof outright — so a
+               roof run never crosses one. Coverage is the roof's own
+               expression, sloped, exactly as a panel's is. */
+            const gapBandCut = bandCuts[i];
+            const gapCoverageSqFt = gapBandCut
+              ? roofBandCutPlanAreaSqFt(gapBandCut, planned.widthIn) * slopePerRunFt
+              : (planned.widthIn / IN_PER_FT) * (bandRunFt * slopePerRunFt);
+            roofCoverageSqFt += gapCoverageSqFt;
             safetyGaps.push({
               runIndex,
               kind: "roof",
@@ -1353,6 +1513,25 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
               widthIn: planned.widthIn,
               atIn: planned.atIn,
               donorSide: planned.gapDonorSide ?? "before",
+              sheets: [
+                {
+                  thicknessIn: safetyGapSheetThicknessIn(planned.widthIn),
+                  depthIn,
+                  cutLengthIn: spanIn,
+                  /* ⚠ The SAME three expressions a roof panel's own placement
+                     uses a few dozen lines down, `roofTopAboveRooflineIn`
+                     included: the anchor is the strip's TOP at its low edge,
+                     because member Y runs downward once the piece is tipped. */
+                  world: {
+                    anchorX: bandOriginX + ux * ((roofGableEndInsetIn + planned.atIn) / IN_PER_FT),
+                    anchorZ: bandOriginY + uy * ((roofGableEndInsetIn + planned.atIn) / IN_PER_FT),
+                    anchorYFt: bandLowHeightFt + roofTopAboveRooflineIn(depthIn, roofPitchIn12) / IN_PER_FT,
+                    rotationRad,
+                    tiltRad,
+                  },
+                },
+              ],
+              coverageSqFt: gapCoverageSqFt,
             });
             continue;
           }
@@ -1471,6 +1650,53 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     }
   }
 
+  /**
+   * ⚠ **GROUPED BY WHAT A SHOP WOULD CUT ONCE** — kind, thickness, depth and
+   * cut length, each to the 1/8in grid the rest of this file reports on. Two
+   * gaps on runs of different span are two parts; two gaps on the same run are
+   * one part twice.
+   */
+  const gapGroupMap = new Map<string, DeckSafetyGapGroup>();
+  for (const gap of safetyGaps) {
+    for (const [sheetIndex, sheet] of gap.sheets.entries()) {
+      const key = [
+        "gap",
+        gap.kind,
+        sheet.thicknessIn.toFixed(3),
+        sheet.depthIn.toFixed(3),
+        sheet.cutLengthIn.toFixed(3),
+      ].join("|");
+      /* ⚠ **NO HYPHEN IN A NAME** — his standing rule — and the first strip
+         keeps the gap's own name, so a note naming `F13` still names a part
+         that exists. A courtyard's second strip is `F13B`. */
+      const instance: DeckSafetyGapInstance = {
+        name: sheetIndex === 0 ? gap.name : `${gap.name}B`,
+        kind: gap.kind,
+        runIndex: gap.runIndex,
+        atIn: gap.atIn,
+        world: sheet.world,
+      };
+      const existing = gapGroupMap.get(key);
+      if (existing) {
+        existing.instances.push(instance);
+        continue;
+      }
+      gapGroupMap.set(key, {
+        key,
+        kind: gap.kind,
+        thicknessIn: sheet.thicknessIn,
+        depthIn: sheet.depthIn,
+        cutLengthIn: sheet.cutLengthIn,
+        plySpec: safetyGapPlySpecFor(sheet.thicknessIn),
+        /* Built ONCE per unique strip, like a panel group's members. */
+        members: buildDeckSafetyGapMembers(sheet.depthIn, sheet.cutLengthIn, sheet.thicknessIn),
+        instances: [instance],
+        noEngineeringNote: SAFETY_GAP_NO_ENGINEERING_NOTE,
+      });
+    }
+  }
+  const safetyGapGroups: DeckSafetyGapGroup[] = [...gapGroupMap.values()];
+
   const groups: DeckPanelTakeoffGroup[] = [...byKey.entries()].map(
     ([key, { options, role, runIndex, braceMembers, instances: groupInstances }]) => ({
       key,
@@ -1523,6 +1749,7 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     openingGirtsRequested: wallSlotsByWallId !== undefined && primaryCornerIds !== undefined,
     safetyGaps,
     safetyGapNotes,
+    safetyGapGroups,
     seamStationsIn: {
       x: dedupeStationsIn(seamStationsIn.x),
       y: dedupeStationsIn(seamStationsIn.y),
