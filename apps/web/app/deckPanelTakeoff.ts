@@ -1,4 +1,5 @@
 import {
+  gapEndFarthestFrom,
   clipDeckPanelsToFootprint,
   deckHoleRunSplitPointsIn,
   deckPanelPlacements,
@@ -38,6 +39,7 @@ import {
   type FloorRoofGirtDodgeSummary,
   type FloorRoofPanelOptions,
   type FloorRoofPanelRole,
+  type FloorRoofPanelInstance,
   type FloorRoofPanelRunPlan,
   type PanelMember,
 } from "@building-integrity/panel-catalog";
@@ -306,10 +308,63 @@ export interface DeckPanelTakeoff {
    * `DeckSeamStations`. Sorted, deduped to the 1/8in grid's own precision.
    */
   seamStationsIn: DeckSeamStations;
+  /** Every safety gap on a deck, and the notes from runs that could not take
+   *  one. Both empty on a building drawn before 2026-12-04's rule. */
+  safetyGaps: DeckSafetyGap[];
+  safetyGapNotes: string[];
 }
 
 /** Sorted, and deduped at the 1/8in grid's own precision — a floor seam and
  *  a roof seam at the same station are one place to put a stud, not two. */
+/**
+ * ⚠⚠ **ONE SAFETY GAP ON A DECK — his 2026-11-26 ask, *"safety gaps in the
+ * floor and the roof and the gable ends would be awesome as well"*, answered
+ * *"Yes, floor and roof both."***
+ *
+ * Reported rather than silent, because a gap is **not a panel**: it builds no
+ * members, claims no coverage and carries no price, so nothing in the panel
+ * lists would mention it. See `planDeckSafetyGaps` for the rule.
+ */
+export interface DeckSafetyGap {
+  runIndex: number;
+  kind: "floor" | "roof";
+  /** The gap's own name in its run's series, e.g. `F13`. */
+  name: string;
+  widthIn: number;
+  /** How far along the run its near edge sits. */
+  atIn: number;
+  /** Which neighbour gave up the width for it. */
+  donorSide: "before" | "after";
+}
+
+/**
+ * ⚠⚠ **WHICH PANEL EDGES ARE MODULE STATIONS, once a run carries gaps.**
+ *
+ * A gap and its donor together span exactly one module — that is what
+ * absorbing means — so **the boundary between those two is not on the grid.**
+ * Publishing it would hand `seamStudXsForWallSlots` a station 3/4in from a
+ * real panel joint, and the wall above would grow a stud 3/4in from the
+ * doubled stud already there: an overlapping member, stated confidently on a
+ * shop sheet. So the shared edge is never pushed, by either side of it.
+ *
+ * The gap's OTHER edge is a real boundary and is still published — by the
+ * neighbour on the far side, which pushes it as its own edge.
+ */
+function deckGapStationMask(instances: readonly FloorRoofPanelInstance[]): {
+  isGap: (index: number) => boolean;
+  suppressNear: Set<number>;
+  suppressFar: Set<number>;
+} {
+  const suppressNear = new Set<number>();
+  const suppressFar = new Set<number>();
+  instances.forEach((inst, index) => {
+    if (inst.role !== "safety-gap") return;
+    if (inst.gapDonorSide === "after") suppressNear.add(index + 1);
+    else suppressFar.add(index - 1);
+  });
+  return { isGap: (index) => instances[index]?.role === "safety-gap", suppressNear, suppressFar };
+}
+
 function dedupeStationsIn(stationsIn: readonly number[]): number[] {
   return Array.from(new Set(stationsIn.map((v) => Number(v.toFixed(4))))).sort((a, b) => a - b);
 }
@@ -391,6 +446,8 @@ const EMPTY: DeckPanelTakeoff = {
   openingGirts: [],
   openingGirtsRequested: false,
   seamStationsIn: { x: [], y: [] },
+  safetyGaps: [],
+  safetyGapNotes: [],
 };
 
 /** The girt signature, so two panels group together only if a shop would cut
@@ -736,6 +793,40 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
      the reasoning for why only those walls are in it. Empty unless the
      caller hands over the wall slots. */
   const deckBounds = footprintSpanAndRun(footprint);
+
+  /**
+   * ⚠⚠ **WHICH END OF A DECK RUN ITS FIRST SAFETY GAP GOES BESIDE** — his
+   * 2026-11-26 *"safety gaps in the floor and the roof ... would be awesome as
+   * well"*, answered *"Yes, floor and roof both."*
+   *
+   * **The same marker the walls use**, through the same function
+   * (`gapEndFarthestFrom`): you work toward the corner you cannot reach and
+   * take up the error at the end you can. A deck answering from a different
+   * marker from the walls stacked over it is how a building stops looking
+   * deliberate — and it is the exact fault `gridOriginEndFor` was written to
+   * fix on 2026-12-02, one level up.
+   *
+   * ⚠ **Measured along the AXIS, not per run.** Both long walls of a pair lie
+   * along one building axis, so the answer is a property of the axis, and a
+   * roof plane running backwards along it (`runSign === -1`) gets the same
+   * building end by flipping which end of its own width list that is.
+   *
+   * ⚠ Null when no caller handed over a least-accessible corner, and then
+   * **no deck gets a gap at all** — every building drawn before this rule
+   * plans exactly the run it planned before, byte for byte, rather than
+   * silently acquiring gaps from a default marker nobody chose.
+   */
+  const deckGapEndForAxis = (axis: "x" | "y"): "start" | "end" | undefined => {
+    if (leastAccessibleCorner === undefined) return undefined;
+    const marker = footprint.corners.find((c) => c.id === leastAccessibleCorner);
+    if (marker === undefined) return undefined;
+    const otherMid =
+      axis === "x" ? (deckBounds.minY + deckBounds.maxY) / 2 : (deckBounds.minX + deckBounds.maxX) / 2;
+    const lowIn = axis === "x" ? deckBounds.minX : deckBounds.minY;
+    const highIn = axis === "x" ? deckBounds.maxX : deckBounds.maxY;
+    const at = (along: number) => (axis === "x" ? { x: along, y: otherMid } : { x: otherMid, y: along });
+    return gapEndFarthestFrom(at(lowIn), at(highIn), marker.point);
+  };
   const openingGirtStations =
     wallSlotsByWallId && primaryCornerIds
       ? openingGirtStationsForDeck({
@@ -789,6 +880,8 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
   /* ⚠ **Both edges of every deck panel, in building inches.** Filled by the
      floor block and the roof block alike — see `DeckSeamStations`. */
   const seamStationsIn: DeckSeamStations = { x: [], y: [] };
+  const safetyGaps: DeckSafetyGap[] = [];
+  const safetyGapNotes: string[] = [];
   {
     const { spanFt, runFt, axis } = footprintSpanAndRun(footprint);
     /* ⚠ **WHERE THE RUN HAS TO LAND A JOINT**, so that no panel straddles a
@@ -818,6 +911,9 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
             deckHoleRunSplitPointsIn(footprint),
           )
         : undefined;
+    /* The floor run is laid from the LOW coordinate along its own axis
+       upward — see `floorRunOriginIn` — so the building end and the width
+       list's end are the same end. */
     const plan = planFloorRoofPanelRun({
       kind: "floor",
       fieldPanelWidthIn,
@@ -825,6 +921,10 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
       spanIn: spanFt * IN_PER_FT,
       depthIn,
       forcedWidthsIn,
+      ...(() => {
+        const end = deckGapEndForAxis(deckBounds.axis === "y" ? "x" : "y");
+        return end === undefined ? {} : { safetyGapEnd: end };
+      })(),
     });
     floorRefusal = plan.refusal;
     if (plan.refusal === null) {
@@ -857,10 +957,27 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
            along the run, measured from `minX`/`minY`). */
         const floorRunAxis: "x" | "y" = axis === "y" ? "x" : "y";
         const floorRunOriginIn = (floorRunAxis === "x" ? deckBounds.minX : deckBounds.minY) * IN_PER_FT;
+        const floorGaps = deckGapStationMask(plan.instances);
         for (const p of placed.placements) {
           const planned = plan.instances[p.index]!;
           const cut = cuts[p.index];
-          seamStationsIn[floorRunAxis].push(floorRunOriginIn + p.atIn, floorRunOriginIn + p.atIn + p.widthIn);
+          /* ⚠ **A GAP IS NOT A PANEL**: no members, no coverage, no price, no
+             group. It is reported on its own so it is not merely absent. */
+          if (floorGaps.isGap(p.index)) {
+            safetyGaps.push({
+              runIndex,
+              kind: "floor",
+              name: planned.name,
+              widthIn: p.widthIn,
+              atIn: p.atIn,
+              donorSide: planned.gapDonorSide ?? "before",
+            });
+            continue;
+          }
+          if (!floorGaps.suppressNear.has(p.index)) seamStationsIn[floorRunAxis].push(floorRunOriginIn + p.atIn);
+          if (!floorGaps.suppressFar.has(p.index)) {
+            seamStationsIn[floorRunAxis].push(floorRunOriginIn + p.atIn + p.widthIn);
+          }
           /* ⚠⚠ **ONE PLANNED PANEL CAN BE MORE THAN ONE REAL PANEL, and a
              courtyard is why.** A station through a ring crosses the outer
              wall, the ring, the open court, the ring again and the far wall,
@@ -1136,6 +1253,21 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
                leftovers still landed at opposite ends, which put every interior
                roof seam 17in off the floor seam under it on the Tiny House. */
             leftoverAtRunStart: runSign === -1,
+            /* ⚠⚠ **AND SO DOES ITS SAFETY GAP**, for the same reason and
+               through the same flip. The gap is placed against the BUILDING's
+               accessible end, so a plane running backwards along the axis
+               (`runSign === -1`) wants the opposite end of its own width list
+               to reach the same end of the building. Getting this wrong would
+               not break the grid — the gap is absorbed either way — but it
+               would put a floor gap and the roof gap above it at opposite
+               corners, which is the same "two rules about one building" fault
+               `leftoverAtRunStart` exists to stop. */
+            ...(() => {
+              const end = deckGapEndForAxis(runAxis);
+              if (end === undefined) return {};
+              const flipped = runSign === -1 ? (end === "end" ? "start" : "end") : end;
+              return { safetyGapEnd: flipped as "start" | "end" };
+            })(),
             pitchIn12: roofPitchIn12,
             ...(cutThisPlane && cornerSplitsIn.length > 0
               ? {
@@ -1211,7 +1343,19 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
             panelCount: plan.instances.length,
             boardCount: bracing.perPanel.reduce((n, p) => n + p.members.length, 0),
           });
+          const roofGaps = deckGapStationMask(plan.instances);
           for (const [i, planned] of plan.instances.entries()) {
+          if (roofGaps.isGap(i)) {
+            safetyGaps.push({
+              runIndex,
+              kind: "roof",
+              name: planned.name,
+              widthIn: planned.widthIn,
+              atIn: planned.atIn,
+              donorSide: planned.gapDonorSide ?? "before",
+            });
+            continue;
+          }
           const bandCut = bandCuts[i];
           const braceMembers = bracing.perPanel[i]?.members ?? [];
           const braceGirtStationsIn = bracing.perPanel[i]?.girtStationsIn;
@@ -1279,7 +1423,8 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
              uses, and for the same reason. */
           if (eaveIsAxisAligned) {
             const atIn = runOriginFt * IN_PER_FT + runSign * planned.atIn;
-            seamStationsIn[runAxis].push(atIn, atIn + runSign * planned.widthIn);
+            if (!roofGaps.suppressNear.has(i)) seamStationsIn[runAxis].push(atIn);
+            if (!roofGaps.suppressFar.has(i)) seamStationsIn[runAxis].push(atIn + runSign * planned.widthIn);
           }
           push(
             {
@@ -1376,6 +1521,8 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     coverageSqFt: { floor: floorCoverageSqFt, roof: roofCoverageSqFt },
     openingGirts: openingGirtStations,
     openingGirtsRequested: wallSlotsByWallId !== undefined && primaryCornerIds !== undefined,
+    safetyGaps,
+    safetyGapNotes,
     seamStationsIn: {
       x: dedupeStationsIn(seamStationsIn.x),
       y: dedupeStationsIn(seamStationsIn.y),

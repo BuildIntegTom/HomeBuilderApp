@@ -15274,6 +15274,59 @@ export default function LayoutEditor() {
   }, [deckPanelTakeoff]);
 
   /**
+   * ⚠⚠ **THE DECKS' OWN SAFETY GAPS — his 2026-11-26 ask, and the half of it
+   * that is NOT built is said out loud here.**
+   *
+   * > *"It's kind of occurring to me though that safety gaps in the floor and
+   * > the roof and the gable ends would be awesome as well."* — Tommy
+   *
+   * > *"Yes, floor and roof both."*
+   *
+   * The gaps are planned, placed and absorbed. **What is not built is the
+   * gap's own plywood sheet** — a wall gap is a panel instance carrying one
+   * `safety_gap_sheet` member, so it has a price, a weight, a square footage
+   * and a box in the 3D view; a deck gap has none of those yet. A part the
+   * building needs and the price does not know about is exactly the thing
+   * this log exists to refuse to let happen quietly.
+   */
+  const deckSafetyGapReviewEntries = useMemo(() => {
+    const gaps = deckPanelTakeoff.safetyGaps;
+    const notes = deckPanelTakeoff.safetyGapNotes;
+    if (gaps.length === 0 && notes.length === 0) return [];
+    const floorCount = gaps.filter((g) => g.kind === "floor").length;
+    const roofCount = gaps.length - floorCount;
+    const widths = [...new Set(gaps.map((g) => g.widthIn))].sort((a, b) => a - b);
+    return [
+      {
+        label:
+          gaps.length > 0
+            ? `${gaps.length} deck safety gap${gaps.length === 1 ? "" : "s"} (${floorCount} floor, ${roofCount} roof) are placed but NOT priced`
+            : "No deck run could take a safety gap",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `⚠ WHAT IS BUILT: every floor and roof run reserves its erection gaps the way a wall run does — ` +
+          `${widths.map((w) => `${w}in`).join(" and ")} wide, the first beside the end panel at the end his ` +
+          `least-accessible-corner rule picks, then one more at the joint nearest 24ft from it (plus or minus 4ft, ` +
+          `whichever is closer). Every figure is the WALL's, mirrored, so a deck gap and a wall gap on the same ` +
+          `building cannot measure differently. ` +
+          `⚠ EACH GAP IS PAID FOR BY THE PANEL BESIDE IT — his own 2026-12-02 choice — so the run's total length ` +
+          `never moves and no deck seam after a gap leaves the module. That is the only reason a deck can have ` +
+          `gaps at all: added rather than absorbed, one gap would knock every seam after it off his one vertical ` +
+          `grid. The module grid published to the walls above is unchanged by these gaps, measured. ` +
+          `⚠⚠ WHAT IS NOT BUILT: the gap's own plywood sheet. A WALL gap is a panel instance carrying one ` +
+          `3/4in plywood sheet, so it has a weight, a square footage, a price and a box in the 3D view. A deck ` +
+          `gap is currently a reserved WIDTH and nothing else — it builds no members, is drawn nowhere, and is ` +
+          `in no total. The donor panel is 3/4in narrower, so the deck's coverage and price are each very ` +
+          `slightly LOWER than before the gaps, and the sheets that fill them are not costed. ` +
+          `⚠ THE DIMENSIONS ARE RIGHT AND THE MONEY IS NOT, which is the honest summary. ` +
+          (notes.length > 0 ? `⚠ ${notes.join(" ")} ` : "") +
+          `⚠ NOTHING HERE IS A NEW REAL-WORLD NUMBER: the two widths, the 144in threshold, the 24ft spacing and ` +
+          `its tolerance are all his, taken from the wall rule rather than chosen again.`,
+      },
+    ];
+  }, [deckPanelTakeoff]);
+
+  /**
    * ⚠⚠ **WHAT CONNECTS A WALL PANEL TO THE DECK SEAM UNDER IT — the
    * ABSORPTION half of his 2026-12-03 ask.**
    *
@@ -16290,6 +16343,7 @@ export default function LayoutEditor() {
          the app can draw that is not a box. */
       ...jogRoofReviewEntries,
       ...openingBearingReviewEntries,
+      ...deckSafetyGapReviewEntries,
       ...seamStudReviewEntries,
       ...girtBraceDodgeReviewEntries,
       ...crossTiltRefusedReviewEntries,
@@ -16584,6 +16638,7 @@ export default function LayoutEditor() {
     courtyardReviewEntries,
     jogRoofReviewEntries,
     openingBearingReviewEntries,
+    deckSafetyGapReviewEntries,
     seamStudReviewEntries,
     girtBraceDodgeReviewEntries,
     crossTiltRefusedReviewEntries,
@@ -19734,7 +19789,13 @@ export default function LayoutEditor() {
           ? "Field"
           : group.role === "closer"
             ? "8ft Closer"
-            : "Remainder";
+            : group.role === "safety-gap"
+              ? /* ⚠ Unreachable today and deliberately spelled out: a gap is
+                   skipped before it can become a group, so it has no sheet.
+                   Left here so the day one does, it is not labelled
+                   "Remainder" on a shop drawing. */
+                "Safety Gap"
+              : "Remainder";
     const noteId = `shop-fab-${group.key}`;
     const impossible = group.plan.impossiblePanels.some((i) =>
       group.instances.some((g) => g.name === i.name),

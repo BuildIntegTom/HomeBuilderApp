@@ -10,6 +10,7 @@ export * from "./floorRoofPanelMembers";
 export * from "./roofBraceMembers";
 export * from "./roofZigzagBracing";
 export * from "./floorRoofPanelRun";
+export * from "./deckSafetyGaps";
 export * from "./ringFacetPanels";
 export * from "./roofPanelSpanLimit";
 export * from "./bracePairPatterns";

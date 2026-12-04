@@ -1,4 +1,6 @@
 import { PLATE_2X4_WIDTH_IN } from "./panelMemberHelpers";
+import { FLOOR_ROOF_MIN_PANEL_WIDTH_IN } from "./floorRoofPanelMembers";
+import { deckSafetyGapWidthForRunIn, planDeckSafetyGaps } from "./deckSafetyGaps";
 import {
   FLOOR_ROOF_EDGE_PANEL_WIDTH_IN,
   JOIST_2X6_THICKNESS_IN,
@@ -10,8 +12,14 @@ import {
 } from "./floorRoofPanelMembers";
 
 /** What a panel is doing in the run, which is what makes two panels of the
- * same width still worth telling apart on a sheet. */
-export type FloorRoofPanelRole = "edge" | "field" | "closer" | "remainder";
+ * same width still worth telling apart on a sheet.
+ *
+ * ⚠ **`"safety-gap"` is NOT a panel** — his 2026-11-26 ask, *"safety gaps in
+ * the floor and the roof ... would be awesome as well"*. It is a plywood
+ * spacer that holds a place in the run, so it is excluded from the minimum
+ * width check, from `narrowestWidthIn`, and from member building. See
+ * `deckSafetyGaps.ts`. */
+export type FloorRoofPanelRole = "edge" | "field" | "closer" | "remainder" | "safety-gap";
 
 export interface FloorRoofPanelInstance {
   /** `F1`/`R1`, numbered along the run.
@@ -25,6 +33,13 @@ export interface FloorRoofPanelInstance {
   /** Distance from the run's start to this panel's near edge. */
   atIn: number;
   role: FloorRoofPanelRole;
+  /**
+   * ⚠ On a `"safety-gap"` instance only: which neighbour gave up the width.
+   * The boundary between a gap and its donor is **not** a module station — see
+   * `DeckSafetyGapPlacement`, which explains what goes wrong when a consumer
+   * treats it as one.
+   */
+  gapDonorSide?: "before" | "after";
 }
 
 /**
@@ -115,6 +130,17 @@ function roleOf(
 
 export interface FloorRoofPanelRunOptions {
   kind: "floor" | "roof";
+  /**
+   * ⚠⚠ **WHICH END OF THE RUN THE FIRST SAFETY GAP GOES BESIDE** — his
+   * 2026-11-26 *"safety gaps in the floor and the roof ... would be awesome as
+   * well"*, answered *"Yes, floor and roof both."*
+   *
+   * Omitted means no gaps, so **every call written before 2026-12-04 plans the
+   * run it always planned, byte for byte.** The caller computes the end with
+   * `gapEndFarthestFrom` against the site's least-accessible corner, so a deck
+   * and the walls over it answer from the same marker.
+   */
+  safetyGapEnd?: "start" | "end";
   /** Along the building — how far the row of panels repeats. */
   runLengthIn: number;
   /** What one panel has to reach, which is the panel's own length. */
@@ -311,29 +337,58 @@ export function planFloorRoofPanelRun(options: FloorRoofPanelRunOptions): FloorR
   const hasLeadEdge = options.forcedWidthsIn !== undefined || (reverseWidths ? trailEdgeIn : leadEdgeIn) > 0;
   const hasTrailEdge = options.forcedWidthsIn !== undefined || (reverseWidths ? leadEdgeIn : trailEdgeIn) > 0;
 
+  /* ⚠ **The gaps go in LAST, on the finished width list**, so they are placed
+     against the joints the run really has — the reversal, the mitred
+     `forcedWidthsIn` and the redistributed tail have all already happened. Each
+     is absorbed from a neighbour, so the run's total does not move and no seam
+     after it leaves the module. See `planDeckSafetyGaps`. */
+  const gapPlan =
+    options.safetyGapEnd === undefined
+      ? null
+      : planDeckSafetyGaps({
+          widthsIn: widths,
+          gapEnd: options.safetyGapEnd,
+          gapWidthIn: deckSafetyGapWidthForRunIn(options.runLengthIn),
+          minPanelWidthIn: FLOOR_ROOF_MIN_PANEL_WIDTH_IN,
+        });
+  const finalWidths = gapPlan === null ? widths : gapPlan.widthsIn;
+  const gapAt = new Set(gapPlan?.gapIndexes ?? []);
+  const gapSideAt = new Map((gapPlan?.gaps ?? []).map((g) => [g.index, g.donorSide] as const));
+
   const prefix = options.kind === "floor" ? "F" : "R";
   const instances: FloorRoofPanelInstance[] = [];
   let atIn = 0;
-  widths.forEach((widthIn, index) => {
+  finalWidths.forEach((widthIn, index) => {
     instances.push({
       name: `${prefix}${index + 1}`,
       widthIn,
       atIn,
-      role: roleOf(widthIn, index, widths.length, fieldWidthIn, hasLeadEdge, hasTrailEdge),
+      role: gapAt.has(index)
+        ? "safety-gap"
+        : roleOf(widthIn, index, finalWidths.length, fieldWidthIn, hasLeadEdge, hasTrailEdge),
+      ...(gapAt.has(index) ? { gapDonorSide: gapSideAt.get(index) } : {}),
     });
     atIn += widthIn;
   });
 
-  const firstSheetWidthIn = firstPlywoodSheetWidthIn(widths);
-  const narrowestWidthIn = Math.min(...widths);
+  /* ⚠ **The sheathing sees the gap**, because the plywood above really does
+     cross it: a sheet seam has to land on a panel edge, and a gap's two edges
+     are panel edges 3/4in apart. Feeding it the pre-gap widths would describe
+     a deck nobody is building. */
+  const firstSheetWidthIn = firstPlywoodSheetWidthIn(finalWidths);
+  /* ⚠ A gap is not a panel, so it cannot be the narrowest one, and it is
+     never "impossible" for being under a panel's minimum. Both of these read
+     the instances rather than the widths for exactly that reason. */
+  const realPanels = instances.filter((i) => i.role !== "safety-gap");
+  const narrowestWidthIn = realPanels.length > 0 ? Math.min(...realPanels.map((i) => i.widthIn)) : 0;
   const hasGirt = options.kind === "floor" && (options.structuralGirtEnds ?? ["start", "end"]).length > 0;
   const minimumIn = floorRoofPanelMinimumWidthIn(hasGirt);
-  const impossiblePanels = instances.filter((i) => i.widthIn < minimumIn - 1e-9);
+  const impossiblePanels = realPanels.filter((i) => i.widthIn < minimumIn - 1e-9);
 
   return {
     instances,
     firstSheetWidthIn,
-    lastTrueSheetSeamIn: lastTrueSheetSeamIn(widths),
+    lastTrueSheetSeamIn: lastTrueSheetSeamIn(finalWidths),
     sheetCount:
       firstSheetWidthIn === null
         ? Math.ceil(options.runLengthIn / 96)

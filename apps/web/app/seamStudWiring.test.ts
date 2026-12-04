@@ -316,8 +316,33 @@ describe("⚠⚠ absorption: deck seams reach the wall panels that cross them", 
       }
       return out;
     };
-    const floor = edgesOf("floor");
-    const roof = edgesOf("roof");
+    /**
+     * ⚠⚠ **A PANEL EDGE AND A MODULE STATION STOPPED BEING THE SAME THING on
+     * 2026-12-04, when the decks got safety gaps.**
+     *
+     * A gap is absorbed from its neighbour, so the gap and its donor together
+     * still span one module — but the donor is now 23.25in and its inboard
+     * edge is 3/4in off the grid. That edge is a real boundary between two
+     * pieces of deck and it is NOT a module station, because a gap is a
+     * spacer: nothing bears across it, and a stud 3/4in from the doubled stud
+     * at a panel joint would be an overlapping member. The takeoff therefore
+     * publishes the module grid and withholds that one edge per gap — see
+     * `deckGapStationMask`.
+     *
+     * So this asks its question of the PUBLISHED stations, which is what
+     * `seamStudXsForWallSlots` actually reads. ⚠ The count below is what stops
+     * the filter hiding a regression: exactly one edge per gap may be dropped,
+     * and if the suppression ever over-reached, that number would move.
+     */
+    const published = new Set(takeoff.seamStationsIn.x.map((v) => v.toFixed(4)));
+    const rawFloor = edgesOf("floor");
+    const rawRoof = edgesOf("roof");
+    const onGrid = (raw: Set<string>) => new Set([...raw].filter((v) => published.has(v)));
+    const floor = onGrid(rawFloor);
+    const roof = onGrid(rawRoof);
+    expect(takeoff.safetyGaps.length).toBeGreaterThan(0);
+    expect(rawFloor.size - floor.size + (rawRoof.size - roof.size)).toEqual(takeoff.safetyGaps.length);
+
     expect(roof.size).toBeGreaterThan(2);
     /* EVERY roof seam is a floor seam. Not a count comparison — the roof is
        inset a wall thickness at each end, so it legitimately has fewer. */
