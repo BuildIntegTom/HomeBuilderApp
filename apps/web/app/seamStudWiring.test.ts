@@ -12,6 +12,7 @@ import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import { seamStudXsForWallSlots } from "./panelStacking";
 import { standardPanelMembersFor } from "./standardPanelMembers";
 import { applyDrawTimeBracing } from "./drawTimeBracing";
+import { computeCrossTiltTakeoff, crossTiltWallIdsFor } from "./crossTiltTakeoff";
 
 /**
  * ⚠⚠ **ABSORPTION: A STUD ON EVERY DECK SEAM THE WALL CROSSES — his
@@ -411,6 +412,102 @@ describe("⚠⚠ absorption: deck seams reach the wall panels that cross them", 
        does put seam studs on its chamfer walls, so this test has teeth. */
     expect(diagonalWallsChecked).toBeGreaterThan(0);
     expect(diagonalStudsChecked).toBeGreaterThan(0);
+  });
+
+  it("⚠⚠ the SHED's tilted row needs no seam studs — it is already on the grid", () => {
+    /* ⚠ **This test exists because the answer is counter-intuitive and the
+       reason it holds is invisible.**
+
+       His 2026-12-04 question: a gable/tilted row sits between the roof and
+       the wall, so should it carry seam studs too? On a PEAKED roof the two
+       gable walls cross no deck seam at all — both decks run their module
+       the same way, so the seams are parallel to those walls (pinned by
+       `seamStationsIn.y` being empty on a rectangle). On a SHED the tall
+       wall IS crossed, and it is the one wall that carries a tilted row.
+
+       Measured: every seam inside that row already has a stud centred
+       exactly on it, so there is nothing to absorb. Two independent rules
+       happen to agree:
+
+         1. `CROSS_TILT_STUD_SPACING_IN` is 24in — the deck module.
+         2. The row takes the WALL's own widths (his 2026-11-12 *"I really
+            want these studs to line up."*), so the row's panel edges are
+            the wall's panel edges, which are on the grid.
+
+       And the schedule divides `widthIn - thickness` into equal bays from
+       x=0, which puts an intermediate stud's CENTRE on the module rather
+       than its edge — see `member_position_is_centre`. On a 48in panel the
+       intermediate lands at xIn 23.25, centre 24.00, dead on the seam.
+
+       ⚠ **Change either rule and this silently stops holding**, with no
+       other test watching, which is the whole reason for this one. It reads
+       the real members, not the schedule's arithmetic. */
+    const THICK_IN = 15.5;
+    const PITCH = 4;
+    const EAVE_FT = 10;
+    const footprint = buildRectangleFootprint(24, 16);
+    const primaryCornerIds = new Set(footprint.corners.map((c) => c.id));
+    const leastAccessibleCorner = footprint.corners[0]!.id;
+    const slots = retile(footprint, leastAccessibleCorner, primaryCornerIds, STANDARD_IN, THICK_IN, THICK_IN, {
+      randomFn: () => 0.5,
+      windowWidthsIn: { southIn: 48, elsewhereIn: 48 },
+    });
+    const takeoff = computeDeckPanelTakeoff({
+      footprint,
+      depthIn: THICK_IN,
+      fieldPanelWidthIn: 24,
+      roofForm: "shed",
+      roofPitchIn12: PITCH,
+      roofEaveHeightFt: EAVE_FT,
+      roofGableEndInsetIn: THICK_IN,
+      wallSlotsByWallId: slots,
+      primaryCornerIds,
+      leastAccessibleCorner,
+    });
+    const crossTiltWallIds = crossTiltWallIdsFor(footprint, "shed", PITCH, EAVE_FT);
+    /* Non-vacuity: a shed really does put a row on exactly one wall. */
+    expect(crossTiltWallIds.size).toEqual(1);
+
+    const tilt = computeCrossTiltTakeoff({
+      footprint,
+      crossTiltWallIds,
+      depthIn: THICK_IN,
+      roofGableEndInsetIn: THICK_IN,
+      wallSlotsByWallId: slots,
+      roofPitchIn12: PITCH,
+      roofEaveHeightFt: EAVE_FT,
+      wallHeightFt: EAVE_FT,
+    });
+    expect(tilt.refusal).toBeNull();
+    expect(tilt.instances.length).toBeGreaterThan(0);
+
+    /* ⚠ The wall carrying the row must be one that CROSSES seams, or this
+       test proves nothing. */
+    const tiltWallId = [...crossTiltWallIds][0]!;
+    const tiltWall = footprint.walls.find((w) => w.id === tiltWallId)!;
+    const a = footprint.corners.find((c) => c.id === tiltWall.startCorner)!.point;
+    const b = footprint.corners.find((c) => c.id === tiltWall.endCorner)!.point;
+    expect(Math.abs((b.y - a.y) * 12)).toBeLessThan(1e-6);
+
+    let metCount = 0;
+    for (const inst of tilt.instances) {
+      const startXIn = inst.world.anchorX * 12;
+      const group = tilt.groups.find((g) => g.key === inst.groupKey)!;
+      /* Stud CENTRES in wall coordinates, read off the built members. */
+      const centresIn = [...new Set(group.members.filter((m) => m.role === "stud").map((m) => m.position.xIn))]
+        .map((xIn) => startXIn + xIn + 0.75)
+        .sort((p, q) => p - q);
+      const seamsInside = takeoff.seamStationsIn.x.filter(
+        (v) => v > startXIn + 0.01 && v < startXIn + inst.widthIn - 0.01,
+      );
+      for (const seamIn of seamsInside) {
+        const hit = centresIn.some((c) => Math.abs(c - seamIn) < 0.01);
+        expect(hit, `${inst.name}: deck seam at ${seamIn.toFixed(2)}in has no stud centred on it`).toBe(true);
+        metCount += 1;
+      }
+    }
+    /* Non-vacuity, and the number that would move: five interior seams. */
+    expect(metCount).toBeGreaterThan(0);
   });
 
   it("⚠ the footprint is the Tiny House both ways, so the two runs are comparable", () => {
