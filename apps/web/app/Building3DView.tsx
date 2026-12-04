@@ -75,6 +75,7 @@ import {
   type PanelPlanMitre,
   buildOpeningAssemblyMembers,
   buildSafetyGapMembers,
+  safetyGapSheetThicknessIn,
   buildSquareBaleCornerPanelMembers,
   buildSquareBalePanelMembers,
   buildTrussPlateMembers,
@@ -337,7 +338,19 @@ function membersForSlot(
             planMitreIn,
           );
     case "safety-gap":
-      return buildSafetyGapMembers(thicknessIn, heightIn);
+      /* ⚠ THE SHEET IS AS THICK AS THE SLOT IS WIDE — `safetyGapSheetThicknessIn`,
+         not the builder's 3/4in default. Tommy made the wall rule two-tier on
+         2026-10-01 (3/4in 5-ply CDX over 144in of run, 1/2in 3-ply CDX at or
+         under it) and `page.tsx`'s own note then claimed every instance was
+         built that way "at the two places that build members". It was fixed in
+         the two places inside `page.tsx` and in NEITHER of the two here, so this
+         renderer drew a 3/4in sheet inside a 1/2in slot — a 1/4in overflow into
+         the neighbouring panel, on 16 gaps across 2 of the 9 Home tiles (all 8
+         of the 16ft Octagon's, 8 of the Octagon Courtyard's 16). Measured
+         2026-12-04 off his ruling that all three gap kinds share one plywood
+         list. ⚠ The GABLE tile's gap further down is a different rule and is
+         correct at a flat 3/4in — see `GABLE_SAFETY_GAP_WIDTH_IN`. */
+      return buildSafetyGapMembers(thicknessIn, heightIn, safetyGapSheetThicknessIn(slot.widthIn));
     case "window":
     case "door": {
       const isDoor = slot.type === "door";
@@ -2263,7 +2276,13 @@ export default function Building3DView({
           members = [...lowerMembers, ...capMembers];
         } else {
           members = tile.isSafetyGap
-            ? buildSafetyGapMembers(thicknessIn, tallerLocalIn)
+            ? /* ⚠ A GABLE gap is a flat 3/4in BY DECISION, so no
+                 `safetyGapSheetThicknessIn` here — `GABLE_SAFETY_GAP_WIDTH_IN`
+                 is 0.75 at every segment length, and whether a short gable
+                 segment wants the wall's 1/2in is an open item in the spec
+                 ("Does a GABLE row's short segment want a 1/2in gap?"). Do not
+                 "align" this with the wall case above without that decision. */
+              buildSafetyGapMembers(thicknessIn, tallerLocalIn)
             : buildGablePanelMembers(
                 tile.widthIn,
                 thicknessIn,
