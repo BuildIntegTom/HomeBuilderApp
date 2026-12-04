@@ -2550,3 +2550,111 @@ modules after it start from wherever its far edge lands. The N wall's window
 sits at 199.75in. Nothing asks an opening to begin on a module station, and
 nothing here changed that — it is the fourth cause from Addendum 27 and the
 only one left.
+
+
+## Addendum 30 — a girt under every rough opening the grid cannot reach (2026-12-03)
+
+> *"i like what you are getting at with the panelstacking. lets set that up to
+> use that info to be useful in keping everything lined up. we should be
+> having rough openings be landing properly. i think an actual trick part here
+> is while it is easy enough to make window ROs fit the parameters of the
+> panel stacking, kind of difficult with a 40 inch door header... either
+> absorbiton needs to happen or simply make sure theres a structural girt in
+> the floor panel there or something."* — Tommy
+
+### ✅ First, the good news the grid change already bought
+
+**Every rough opening on the walls that HAVE deck seams already lands on
+one.** Measured on the Tiny House after Addendum 29, in building X:
+
+| wall | opening | edges |
+|---|---|---|
+| AB | window | 159.5, 207.5 |
+| CD | window | 207.5, 159.5 |
+| CD | door | 111.5, 63.5 |
+
+Every one of those six is a floor seam. Not luck: the default header is 48in,
+which is exactly two deck panels, and the modules now run true from the grid's
+origin. **So on those walls his "absorbtion" is not needed at the default
+widths** — a 40in header would still knock the run off, and that is the case
+still open.
+
+### ⚠⚠ The case that can NEVER be solved by landing on the grid
+
+A deck has seams along ONE axis. Its panels are laid side by side across the
+run and each spans the other way, so:
+
+- a wall running **ACROSS** the panels crosses every one at its **END**, and a
+  panel end already carries his B23 pair, one girt under each toe-up board.
+  An opening there bears on a girt wherever it falls;
+- a wall running **ALONG** a panel lies on one panel for its whole length,
+  and that panel's girts are at its two far-away ends. **There is no seam
+  anywhere along that wall to land on.**
+
+On the Tiny House those are BC and DA, and **their four openings had nothing
+under their eight jack studs at all.** Measured: every floor group came back
+`extraStructuralGirtsAtIn: []`, where a ridge COLUMN has had girts under it
+since 2026-10-23.
+
+### What was built
+
+`openingGirtStationsForDeck` in `deckPanelTakeoff.ts`, feeding the same
+`extraStructuralGirtsAtIn` the ridge column uses. **His own rule, borrowed
+from the other part**: 2026-10-23, of a column landing on a floor box,
+*"more structural girts, one under each side of the panel resting above
+it."* A header's two jack stud packs are the two sides, so
+`columnBearingGirtPositionsIn` is reused rather than a second rule written
+about the same geometry.
+
+Measured on the Tiny House — the two 15.5in edge panels, in their own span Z:
+
+| panel | girts placed |
+|---|---|
+| under DA | 15.5, 63.5, 112.25, 160.25 |
+| under BC | 63.5, 111.5, 128.5, 176.5 |
+
+...against BC's window at 63.5–111.5 and door at 128.5–176.5. Exact.
+
+⚠ **One of the eight was DROPPED and that is the builder being right.** BC's
+door's far jack stud sits at 176.5in, which is exactly where
+`structural-girt-end_inner` already is — and `buildFloorRoofPanelMembers`
+drops a station that lands on a girt already there (*"two girts in one place
+is one girt"*, 2026-11-29). Seven girts built for eight jack studs. The
+Review Log says so, because a reader counting parts would otherwise read it
+as one missing.
+
+### Where it is derived, and why that matters
+
+⚠ **Inside `computeDeckPanelTakeoff`, from `wallSlotsByWallId`** — not by
+the callers. `page.tsx` and `Building3DView` each pass the slots and read one
+takeoff, which is the whole reason that module exists: two consumers working
+out their own girt stations is precisely the shape of the bug it was created
+to end (a sheet and a drawing describing different panels).
+
+⚠ **Opt-in.** Without the slots nothing is placed, so every existing caller
+and every existing test is byte-identical — which is why 283 files passed
+unchanged before the new tests were written.
+
+### ⚠ The trap in the span coordinate
+
+`placeDeckSegment` is told `spanRunsBackwards = axis === "x"`, so a deck whose
+span runs along X is measured from the FAR end. Getting that backwards puts
+every girt at `span - z`, which on a symmetric building looks almost right
+and is wrong at every opening.
+
+### Measured end to end
+
+Tiny House: panel counts and price **unchanged** (71 panels, 13 floor,
+$45,274.81 on 1,780 sq ft) — a girt is a member inside a panel, not a panel.
+Weight +58.9 lb, which is the seven girts' wood. Review Log reads *"8
+rough-opening jack studs have a structural girt in the floor panel
+beneath... on walls BC, DA"*. Zero app console errors.
+
+Gates: 283 files / **5,691 tests** (up 4), tsc clean in all four packages.
+
+### ⚠ Still open: ABSORPTION
+
+His first option is not built. A 40in door header still shifts everything
+after it by 16in on a wall that HAS seams. The girt is the fallback and it is
+unconditional; making the opening itself land on the module is the
+optimisation, and it is the last of the four causes in Addendum 27.

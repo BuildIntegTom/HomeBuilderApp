@@ -2498,8 +2498,16 @@ export default function Building3DView({
         roofEaveHeightFt,
         roofTallSideNorth,
         roofGableEndInsetIn,
+        /* ⚠ **The girts under the rough openings come from the TAKEOFF, not
+           from this view** — his 2026-12-03 ask, derived in the one place
+           both the drawing and the sheet read. Passing the slots is all this
+           view has to do; working the stations out here would be the second
+           plan `computeDeckPanelTakeoff` exists to have ended. */
+        wallSlotsByWallId: wallSlots,
+        primaryCornerIds,
+        ...(leastAccessibleCorner ? { leastAccessibleCorner } : {}),
       }),
-    [footprint, thicknessIn, standardWidthIn, roofForm, roofPitchIn12, roofEaveHeightFt, roofTallSideNorth, roofGableEndInsetIn],
+    [footprint, thicknessIn, standardWidthIn, roofForm, roofPitchIn12, roofEaveHeightFt, roofTallSideNorth, roofGableEndInsetIn, wallSlots, primaryCornerIds, leastAccessibleCorner],
   );
 
   const deckRenderData = useMemo(() => {

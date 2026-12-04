@@ -12,9 +12,12 @@ import {
   ringRoofGableBlockReason,
   roofNeedsRidgeBeam,
   simpleRoofPlanes,
+  wallGeometryFor,
   type CompassDirection,
+  type CornerId,
   type DeckPanelCutSegment,
   type Footprint,
+  type PanelSlot,
   type RoofForm,
 } from "@building-integrity/geometry";
 import {
@@ -39,6 +42,7 @@ import {
   type PanelMember,
 } from "@building-integrity/panel-catalog";
 import { planRoofRunBracing, type RoofRunBracing } from "./roofBracePlan";
+import { wallBearingPointsFor } from "./panelStacking";
 
 const IN_PER_FT = 12;
 
@@ -81,6 +85,22 @@ export interface DeckPanelTakeoffRun {
   spanIn: number;
   /** Names, roles, the 8ft sheathing module, and the too-narrow warning. */
   plan: FloorRoofPanelRunPlan;
+}
+
+/**
+ * ⚠⚠ **One girt the deck is carrying because a rough opening lands
+ * there** — his 2026-12-03 ask, reported rather than silent.
+ *
+ * `spanIn` is the station in the PANEL's own Z. Only walls that lie ALONG a
+ * panel appear: a wall across the panels bears on their ends, which already
+ * carry his B23 pair. See `openingGirtStationsForDeck`.
+ */
+export interface DeckOpeningGirt {
+  wallId: string;
+  /** Where across the run the wall's centre line sits — which panel. */
+  acrossRunIn: number;
+  /** The jack stud's station along that panel's span. */
+  spanIn: number;
 }
 
 export interface DeckPanelTakeoffInstance {
@@ -230,6 +250,20 @@ export interface DeckPanelTakeoff {
   /** Real covered area per kind — what a $/sqft rate applies to. A roof's is
    * its SLOPED area, which is the material actually bought and hung. */
   coverageSqFt: { floor: number; roof: number };
+  /**
+   * ⚠⚠ **Every girt the deck is carrying for a rough opening** — his
+   * 2026-12-03 ask, in the result so the Review Log can say so rather than
+   * the reinforcement being invisible.
+   *
+   * Empty when the caller hands over no wall slots, and empty on a building
+   * whose openings all sit on walls that bear on panel ENDS — which is not
+   * the same thing, so the Review Log must not read an empty list as "not
+   * wired". `openingGirtsRequested` is false in the first case and true in
+   * the second.
+   */
+  openingGirts: DeckOpeningGirt[];
+  /** Whether the caller asked for them at all — see `openingGirts`. */
+  openingGirtsRequested: boolean;
 }
 
 export interface DeckPanelTakeoffInput {
@@ -272,6 +306,29 @@ export interface DeckPanelTakeoffInput {
    * way.
    */
   roofCutToFootprint?: boolean;
+  /**
+   * ⚠⚠ **THE GROUND STORY'S SLOTS, so the deck can put a girt under
+   * every rough opening — his ask, 2026-12-03.**
+   *
+   * > *"we should be having rough openings be landing properly ... either
+   * > absorbiton needs to happen or simply make sure theres a structural girt
+   * > in the floor panel there or something."*
+   *
+   * ⚠ **It is derived HERE rather than by the caller** for the reason this
+   * whole module exists: `page.tsx` and `Building3DView` each plan nothing
+   * and read one takeoff, so a sheet and a drawing cannot describe different
+   * panels. Two callers each working out their own girt stations is exactly
+   * the shape that bug had.
+   *
+   * Left out, no opening girts are placed and every existing call is
+   * byte-identical.
+   */
+  wallSlotsByWallId?: Record<string, PanelSlot[]>;
+  /** Needed with `wallSlotsByWallId`, to ask `wallGeometryFor` where each
+   *  wall's run really starts — a reflex corner makes a wall LONGER than
+   *  its own `lengthFt` and the run begins before its corner. */
+  primaryCornerIds?: Set<string>;
+  leastAccessibleCorner?: CornerId;
 }
 
 const EMPTY: DeckPanelTakeoff = {
@@ -283,6 +340,8 @@ const EMPTY: DeckPanelTakeoff = {
   roofRefusal: null,
   floorHoleWarning: null,
   coverageSqFt: { floor: 0, roof: 0 },
+  openingGirts: [],
+  openingGirtsRequested: false,
 };
 
 /** The girt signature, so two panels group together only if a shop would cut
@@ -459,6 +518,90 @@ function placeDeckSegment(
   return { lengthIn, localStartIn, mitreIn: keeps ? shifted : undefined };
 }
 
+/**
+ * ⚠⚠ **WHERE A ROUGH OPENING PUTS ITS LOAD INTO THE FLOOR, in each
+ * panel's own span coordinate — his 2026-12-03 ask.**
+ *
+ * **Only walls that run ALONG a panel are here, and that is the whole
+ * point.** A deck's panels are laid side by side across the run and each
+ * spans the other way, so:
+ *
+ * - A wall PARALLEL TO THE RUN crosses every panel, at their ENDS — and a
+ *   panel end already carries `structuralGirtEnds`, his B23 pair, one under
+ *   each toe-up board. An opening there is already bearing on a girt
+ *   wherever it falls. Nothing to add.
+ * - A wall PARALLEL TO THE SPAN lies along ONE panel for its whole length,
+ *   and that panel has girts only at its two far-away ends. **An opening
+ *   here has nothing under its jack studs at all**, which is the gap he
+ *   pointed at, and it is also the case where "make the RO land on the grid"
+ *   cannot help: there are no seams along that wall to land on.
+ *
+ * Returns, per deck panel position across the run, the span stations a girt
+ * is wanted at. `columnBearingGirtPositionsIn` is reused rather than copied
+ * — his *"one under each side of the panel resting above it"* is the same
+ * rule for a header as for a column.
+ */
+function openingGirtStationsForDeck(input: {
+  footprint: Footprint;
+  wallSlotsByWallId: Record<string, PanelSlot[]>;
+  primaryCornerIds: Set<string>;
+  leastAccessibleCorner: CornerId;
+  depthIn: number;
+  /** The axis a panel's LENGTH runs along — `footprintSpanAndRun`'s own. */
+  spanAxis: "x" | "y";
+  minXIn: number;
+  maxXIn: number;
+  minYIn: number;
+}): DeckOpeningGirt[] {
+  const { footprint, spanAxis } = input;
+  const corners = footprint.corners.map((c) => c.point);
+  const planCentreIn = {
+    x: (corners.reduce((s, p) => s + p.x, 0) / corners.length) * IN_PER_FT,
+    y: (corners.reduce((s, p) => s + p.y, 0) / corners.length) * IN_PER_FT,
+  };
+  const out: DeckOpeningGirt[] = [];
+  for (const wall of footprint.walls) {
+    const slots = input.wallSlotsByWallId[wall.id];
+    if (!slots || slots.length === 0) continue;
+    const geometry = wallGeometryFor(
+      footprint,
+      wall.id,
+      input.primaryCornerIds,
+      input.leastAccessibleCorner,
+      input.depthIn,
+    );
+    if (!geometry) continue;
+    const startCorner = footprint.corners.find((c) => c.id === wall.startCorner)?.point;
+    const endCorner = footprint.corners.find((c) => c.id === wall.endCorner)?.point;
+    if (!startCorner || !endCorner) continue;
+    const bearing = wallBearingPointsFor({
+      wallId: wall.id,
+      startPointIn: { x: startCorner.x * IN_PER_FT, y: startCorner.y * IN_PER_FT },
+      endPointIn: { x: endCorner.x * IN_PER_FT, y: endCorner.y * IN_PER_FT },
+      planCentreIn,
+      thicknessIn: input.depthIn,
+      runStartOffsetIn: geometry.runStartOffsetIn,
+      slots,
+    });
+    /* Only a wall lying ALONG a panel — see this function's own note. */
+    if (bearing.axis !== spanAxis) continue;
+    for (const alongIn of bearing.openingBearingIn) {
+      /* ⚠ **THE PANEL'S Z=0 IS NOT ALWAYS THE AXIS MINIMUM.**
+         `placeDeckSegment` is told `spanRunsBackwards = axis === "x"`, so a
+         span along X is measured from the far end. Getting this backwards
+         puts every girt at `span - z`, which on a symmetric building looks
+         almost right and is wrong at every opening. */
+      const spanLocalIn = spanAxis === "y" ? alongIn - input.minYIn : input.maxXIn - alongIn;
+      out.push({
+        wallId: wall.id,
+        acrossRunIn: bearing.acrossIn - (spanAxis === "y" ? input.minXIn : input.minYIn),
+        spanIn: Number(spanLocalIn.toFixed(4)),
+      });
+    }
+  }
+  return out;
+}
+
 export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanelTakeoff {
   const {
     footprint,
@@ -470,6 +613,9 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     roofTallSideNorth,
     roofGableEndInsetIn,
     roofCutToFootprint = false,
+    wallSlotsByWallId,
+    primaryCornerIds,
+    leastAccessibleCorner,
   } =
     input;
   if (!footprint) return EMPTY;
@@ -535,6 +681,27 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
      structural girt each, in the weight, in the board feet and on their own
      separate shop sheets. The gate is the one the roof already uses, so the
      two cannot drift apart. */
+  /* ⚠⚠ **A GIRT UNDER EVERY ROUGH OPENING ON A WALL THAT LIES ALONG A
+     PANEL** — his 2026-12-03 answer to what to do when an opening cannot be
+     made to land on the grid. See `openingGirtStationsForDeck`, which holds
+     the reasoning for why only those walls are in it. Empty unless the
+     caller hands over the wall slots. */
+  const deckBounds = footprintSpanAndRun(footprint);
+  const openingGirtStations =
+    wallSlotsByWallId && primaryCornerIds
+      ? openingGirtStationsForDeck({
+          footprint,
+          wallSlotsByWallId,
+          primaryCornerIds,
+          leastAccessibleCorner: leastAccessibleCorner ?? footprint.corners[0]!.id,
+          depthIn,
+          spanAxis: deckBounds.axis,
+          minXIn: deckBounds.minX * IN_PER_FT,
+          maxXIn: deckBounds.maxX * IN_PER_FT,
+          minYIn: deckBounds.minY * IN_PER_FT,
+        })
+      : [];
+
   const columnGirtAlongIn: number[] = [];
   if (
     roofForm === "peaked" &&
@@ -679,9 +846,24 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
               /* ⚠ A column sits over the middle of the SPAN, so its girts go at
                  mid-span of whichever panels it crosses. Positions along the run
                  pick which panels those are. */
-              extraStructuralGirtsAtIn: columnGirtAlongIn
-                .filter((alongIn) => alongIn >= p.atIn && alongIn < p.atIn + p.widthIn)
-                .map(() => placement.lengthIn / 2),
+              extraStructuralGirtsAtIn: [
+                ...columnGirtAlongIn
+                  .filter((alongIn) => alongIn >= p.atIn && alongIn < p.atIn + p.widthIn)
+                  .map(() => placement.lengthIn / 2),
+                /* ⚠ **The opening girts, in THIS panel's own Z.** Picked by
+                   the wall's centre line across the run, then shifted by the
+                   segment's own start so a clipped panel (a courtyard's) puts
+                   them where its material actually is. Anything outside the
+                   segment belongs to a different piece of the same run.
+                   ⚠ A station that lands on a girt already there is dropped
+                   by `buildFloorRoofPanelMembers` itself — *"two girts in
+                   one place is one girt"* — so an opening beside a wall
+                   bearing end costs nothing. */
+                ...openingGirtStations
+                  .filter((g) => g.acrossRunIn >= p.atIn && g.acrossRunIn < p.atIn + p.widthIn)
+                  .map((g) => g.spanIn - placement.localStartIn)
+                  .filter((zIn) => zIn > 0 && zIn < placement.lengthIn),
+              ],
               ...(placement.mitreIn ? { mitreIn: placement.mitreIn } : {}),
             };
             /* ⚠ **THE AREA IS THE TRAPEZOID'S, NOT THE RECTANGLE'S**, and this
@@ -1117,5 +1299,7 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           "of the two joints had to be given up.",
     roofRefusal,
     coverageSqFt: { floor: floorCoverageSqFt, roof: roofCoverageSqFt },
+    openingGirts: openingGirtStations,
+    openingGirtsRequested: wallSlotsByWallId !== undefined && primaryCornerIds !== undefined,
   };
 }

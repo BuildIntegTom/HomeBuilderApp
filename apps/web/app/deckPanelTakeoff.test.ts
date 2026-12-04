@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addCourtyard,
+  retile,
+  wallGeometryFor,
   buildOctagonFootprint,
   buildRectangleFootprint,
   footprintAreaWithHolesSqFt,
@@ -1073,5 +1075,143 @@ describe("⚠ a jogged plan is measured as drawn", () => {
     /* Measured before the cut existed: the deck read 256 sq ft against the
        building's 212.1, 20.7% over. It has read the building ever since. */
     expect(takeoff.coverageSqFt.floor).toBeCloseTo(footprintAreaWithHolesSqFt(footprint), 1);
+  });
+});
+
+/**
+ * ⚠⚠ **A GIRT UNDER EVERY ROUGH OPENING THAT HAS NOTHING ELSE UNDER IT —
+ * his 2026-12-03 ask.**
+ *
+ * > *"we should be having rough openings be landing properly. i think an
+ * > actual trick part here is while it is easy enough to make window ROs fit
+ * > the parameters of the panel stacking, kind of difficult with a 40 inch
+ * > door header... either absorbiton needs to happen or simply make sure
+ * > theres a structural girt in the floor panel there or something."*
+ *
+ * The second half of his sentence is the one that is always available, and
+ * it is a rule he has already given for a different part — 2026-10-23, of a
+ * column landing on a floor box: *"more structural girts, one under each
+ * side of the panel resting above it."* A header's two jack stud packs are
+ * the two sides.
+ *
+ * ⚠ **These build the building with the REAL tiler and read the REAL
+ * takeoff.** A fixture that constructs `FloorRoofPanelOptions` itself cannot
+ * see the wiring at all — the lesson `AGENTS.md` records from the mutation
+ * run that deleted the roof-brace hand-off and left every test green.
+ */
+describe("⚠⚠ rough openings: a girt in the floor panel under each jack stud", () => {
+  const TINY_HOUSE = { widthFt: 24, depthFt: 16 };
+  const THICK_IN = 15.5;
+
+  const build = () => {
+    const footprint = buildRectangleFootprint(TINY_HOUSE.widthFt, TINY_HOUSE.depthFt);
+    const primaryCornerIds = new Set(footprint.corners.map((c) => c.id));
+    const leastAccessibleCorner = footprint.corners[0]!.id;
+    const slots = retile(footprint, leastAccessibleCorner, primaryCornerIds, 48, THICK_IN, THICK_IN, {
+      /* Fixed, because the opening seeder is random by design and a moving
+         building cannot be asserted against. */
+      randomFn: () => 0.5,
+      windowWidthsIn: { southIn: 48, elsewhereIn: 48 },
+    });
+    return { footprint, primaryCornerIds, leastAccessibleCorner, slots };
+  };
+
+  const takeoffFor = (withSlots: boolean) => {
+    const { footprint, primaryCornerIds, leastAccessibleCorner, slots } = build();
+    return computeDeckPanelTakeoff({
+      footprint,
+      depthIn: THICK_IN,
+      fieldPanelWidthIn: 24,
+      roofForm: "shed",
+      roofPitchIn12: 4,
+      roofEaveHeightFt: 10,
+      roofGableEndInsetIn: THICK_IN,
+      ...(withSlots ? { wallSlotsByWallId: slots, primaryCornerIds, leastAccessibleCorner } : {}),
+    });
+  };
+
+  /** Every opening edge on a wall that lies ALONG a deck panel, in building
+   *  inches on the span axis — worked out from the slots directly, so the
+   *  test is not asking the code under test where the openings are. */
+  const spanParallelOpeningEdgesIn = (): number[] => {
+    const { footprint, primaryCornerIds, leastAccessibleCorner, slots } = build();
+    const edges: number[] = [];
+    for (const wall of footprint.walls) {
+      const start = footprint.corners.find((c) => c.id === wall.startCorner)!.point;
+      const end = footprint.corners.find((c) => c.id === wall.endCorner)!.point;
+      /* The Tiny House is 24 wide by 16 deep, so the deck spans Y and the
+         walls that lie along a panel are the ones running in Y. */
+      if (Math.abs(end.y - start.y) <= Math.abs(end.x - start.x)) continue;
+      const geometry = wallGeometryFor(footprint, wall.id, primaryCornerIds, leastAccessibleCorner, THICK_IN)!;
+      const dir = end.y >= start.y ? 1 : -1;
+      let atIn = geometry.runStartOffsetIn;
+      for (const slot of slots[wall.id] ?? []) {
+        if (slot.type === "window" || slot.type === "door" || slot.type === "big-header") {
+          edges.push(Number((start.y * 12 + dir * atIn).toFixed(4)));
+          edges.push(Number((start.y * 12 + dir * (atIn + slot.widthIn)).toFixed(4)));
+        }
+        atIn += slot.widthIn;
+      }
+    }
+    return edges.sort((a, b) => a - b);
+  };
+
+  it("⚠ hands the floor panel under a span-parallel wall a girt at EVERY jack stud", () => {
+    const edges = spanParallelOpeningEdgesIn();
+    /* Non-vacuity: a template with no openings on those walls would pass
+       anything below. */
+    expect(edges.length).toBeGreaterThanOrEqual(4);
+
+    const takeoff = takeoffFor(true);
+    const placed = new Set(
+      takeoff.groups
+        .filter((g) => g.kind === "floor")
+        .flatMap((g) => g.options.extraStructuralGirtsAtIn ?? [])
+        .map((z) => Number(z.toFixed(4))),
+    );
+    /* The deck spans Y from y = 0, so a panel's own Z IS the building Y here
+       — see `openingGirtStationsForDeck` on why that is not true when the
+       span runs along X. */
+    for (const edgeIn of edges) expect([...placed], `jack stud at y=${edgeIn}`).toContain(edgeIn);
+  });
+
+  it("⚠⚠ and they become REAL MEMBERS, not just options", () => {
+    /* The options are the hand-off; the members are the part. A mutation
+       that drops the one line feeding `extraStructuralGirtsAtIn` into the
+       builder would leave the row above green. */
+    const groups = takeoffFor(true).groups.filter((g) => g.kind === "floor");
+    const withExtras = groups.filter((g) => (g.options.extraStructuralGirtsAtIn ?? []).length > 0);
+    expect(withExtras.length).toBeGreaterThan(0);
+    for (const group of withExtras) {
+      const built = new Set(
+        group.members
+          .filter((m) => m.memberId.includes("structural-girt-column_"))
+          .map((m) => m.memberId.replace(/-(web|left|right)$/, "")),
+      );
+      /* ⚠ Not an equality with the station count: a station that lands on a
+         girt the panel already has is DROPPED by the builder — *"two girts
+         in one place is one girt"* — and on this building the door's far
+         jack stud lands exactly on the wall-bearing end girt at 176.5in.
+         What has to hold is that the panel really grew girts. */
+      expect(built.size, `panel ${group.widthIn}in`).toBeGreaterThan(0);
+      expect(built.size).toBeLessThanOrEqual((group.options.extraStructuralGirtsAtIn ?? []).length);
+    }
+  });
+
+  it("⚠ a wall ACROSS the panels gets none — its openings already bear on a panel end", () => {
+    /* A wall parallel to the RUN crosses every panel at its END, and a panel
+       end already carries his B23 pair, one girt under each toe-up board. An
+       opening there is bearing on a girt wherever it falls, so adding more
+       would be parts nobody asked for. The field panels are the ones only
+       such walls stand on. */
+    const groups = takeoffFor(true).groups.filter((g) => g.kind === "floor" && g.widthIn === 24);
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) expect(group.options.extraStructuralGirtsAtIn ?? []).toEqual([]);
+  });
+
+  it("without the wall slots nothing is placed, so every existing caller is unchanged", () => {
+    const groups = takeoffFor(false).groups.filter((g) => g.kind === "floor");
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) expect(group.options.extraStructuralGirtsAtIn ?? []).toEqual([]);
   });
 });

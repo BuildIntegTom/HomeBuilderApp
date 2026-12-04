@@ -140,3 +140,148 @@ export function reportWallStacking(input: {
     unstackedAtIn: joints.filter((j) => !j.stacked).map((j) => j.atIn),
   };
 }
+
+/* ────────────────────────────────────────────────────────────────────────
+   ⚠⚠ **WHERE A WALL PUTS ITS LOAD DOWN, AND WHETHER THE DECK IS
+   READY FOR IT — his 2026-12-03 ask.**
+
+   > *"we should be having rough openings be landing properly. i think an
+   > actual trick part here is while it is easy enough to make window ROs fit
+   > the parameters of the panel stacking, kind of difficult with a 40 inch
+   > door header... either absorbiton needs to happen or simply make sure
+   > theres a structural girt in the floor panel there or something."*
+
+   **A rough opening is the one place a wall stops being a wall.** Along a
+   plain run the load comes down everywhere at once; at an opening it is
+   gathered by the header and dumped onto two jack stud packs. Those two
+   lines are the only concentrated bearing an ordinary wall has.
+
+   ⚠ **And his fallback is a rule he has already given, for a different
+   part.** 2026-10-23, on a column landing on a floor box: *"that floor box
+   also needs a couple extra structural pieces such as more structural girts,
+   one under each side of the panel resting above it."* A header's jack studs
+   are the same question with a different thing on top, and
+   `columnBearingGirtPositionsIn` already answers it — so this reuses that
+   helper rather than inventing a second rule about the same geometry.
+   ──────────────────────────────────────────────────────────────────────── */
+
+/** Which way a wall runs across the plan. */
+export type PlanAxis = "x" | "y";
+
+/**
+ * One wall's concentrated bearing, in BUILDING inches along its own axis.
+ *
+ * ⚠ **Building coordinates, not wall-local ones**, for the reason
+ * `AGENTS.md` now records: two opposite walls are tiled from their own start
+ * corners, which are opposite ends of one axis, so wall-local stations make a
+ * matched pair look like a mismatched one. Convert once, here.
+ */
+export interface WallBearingPoints {
+  wallId: string;
+  /** The axis this wall runs along. */
+  axis: PlanAxis;
+  /** Its position on the OTHER axis — the wall's centre line, which is what
+   *  picks the deck panel underneath it. */
+  acrossIn: number;
+  /** Every panel joint on the wall, building inches along `axis`. */
+  jointsIn: number[];
+  /** The two jack-stud lines of each opening, building inches along `axis`. */
+  openingBearingIn: number[];
+}
+
+/**
+ * The deck panel seams a wall can land on, and the ones it cannot.
+ *
+ * ⚠ **A deck run has seams along ONE axis only.** The panels are laid side
+ * by side across the run and each spans the other way, so a wall parallel to
+ * the RUN crosses every seam and a wall parallel to the SPAN crosses none at
+ * all. That is not a gap in the deck: a wall parallel to the span sits along
+ * one panel's length, carried by that panel's own two joists for its whole
+ * length. **It is why an opening on such a wall is the case that needs a
+ * girt** — there is no seam anywhere near it to land on, by construction.
+ */
+export interface DeckBearingReport {
+  /** Walls that cross the deck's seams — the ones `reportWallStacking`
+   *  measures. */
+  runParallelWallIds: string[];
+  /** Walls that lie ALONG a panel, where no seam exists to land on. */
+  spanParallelWallIds: string[];
+  /** Per wall, the girt stations the deck below it needs, in building inches
+   *  along the SPAN axis. Only span-parallel walls appear. */
+  girtStationsByWallId: Record<string, number[]>;
+  /** The deck panel each of those walls sits on, by its centre line across
+   *  the run. */
+  acrossInByWallId: Record<string, number>;
+}
+
+/** Window, door and big header — the slot types that carry a HEADER and
+ *  therefore put their load onto two jack stud packs.
+ *
+ * ⚠ Deliberately NOT `isReservationType`, which also covers `column` and
+ * `open`. A column is itself a bearing part and the deck already answers for
+ * it (`columnBearingGirtPositionsIn`); an `open` slot is a framed void with
+ * no header above it and nothing to gather, so its edges are ordinary panel
+ * joints. */
+const HEADER_SLOT_TYPES = new Set(["window", "door", "big-header"]);
+
+/**
+ * One wall's joints and its openings' jack-stud lines, in BUILDING inches.
+ *
+ * `runStartOffsetIn` is `wallGeometryFor`'s own — taken rather than
+ * re-derived, because a reflex corner makes a wall LONGER than its own
+ * `lengthFt` and the run starts before its corner. See `wallGeometryFor`.
+ */
+export function wallBearingPointsFor(input: {
+  wallId: string;
+  /** The wall's two outline corners, in INCHES. */
+  startPointIn: { x: number; y: number };
+  endPointIn: { x: number; y: number };
+  /** The plan's own centre, in inches — which side the wall's material is
+   *  on. Used only to move `acrossIn` off the outline onto the wall's centre
+   *  line, which is what picks the deck panel underneath. */
+  planCentreIn: { x: number; y: number };
+  thicknessIn: number;
+  runStartOffsetIn: number;
+  slots: readonly { type: string; widthIn: number }[];
+}): WallBearingPoints {
+  const dx = input.endPointIn.x - input.startPointIn.x;
+  const dy = input.endPointIn.y - input.startPointIn.y;
+  const axis: PlanAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+  const along = axis === "x" ? dx : dy;
+  const dir = along >= 0 ? 1 : -1;
+  const startAlongIn = axis === "x" ? input.startPointIn.x : input.startPointIn.y;
+  const at = (localIn: number) => Number((startAlongIn + dir * localIn).toFixed(4));
+
+  /* The wall's centre line: half its thickness in from the outline, toward
+     the plan's middle. On an interior wall the outline IS the centre, and
+     then both halves of this are 0 because the wall has no outside. */
+  const acrossOutlineIn = axis === "x" ? input.startPointIn.y : input.startPointIn.x;
+  const towardCentreIn = (axis === "x" ? input.planCentreIn.y : input.planCentreIn.x) - acrossOutlineIn;
+  const inwardSign = Math.abs(towardCentreIn) < 1e-9 ? 0 : towardCentreIn > 0 ? 1 : -1;
+  const acrossIn = Number((acrossOutlineIn + (inwardSign * input.thicknessIn) / 2).toFixed(4));
+
+  const jointsIn: number[] = [];
+  const openingBearingIn: number[] = [];
+  let cursorIn = input.runStartOffsetIn;
+  for (const slot of input.slots) {
+    const endIn = cursorIn + slot.widthIn;
+    if (HEADER_SLOT_TYPES.has(slot.type)) {
+      /* ⚠ **BOTH EDGES, which is his column rule applied to a header.**
+         2026-10-23, of a column landing on a floor box: *"more structural
+         girts, one under each side of the panel resting above it."* A
+         header's two jack stud packs are the two sides. */
+      openingBearingIn.push(at(cursorIn), at(endIn));
+    }
+    jointsIn.push(at(endIn));
+    cursorIn = endIn;
+  }
+  jointsIn.pop(); // the run's far end is the building, not a joint
+
+  return {
+    wallId: input.wallId,
+    axis,
+    acrossIn,
+    jointsIn: jointsIn.slice().sort((a, b) => a - b),
+    openingBearingIn: openingBearingIn.slice().sort((a, b) => a - b),
+  };
+}

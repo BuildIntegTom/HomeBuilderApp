@@ -9500,8 +9500,18 @@ export default function LayoutEditor() {
       roofEaveHeightFt: gableEaveHeightIn / 12,
       roofGableEndInsetIn: gableEndsFullHeight ? thicknessIn : 0,
       roofCutToFootprint,
+      /* ⚠⚠ **So the deck can put a girt under every rough opening — his
+         2026-12-03 ask.** The derivation is inside `computeDeckPanelTakeoff`
+         rather than here, for the reason that module exists: the sheet and
+         the drawing read ONE takeoff, and two callers working out their own
+         girt stations is exactly the shape of the bug it was created to end.
+         The GROUND story's slots, because the deck is what the ground story
+         stands on. */
+      wallSlotsByWallId: overlayWallSlots,
+      primaryCornerIds,
+      leastAccessibleCorner,
     }),
-    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableEndsFullHeight, roofCutToFootprint, ringRoofPitchIn12],
+    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableEndsFullHeight, roofCutToFootprint, ringRoofPitchIn12, overlayWallSlots, primaryCornerIds, leastAccessibleCorner],
   );
 
   const deckPanelTakeoff = useMemo(() => computeDeckPanelTakeoff(deckPanelTakeoffInput), [deckPanelTakeoffInput]);
@@ -15074,6 +15084,60 @@ export default function LayoutEditor() {
     return entries;
   }, [footprint, ringRoofTakeoff, ringRoofFabricationGroups, ringRoofPitchIn12, ringRoofPitchLimit, deckPanelTakeoff, unitSystem]);
 
+  /**
+   * ⚠⚠ **WHAT HOLDS A ROUGH OPENING UP — his 2026-12-03 ask, said out
+   * loud instead of left in the geometry.**
+   *
+   * > *"we should be having rough openings be landing properly ... either
+   * > absorbiton needs to happen or simply make sure theres a structural
+   * > girt in the floor panel there or something."*
+   *
+   * ⚠ **The entry has to distinguish THREE states, because two of them
+   * look the same from the outside.** An empty girt list means either "no
+   * opening needed one" or "nobody asked" — `openingGirtsRequested` is what
+   * tells them apart, and reading the empty list alone would let the whole
+   * feature silently unwire itself and still read as fine. That is the exact
+   * fault the roof-brace mutation run found once already.
+   */
+  const openingBearingReviewEntries = useMemo(() => {
+    if (!deckPanelTakeoff.openingGirtsRequested) return [];
+    const girts = deckPanelTakeoff.openingGirts;
+    const wallIds = [...new Set(girts.map((g) => g.wallId))].sort();
+    return [
+      {
+        label:
+          girts.length > 0
+            ? `${girts.length} rough-opening jack stud${girts.length === 1 ? " has" : "s have"} a structural girt in the floor panel beneath`
+            : "Every rough opening bears on a floor panel's own end girts",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `A rough opening is the one place a wall stops being a wall: along a plain run the load comes down ` +
+          `everywhere at once, and at an opening the header gathers it onto two jack stud packs. Where those two ` +
+          `lines land on the deck is therefore the only concentrated bearing an ordinary wall has. ` +
+          `⚠ A DECK HAS SEAMS ALONG ONE AXIS ONLY. Its panels are laid side by side across the run and each spans ` +
+          `the other way, so a wall running ACROSS the panels crosses every one of them at its END — and a panel ` +
+          `end already carries the pair of structural girts, one under each toe-up board. An opening on such a wall ` +
+          `is bearing on a girt wherever it falls, and nothing is added for it. ` +
+          `⚠ A WALL RUNNING ALONG A PANEL IS THE CASE THAT NEEDED ANSWERING: it lies on one panel for its whole ` +
+          `length, and that panel's girts are at its two far-away ends. This is also the case where making the ` +
+          `opening "land on the grid" cannot help, because there is no seam anywhere along that wall to land on. ` +
+          (girts.length > 0
+            ? `${girts.length} jack stud line${girts.length === 1 ? "" : "s"} on wall${wallIds.length === 1 ? "" : "s"} ` +
+              `${wallIds.join(", ")} therefore ${girts.length === 1 ? "has" : "have"} a girt placed under ${girts.length === 1 ? "it" : "them"}. ` +
+              `⚠ A STATION THAT LANDS ON A GIRT THE PANEL ALREADY HAS IS DROPPED rather than doubled — two girts ` +
+              `in one place is one girt — so the built count can be lower than the number of jack studs, and that ` +
+              `is the panel already being right rather than a part going missing. `
+            : `No opening on this building sits on a wall that lies along a panel, so none was needed. `) +
+          `⚠ THE RULE IS HIS OWN, borrowed from a different part: of a column landing on a floor box, 2026-10-23, ` +
+          `"that floor box also needs a couple extra structural pieces such as more structural girts, one under ` +
+          `each side of the panel resting above it." A header's two jack stud packs are the two sides. ` +
+          `⚠ NOTHING HERE IS A FORCE CALCULATION. That a girt belongs under a jack stud is his rule; what the ` +
+          `jack stud delivers and what the girt can take are not computed, and the girt is sized exactly as every ` +
+          `other structural girt in the panel.`,
+      },
+    ];
+  }, [deckPanelTakeoff]);
+
   const girtBraceDodgeReviewEntries = useMemo(() => {
     const groups = deckPanelTakeoff.groups.filter(
       (group) => group.girtDodge.shiftedCount > 0 || group.girtDodge.crossesBraceCount > 0,
@@ -15960,6 +16024,7 @@ export default function LayoutEditor() {
       /* ⚠ Beside the courtyard's: the same question asked of the other shape
          the app can draw that is not a box. */
       ...jogRoofReviewEntries,
+      ...openingBearingReviewEntries,
       ...girtBraceDodgeReviewEntries,
       ...crossTiltRefusedReviewEntries,
       /* Beside it again: this one reports a part that is RIGHT but not as good
@@ -16252,6 +16317,7 @@ export default function LayoutEditor() {
     roofBracingReviewEntries,
     courtyardReviewEntries,
     jogRoofReviewEntries,
+    openingBearingReviewEntries,
     girtBraceDodgeReviewEntries,
     crossTiltRefusedReviewEntries,
     gableBevelRefusedReviewEntries,
