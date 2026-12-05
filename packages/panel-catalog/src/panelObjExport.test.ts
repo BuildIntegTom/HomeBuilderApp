@@ -304,6 +304,15 @@ describe("OBJ golden fixture", () => {
    * replaced by 32**, in the three `nailer` groups and nowhere else; the
    * centre nailer studs that B31 also turned are filtered out of this fixture
    * by `goldenMembers`, so they do not appear here at all.
+   *
+   * ⚠ **Not regenerated a third time on 2026-12-05, and that is the point.**
+   * The optional nailer stopped being built on a 48in panel — Tommy's call,
+   * because the centre nailer stud was already in that exact slot and the app
+   * was cutting one BOM board twice — so the fixture's INPUT lost a member
+   * while the exporter stood still. `objGoldenFixture.ts` states that board
+   * outright instead, the way it already states the gable, the truss plate and
+   * the girt web, and this file is unchanged: **zero lines differ.** That is
+   * the cheapest possible proof the exporter did not move.
    */
   it("reproduces the pre-n-gon exporter output byte for byte", () => {
     const expected = readFileSync(fileURLToPath(new URL("./objGolden.fixture.obj", import.meta.url)), "utf8");

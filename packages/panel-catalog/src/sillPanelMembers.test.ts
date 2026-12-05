@@ -14,8 +14,22 @@ describe("buildSillPanelMembers", () => {
   });
 
   it("includes the nailer when requested, same as the standard panel", () => {
-    const withNailer = buildSillPanelMembers(WIDTH_IN, DEPTH_IN, HEIGHT_IN, true);
-    expect(withNailer.find((m) => m.role === "nailer")).toBeDefined();
+    /* ⚠ **At a width that can still HAVE one.** 36in is two bays, so a centre
+       nailer stud already stands on the panel's centre line, and since
+       2026-12-05 the optional nailer yields to it rather than being built in
+       the same volume. 60in is three bays: the studs land at 20in and 40in and
+       the nailer stands between them. The claim here is delegation — the sill
+       panel answers exactly as the standard panel does, either way — so both
+       widths are asserted rather than only the one that says yes. */
+    const ODD_BAY_WIDTH_IN = 60;
+    const hasNailer = (members: { role?: string }[]) => members.some((m) => m.role === "nailer");
+    for (const widthIn of [WIDTH_IN, ODD_BAY_WIDTH_IN]) {
+      const sill = buildSillPanelMembers(widthIn, DEPTH_IN, HEIGHT_IN, true);
+      const standard = buildStandardPanelMembers(widthIn, DEPTH_IN, HEIGHT_IN, true);
+      expect({ widthIn, nailer: hasNailer(sill) }).toEqual({ widthIn, nailer: hasNailer(standard) });
+    }
+    expect(hasNailer(buildSillPanelMembers(ODD_BAY_WIDTH_IN, DEPTH_IN, HEIGHT_IN, true))).toBe(true);
+    expect(hasNailer(buildSillPanelMembers(WIDTH_IN, DEPTH_IN, HEIGHT_IN, true))).toBe(false);
   });
 });
 

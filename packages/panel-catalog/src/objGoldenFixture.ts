@@ -2,7 +2,7 @@ import { buildBoxBeamMembers } from "./boxBeamMembers";
 import { buildBracedPanelMembers } from "./bracedPanelMembers";
 import type { PanelMember } from "./componentSchema";
 import { buildGablePanelMembers } from "./gablePanelMembers";
-import { LUMBER_SPECIES_GRADE, buildGirtRows, tiltedMember } from "./panelMemberHelpers";
+import { LUMBER_SPECIES_GRADE, buildGirtRows, buildNailer, tiltedMember } from "./panelMemberHelpers";
 import type { WorldPlacedPanel } from "./panelObjExport";
 import { buildStandardPanelMembers } from "./standardPanelMembers";
 
@@ -21,7 +21,23 @@ import { buildStandardPanelMembers } from "./standardPanelMembers";
  * go on proving what it was written to prove.
  */
 function goldenStandardPanelMembers(): PanelMember[] {
-  return buildStandardPanelMembers(48, 14, 96, true).filter((m) => !m.memberId.startsWith("stud_centre_"));
+  /* ⚠ **And the OPTIONAL NAILER as it was, re-added by hand from 2026-12-05.**
+     `buildStandardPanelMembers` used to push `buildNailer(widthIn, heightIn)`
+     for every `includeNailer` call. It no longer does when a centre nailer
+     stud already fills that exact slot — which a 48in panel's does, so this
+     input lost a member and the frozen file no longer matched, with the
+     exporter untouched. Tommy settled that duplicate (see
+     `centreNailerStudOccupiesNailerSpanIn`); the fixture's bargain is that its
+     INPUT is replayed, not regenerated, so the board is stated here instead.
+
+     Appended LAST, which is where the builder pushed it: after the girt rows
+     and after the centre studs this filter drops. A plain flat vertical box is
+     a shape this fixture covers many times over, so nothing about the
+     exporter's coverage turns on keeping it — only the byte comparison does. */
+  return [
+    ...buildStandardPanelMembers(48, 14, 96, true).filter((m) => !m.memberId.startsWith("stud_centre_")),
+    buildNailer(48, 96),
+  ];
 }
 
 /**

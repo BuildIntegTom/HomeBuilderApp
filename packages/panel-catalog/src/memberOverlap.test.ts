@@ -221,18 +221,26 @@ const CASES: { name: string; members: PanelMember[] }[] = [
  *      the W-truss braces into the chords they land on.
  */
 const BASELINE: Record<string, number> = {
-  /* ⚠ **2 → 1 on 2026-11-06 (B31), and a drop is recorded as carefully as a
-     rise.** `bottom_plate_2x4_ext x nailer` is gone: the optional nailer used
-     to start at the skin's top face and run through the plate 2x4 above it,
-     and his own reference BOM has always cut that board at 115.5in on a 120in
-     panel — which is exactly plate face to plate face. The position was wrong,
-     not the length.
+  /* ⚠ **2 → 1 on 2026-11-06 (B31), 1 → 0 on 2026-12-05, and a drop is
+     recorded as carefully as a rise.** `bottom_plate_2x4_ext x nailer` went
+     first: the optional nailer used to start at the skin's top face and run
+     through the plate 2x4 above it, and his own reference BOM has always cut
+     that board at 115.5in on a 120in panel — which is exactly plate face to
+     plate face. The position was wrong, not the length.
 
-     The one that remains is a BUILDING question rather than an arithmetic
-     one: on any panel wide enough for a centre nailer stud, the optional
-     nailer is centred on the same line, so the two are the same board asked
-     for twice. Nudging either would invent a position nobody chose. */
-  "standard + nailer": 1,
+     `stud_centre_N_exterior x nailer` was a BUILDING question rather than an
+     arithmetic one, and so was pinned rather than nudged: on any panel wide
+     enough for a centre nailer stud, the optional nailer is centred on the
+     same line, so the two were the same board asked for twice — one board in
+     the confirmed BOM, built by the app as two. Nudging either would have
+     invented a position nobody chose, so the choice went to Tommy, who
+     answered on 2026-12-05: *drop the optional nailer when a centre stud is
+     already there.* The panel's wood weight carried the duplicate until then.
+
+     ⚠ A consequence to see rather than hide: at 48in — the default — "with
+     nailer" and "bare standard" are now the same member list. The option only
+     adds a board at widths whose bay count is ODD. */
+  "standard + nailer": 0,
   /* ⚠ Newly VISIBLE, not newly broken. These panels have always been like
      this; nothing could see them until the prism test. Most of what is here
      is a brace lapping a corner post, which is his own 2026-10-13 geometry —
@@ -294,14 +302,15 @@ describe("⚠ no member occupies the same space as another", () => {
       const widthIn = e / 8;
       const plain = overlappingPairsIn(buildStandardPanelMembers(widthIn, D, H, false));
       if (plain.length > 0) bad.push(`standard ${widthIn}in: ${plain.join(", ")}`);
-      /* The nailer carries one KNOWN overlap on any panel wide enough for a
-         centre nailer stud (see BASELINE) — the same board asked for twice.
-         A narrow panel has no centre stud, so the count may legitimately be 0
-         or 1 here; anything above 1, or any pair that is not that one, is new. */
+      /* ⚠ **Held to ZERO since 2026-12-05, not to "at most one".** This used
+         to allow a single known pair through, because on any panel wide enough
+         for a centre nailer stud the optional nailer was centred on the same
+         line — the same board asked for twice (see BASELINE). Tommy chose to
+         drop the duplicate, so the allowance is gone with it: every eighth from
+         15.5in to 48in reports nothing at all, with the toggle ON. Keeping the
+         old tolerance would have let the duplicate come back unnoticed. */
       const withNailer = overlappingPairsIn(buildStandardPanelMembers(widthIn, D, H, true));
-      const unexpected = withNailer.filter((pair) => !/nailer/.test(pair));
-      if (unexpected.length > 0) bad.push(`standard + nailer ${widthIn}in: ${unexpected.join(", ")}`);
-      if (withNailer.length > 1) bad.push(`standard + nailer ${widthIn}in: ${withNailer.length} overlaps, expected at most 1`);
+      if (withNailer.length > 0) bad.push(`standard + nailer ${widthIn}in: ${withNailer.join(", ")}`);
     }
     expect(bad.slice(0, 10)).toEqual([]);
     // Non-vacuity: the sweep really did run the new band.
@@ -876,8 +885,12 @@ const SWEEP_FINDINGS: Record<string, string[]> = {
   "braced hatch": [],
   "vertical gap filler": [],
 
-  // Already pinned at 96in; confirmed height-independent.
-  "standard + nailer": ["stud_centre_N_exterior x nailer @ 32..144"],
+  /* ⚠ **Emptied 2026-12-05, at every height in the sweep.** This read
+     `stud_centre_N_exterior x nailer @ 32..144` — the duplicate board, which
+     was height-independent precisely because both boards were cut plate face
+     to plate face from the same height. Tommy's call drops the option when the
+     stud is already there, so there is nothing to pin at any height. */
+  "standard + nailer": [],
   /* ⚠ **Four lines each, gone on 2026-11-29**, and with them the whole
      `girt bar x blocking` family. These were pinned as a BUILDING question
      for Tommy to settle; the fix settles it without overruling either of his

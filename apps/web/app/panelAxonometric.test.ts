@@ -1,6 +1,7 @@
 import {
   buildBracedPanelMembers,
   buildGablePanelMembers,
+  buildNailer,
   buildStandardPanelMembers,
   memberLocalCornersIn,
   overlappingMemberPairs,
@@ -301,16 +302,39 @@ describe("⚠ how much of the drawing is painted in the wrong order", () => {
     }
   });
 
-  it("⚠ a panel whose MEMBERS overlap cannot be drawn right, and the score says so", () => {
-    /* `standard + nailer` is the Review Log's own open item — on a panel wide
-       enough for a centre nailer stud, the optional nailer is centred on the
-       same line, so it is the same board asked for twice. Two boards in one
-       volume have no correct draw order at all, so the stripe stays until the
-       overlap goes: 6.33% here where the same panel without the nailer scores
-       1.88%. Pinned so that fixing the panel visibly fixes the drawing. */
+  it("⚠ was 6.33%, is 1.88% — the duplicate board the score was blaming is gone", () => {
+    /* **This test used to PIN the defect, and now it pins the fix.** On a panel
+       wide enough for a centre nailer stud, the optional nailer was centred on
+       the same line, so it was the same board asked for twice. Two boards in
+       one volume have no correct draw order at all, and the score said so:
+       6.33% here where the same panel without the nailer scored 1.88%.
+
+       Tommy settled it on 2026-12-05 — *drop the optional nailer when a
+       centre stud is already there* — so at 48in the two member lists are now
+       the SAME list, and the scores are equal to the last digit rather than
+       merely close. That exactness is the assertion: anything that reopens the
+       duplicate parts them again. */
     const withNailer = buildStandardPanelMembers(48, 15.5, 120, true);
-    expect(overlappingMemberPairs(withNailer)).toEqual(["stud_centre_1_exterior x nailer"]);
-    expect(misPaintedPercent(withNailer)).toBeGreaterThan(3);
+    const bare = buildStandardPanelMembers(48, 15.5, 120, false);
+    expect(overlappingMemberPairs(withNailer)).toEqual([]);
+    expect(withNailer.length).toBe(bare.length);
+    expect(misPaintedPercent(withNailer)).toBe(misPaintedPercent(bare));
+    expect(misPaintedPercent(withNailer)).toBeLessThan(2);
+
+    /* ⚠ **Non-vacuity, and it is the old panel exactly.** The scorer has to
+       still punish a duplicate, or the equality above would pass for a drawing
+       that had simply stopped measuring. `buildNailer` is the builder the
+       standard panel used to call unconditionally, so appending its output
+       rebuilds the 2026-11-06 member list board for board — and the stripe
+       comes straight back. */
+    const asItWas = [...bare, buildNailer(48, 120)];
+    expect(overlappingMemberPairs(asItWas)).toEqual(["stud_centre_1_exterior x nailer"]);
+    expect(misPaintedPercent(asItWas)).toBeGreaterThan(3);
+
+    /* And a width with no centre stud keeps its nailer, so the drop is aimed
+       at the duplicate rather than at the option. 60in is three bays: the
+       studs land at 20in and 40in and the nailer stands between them. */
+    expect(buildStandardPanelMembers(60, 15.5, 120, true).some((m) => m.memberId === "nailer")).toBe(true);
   });
 });
 

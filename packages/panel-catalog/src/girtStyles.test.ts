@@ -115,15 +115,21 @@ describe("girt styles", () => {
     const nailed = (style: Parameters<typeof buildStandardPanelMembers>[4]) =>
       overlappingMemberPairs(buildStandardPanelMembers(WIDTH_IN, DEPTH_IN, HEIGHT_IN, true, style));
     expect(nailed("blocking")).toEqual(nailed("web"));
-    /* ⚠ **Was two, is one — B31, 2026-11-06, and going down still gets
-       recorded.** `bottom_plate_2x4_ext x nailer` is fixed: the optional
+    /* ⚠ **Was two, then one, now NONE — and each step down is recorded.**
+       B31 (2026-11-06) fixed `bottom_plate_2x4_ext x nailer`: the optional
        nailer used to start at the skin's top face and run through the plate
        above it, where his own reference BOM has always cut it at plate face to
-       plate face (115.5in on a 120in panel). What is left is the real
-       question, and it is a building one: on any panel wide enough to carry a
-       centre nailer stud, the OPTIONAL nailer lands in exactly the same place
-       — the same board asked for twice, not two boards fighting. */
-    expect(nailed("web")).toEqual(["stud_centre_1_exterior x nailer"]);
+       plate face (115.5in on a 120in panel). The position was wrong, not the
+       length.
+
+       `stud_centre_1_exterior x nailer` stood after that, and it was a
+       BUILDING question rather than an arithmetic one: on any panel wide
+       enough to carry a centre nailer stud, the OPTIONAL nailer lands in
+       exactly the same place — the same board asked for twice, not two boards
+       fighting. Tommy settled it on 2026-12-05: *drop the optional nailer when
+       a centre stud is already there.* So a Blocking panel is clean outright,
+       and his standing rule is met with no exception pinned against it. */
+    expect(nailed("web")).toEqual([]);
   });
 
   it("the plywood leaves the totals and the lumber takes its place", () => {

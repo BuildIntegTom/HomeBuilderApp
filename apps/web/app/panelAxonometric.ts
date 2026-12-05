@@ -176,13 +176,16 @@ function faceShade(corners: [number, number, number][], indices: number[]): numb
    nearer and over the rest the web is. No per-member order settles that; it
    wants faces split, which is not worth it for a hairline on a shop drawing.
 
-   ⚠ **And some of the residue is a MODEL defect, not a drawing one, which
-   is worth keeping.** A 48in standard panel with the optional nailer scores
-   6.33% where the same panel without it scores 1.88% — the difference is
-   `stud_centre_1_exterior x nailer`, the pair the Review Log reports as two
-   boards in one volume, *"the same board asked for twice."* Nothing drawn can
-   order a pair that occupies one space. When the overlap goes, so does the
-   stripe. */
+   ⚠ **Part of the residue used to be a MODEL defect, and the prediction
+   held.** A 48in standard panel with the optional nailer scored 6.33% where
+   the same panel without it scored 1.88% — the difference was
+   `stud_centre_1_exterior x nailer`, two boards in one volume, *"the same
+   board asked for twice,"* and nothing drawn can order a pair that occupies
+   one space. Tommy dropped the duplicate on 2026-12-05, and the stripe went
+   with it: the two panels are now the same member list and score the same
+   1.88% to the last digit. What is left is only the girt-bar hairline above.
+   `panelAxonometric.test.ts` rebuilds the old list with `buildNailer` to keep
+   proving the scorer still punishes a duplicate. */
 
 interface Point2D {
   u: number;

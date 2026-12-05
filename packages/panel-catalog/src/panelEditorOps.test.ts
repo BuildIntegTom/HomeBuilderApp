@@ -293,15 +293,23 @@ describe("snapTargetsIn", () => {
   const area = editorClearArea(PANEL);
 
   it("offers both faces and the centre of a real member", () => {
+    /* ⚠ **Measured off the centre nailer STUD, not the optional nailer.**
+       This read `m.memberId.includes("nailer")` and so matched the optional
+       nailer on a 48in panel — which from 2026-12-05 is not built at all,
+       because the centre nailer stud is already in that exact volume and
+       Tommy chose to drop the duplicate. It is the same board either way: 3.5in
+       across in x, laid flat on the exterior wythe, cut plate face to plate
+       face. Named exactly now so it cannot silently match something else. */
     const members = buildStandardPanelMembers(PANEL.widthIn, PANEL.depthIn, PANEL.heightIn, true);
-    const nailer = members.find((m) => m.memberId.includes("nailer"));
-    expect(nailer).toBeDefined();
+    const flatVertical = members.find((m) => m.memberId === "stud_centre_1_exterior");
+    expect(flatVertical).toBeDefined();
+    expect(flatVertical!.actualDimsIn.widthIn).toBe(3.5);
     const { xIn } = snapTargetsIn(members, area);
-    const x0 = nailer!.position.xIn;
+    const x0 = flatVertical!.position.xIn;
     expect(xIn).toContain(x0);
     /* ⚠ "flush with either side ... and center" — his three words, all three
        present for one member. */
-    /* 3.5in across, not 1.5in: B30 lays the nailer flat, so its far FACE and
+    /* 3.5in across, not 1.5in: B30 lays a nailer flat, so its far FACE and
        its CENTRE are both measured off its wide dimension. */
     expect(xIn.some((v) => Math.abs(v - (x0 + 3.5)) < 0.001)).toBe(true);
     expect(xIn.some((v) => Math.abs(v - (x0 + 1.75)) < 0.001)).toBe(true);

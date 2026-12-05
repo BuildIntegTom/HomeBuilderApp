@@ -241,9 +241,25 @@ describe("B21 — the subdivision rule itself, at a spacing that bites", () => {
     const withFlag = tightRecipe(W, true);
     expect(hasAddedNailer(withFlag)).toBe(true);
     expect(buildPanelFromRecipe(withFlag).some((m) => m.memberId === "nailer")).toBe(false);
-    /* The flag alone, with no overlay, still builds it — nothing else changed,
-       and that is every panel today at his 24in spacing. */
-    expect(buildPanelFromRecipe({ ...withFlag, added: [] }).some((m) => m.memberId === "nailer")).toBe(true);
+    /* ⚠ **The flag alone no longer builds it HERE, and that is the second
+       half of the same rule, not a regression.** This line used to assert that
+       `includeNailer` with no overlay still produced the board, *"and that is
+       every panel today at his 24in spacing."* It was true and it was the
+       duplicate: a 48in panel is two bays, so its centre nailer STUD already
+       stands exactly where the single centre nailer goes, and the overlay was
+       only ever replacing a board the panel should not have been building in
+       the first place. Tommy settled it on 2026-12-05 — *drop the optional
+       nailer when a centre stud is already there* — so at W the flag yields to
+       the stud whether an overlay is present or not. */
+    expect(buildPanelFromRecipe({ ...withFlag, added: [] }).some((m) => m.memberId === "nailer")).toBe(false);
+    /* ⚠ And the overlay's own replacement rule is still doing work, measured
+       at a width where the flag DOES build the board: 60in is three bays, so
+       the studs land at 20in and 40in and the single centre nailer stands
+       between them — until the overlay takes its place. */
+    const odd = tightRecipe(60, true);
+    expect(buildPanelFromRecipe({ ...odd, added: [] }).some((m) => m.memberId === "nailer")).toBe(true);
+    expect(hasAddedNailer(odd)).toBe(true);
+    expect(buildPanelFromRecipe(odd).some((m) => m.memberId === "nailer")).toBe(false);
   });
 
   it("still refuses to pair nailers with diagonals, now by the PART and not by the flag", () => {

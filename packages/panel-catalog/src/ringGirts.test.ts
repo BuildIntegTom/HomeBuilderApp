@@ -316,7 +316,7 @@ describe("⚠ a ring-girted panel is buildable", () => {
     ).toEqual([]);
   });
 
-  it("⚠ FINDING, not a ring defect: the OPTIONAL nailer duplicates the centre nailer stud", () => {
+  it("the OPTIONAL nailer no longer duplicates the centre nailer stud — settled 2026-12-05", () => {
     /* Found by sweeping this panel with the overlap audit for the first time —
        it is present at HEAD before B31 and has nothing to do with rings.
        Half of it is fixed: the nailer used to start at the skin's top face and
@@ -324,16 +324,19 @@ describe("⚠ a ring-girted panel is buildable", () => {
        stand between the plates (115.5in on a 120in panel is exactly plate face
        to plate face).
 
-       The other half is a BUILDING decision and is left standing rather than
-       nudged: on any panel wide enough to carry a centre nailer stud, the
+       The other half was a BUILDING decision, and it was pinned here rather
+       than nudged: on any panel wide enough to carry a centre nailer stud, the
        optional nailer lands in exactly the same place, because both are
-       centred on the width. They are not two boards fighting over a volume —
-       they are the SAME board asked for twice. Moving one would invent a
-       position nobody chose; the question is whether a panel that already has
-       a centre nailer should offer the option at all. Pinned here so it
-       cannot be mistaken for ring work or quietly disappear. */
+       centred on the width. They were not two boards fighting over a volume —
+       they were the SAME board asked for twice. Moving one would have invented
+       a position nobody chose, so the question put to Tommy was whether a
+       panel that already has a centre nailer should offer the option at all.
+
+       ⚠ **He answered on 2026-12-05: drop it.** The option now yields to the
+       stud rather than stacking on it, so this panel is clean. The pin stays
+       where the finding was made, as the record of which way it went. */
     const overlaps = overlappingMemberPairs(buildStandardPanelMembers(W, D, H, true, "ring"));
-    expect(overlaps).toEqual(["stud_centre_1_exterior x nailer"]);
+    expect(overlaps).toEqual([]);
     /* A width with no centre nailer stud has no such argument. */
     expect(overlappingMemberPairs(buildStandardPanelMembers(24, D, H, true, "ring"))).toEqual([]);
   });

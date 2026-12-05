@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildStandardPanelMembers, buildStandardPanelSchema, computeStandardGirtRowCount } from "./standardPanelMembers";
-import { memberBoxSizeIn } from "./panelMemberHelpers";
+import { MAX_STUD_SPACING_IN, centreNailerStudOccupiesNailerSpanIn, memberBoxSizeIn } from "./panelMemberHelpers";
+import { overlappingMemberPairs } from "./memberPrism";
+import { fabricationMinPanelWidthIn, standardPanelBom, standardPanelBomReferenceWidthIn } from "./data";
 
 const WIDTH_IN = 40;
 const DEPTH_IN = 15.5;
@@ -98,7 +100,20 @@ describe("buildStandardPanelMembers", () => {
     // plus 2 centre nailers now that the default panel is 4ft wide.
     expect(without).toHaveLength(18);
 
-    const withNailer = buildStandardPanelMembers(WIDTH_IN, DEPTH_IN, HEIGHT_IN, true);
+    /* ⚠ **RE-PINNED 2026-12-04, and the move is the whole point of
+       `centreNailerStudOccupiesNailerSpanIn`.** This used to read the nailer
+       back off a `WIDTH_IN` (40in) panel. 40in is TWO bays, so its middle is a
+       bay boundary and a centre nailer stud already stands at exactly
+       `WIDTH_IN / 2 - 1.75` — the optional nailer was being built on top of
+       it, one confirmed-BOM board cut twice. The toggle now adds nothing at an
+       even bay count, which this asserts below, and everything the rest of
+       this test says about the nailer's own shape is still true and is read at
+       a width where it is actually added. */
+    expect(centreNailerStudOccupiesNailerSpanIn(WIDTH_IN)).toBe(true);
+    expect(buildStandardPanelMembers(WIDTH_IN, DEPTH_IN, HEIGHT_IN, true)).toHaveLength(18);
+
+    const ODD_BAY_WIDTH_IN = 72; // three bays, so the middle falls inside one
+    const withNailer = buildStandardPanelMembers(ODD_BAY_WIDTH_IN, DEPTH_IN, HEIGHT_IN, true);
     const nailer = findMember(withNailer, "nailer");
     expect(nailer.actualDimsIn.lengthIn).toBeCloseTo(115.5, 6); // 120 - 4.5 (deficit derived from the 120in reference)
     /* ⚠ **rotationDeg 90, and centred on 3.5in rather than 1.5in — B30.** A
@@ -114,11 +129,14 @@ describe("buildStandardPanelMembers", () => {
        BOM has always cut this board at 115.5in on a 120in panel, which is
        exactly plate face to plate face — so the length was right all along and
        the position was not. */
-    expect(nailer.position).toEqual({ xIn: WIDTH_IN / 2 - 1.75, yIn: 0, zIn: 2.25, rotationDeg: 90 });
+    expect(nailer.position).toEqual({ xIn: ODD_BAY_WIDTH_IN / 2 - 1.75, yIn: 0, zIn: 2.25, rotationDeg: 90 });
     /* The point of the flip, measured where it bites: 1.5in into the straw
        whatever the stick, and the 3.5in face pointing out at the plasterer. */
     expect(memberBoxSizeIn(nailer)).toMatchObject({ xIn: 3.5, yIn: 1.5 });
-    expect(withNailer).toHaveLength(19); // 18 plus the nailer
+    /* A 72in panel carries two centre nailer studs per wythe rather than one,
+       so its bare count is 20 — and the nailer is the one board on top. */
+    expect(buildStandardPanelMembers(ODD_BAY_WIDTH_IN, DEPTH_IN, HEIGHT_IN, false)).toHaveLength(20);
+    expect(withNailer).toHaveLength(21);
   });
 
   it("stays parametric to a different selected width/depth (not hardcoded to the 48in x 15.5in reference)", () => {
@@ -297,5 +315,110 @@ describe("⚠ the centre nailer that lets a 4ft panel carry 2ft floors", () => {
     expect(int.position.yIn).toBeCloseTo(DEPTH_IN - 1.5, 9);
     expect(memberBoxSizeIn(ext)).toMatchObject({ xIn: 3.5, yIn: 1.5 });
     expect(ext.position.xIn).toBeCloseTo(int.position.xIn, 9);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The optional nailer was built ON TOP of the centre nailer stud — 2026-12-04
+// ---------------------------------------------------------------------------
+/**
+ * ⚠ **One board, built twice, on the default 48in panel.** `buildNailer`
+ * centres the optional nailer at `widthIn / 2`; `centreNailerStudSpansIn` puts
+ * a stud at every interior bay boundary, and when the bay count is EVEN one of
+ * those boundaries IS `widthIn / 2`. Same x, same wythe, same 115.5in cut,
+ * same two plate faces — `overlappingMemberPairs` called it
+ * `stud_centre_1_exterior x nailer`.
+ *
+ * See `centreNailerStudOccupiesNailerSpanIn` for the BOM evidence that it is
+ * one board rather than two that happen to touch.
+ */
+describe("the optional nailer and the centre nailer stud are the same board", () => {
+  const DEPTH = 15.5;
+  const HEIGHT = 120;
+  const baysFor = (widthIn: number) => Math.max(1, Math.ceil(widthIn / MAX_STUD_SPACING_IN - 1e-9));
+
+  it("leaves NO overlapping members at any buildable width, with the toggle on", () => {
+    const overlapping: number[] = [];
+    for (let widthIn = Math.ceil(fabricationMinPanelWidthIn.value); widthIn <= 144; widthIn++) {
+      if (overlappingMemberPairs(buildStandardPanelMembers(widthIn, DEPTH, HEIGHT, true)).length > 0) {
+        overlapping.push(widthIn);
+      }
+    }
+    // 46 of these collided before the fix, every one of them an even bay count.
+    expect(overlapping).toEqual([]);
+  });
+
+  it("⚠ 12in and 13in still overlap, and they are BELOW the fabrication minimum", () => {
+    /* Recorded rather than fixed, and it is a different defect: the pairs are
+       `girt_N_bar_left/right x nailer`, not the centre stud — on a panel that
+       narrow the girt's two end bars meet in the middle and the nailer sits
+       inside them. Unreachable, because `fabricationMinPanelWidthIn` is 15.5in
+       and confirmed, and 14in is already clean. Pinned so that lowering the
+       minimum cannot walk into it silently. */
+    expect(fabricationMinPanelWidthIn.value).toBe(15.5);
+    for (const widthIn of [12, 13]) {
+      const pairs = overlappingMemberPairs(buildStandardPanelMembers(widthIn, DEPTH, HEIGHT, true));
+      expect(pairs.every((p) => p.includes("bar") && p.includes("nailer"))).toBe(true);
+      expect(widthIn).toBeLessThan(fabricationMinPanelWidthIn.value);
+    }
+    expect(overlappingMemberPairs(buildStandardPanelMembers(14, DEPTH, HEIGHT, true))).toEqual([]);
+  });
+
+  it("drops the duplicate on EVEN bay counts and keeps a real extra vertical on ODD ones", () => {
+    /* The rule stated as the difference it makes, so neither half can rot:
+       at 48in (2 bays) the middle is a bay BOUNDARY and the stud is already
+       there; at 72in (3 bays) the middle falls INSIDE a bay and the optional
+       nailer is a genuine third vertical. */
+    expect(baysFor(48)).toBe(2);
+    expect(centreNailerStudOccupiesNailerSpanIn(48)).toBe(true);
+    expect(buildStandardPanelMembers(48, DEPTH, HEIGHT, true).filter((m) => m.role === "nailer")).toEqual([]);
+
+    expect(baysFor(72)).toBe(3);
+    expect(centreNailerStudOccupiesNailerSpanIn(72)).toBe(false);
+    const nailers72 = buildStandardPanelMembers(72, DEPTH, HEIGHT, true).filter((m) => m.role === "nailer");
+    expect(nailers72).toHaveLength(1);
+    expect(nailers72[0]!.position.xIn).toBe(34.25);
+  });
+
+  it("the toggle changes nothing it should not — a bare panel is untouched at every width", () => {
+    for (let widthIn = 16; widthIn <= 144; widthIn += 1) {
+      const bare = buildStandardPanelMembers(widthIn, DEPTH, HEIGHT, false);
+      const withNailer = buildStandardPanelMembers(widthIn, DEPTH, HEIGHT, true);
+      const extra = withNailer.length - bare.length;
+      // Exactly one added board, or none — never two, which is what it was.
+      expect({ widthIn, extra }).toEqual({ widthIn, extra: centreNailerStudOccupiesNailerSpanIn(widthIn) ? 0 : 1 });
+    }
+  });
+
+  /**
+   * ⚠ **A SEPARATE DISCREPANCY, recorded and deliberately NOT acted on.**
+   *
+   * `standardPanelBom` is `confirmed` and says `studs: qty 4` plus
+   * `nailer: qty 1, optional`. The app builds **six** verticals on a 48in
+   * panel — four corner studs and a centre nailer stud on EACH wythe — and it
+   * builds all six whether the toggle is on or off.
+   *
+   * That is not this fix's doing and may well be right: the second centre stud
+   * arrived with B31's ring girts and the one-vertical-grid work, both long
+   * after Panel Set 1 was written, and *"load bears straight down"* wants a
+   * landing on both faces. But a `confirmed` BOM and the geometry disagreeing
+   * about a board count is Tommy's to settle, not something to quietly
+   * reconcile in either direction. Pinned here so the disagreement is visible
+   * and cannot drift further.
+   */
+  it("⚠ the confirmed BOM says 5 boards and the app builds 6 — his call, pinned", () => {
+    expect(standardPanelBom.status).toBe("confirmed");
+    expect(standardPanelBom.studs.qty).toBe(4);
+    expect(standardPanelBom.nailer.qty).toBe(1);
+    expect(standardPanelBom.nailer.optional).toBe(true);
+    const verticalsAt48 = (includeNailer: boolean) =>
+      buildStandardPanelMembers(standardPanelBomReferenceWidthIn, DEPTH, HEIGHT, includeNailer).filter(
+        (m) => m.orientation === "vertical",
+      );
+    expect(verticalsAt48(false)).toHaveLength(6);
+    expect(verticalsAt48(true)).toHaveLength(6);
+    // And the two centre boards are the BOM's own 115.5in nailer cut, twice.
+    const centres = verticalsAt48(true).filter((m) => m.memberId.startsWith("stud_centre_"));
+    expect(centres.map((m) => m.actualDimsIn.lengthIn)).toEqual([standardPanelBom.nailer.lengthIn, standardPanelBom.nailer.lengthIn]);
   });
 });

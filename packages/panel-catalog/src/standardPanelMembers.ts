@@ -7,6 +7,7 @@ import {
   buildCornerStuds,
   buildGirtRows,
   buildNailer,
+  centreNailerStudOccupiesNailerSpanIn,
   cutRingGirtsAroundVerticals,
   buildPlates,
   buildSkins,
@@ -75,7 +76,12 @@ export function buildStandardPanelMembers(
     ...buildCentreNailerStuds(widthIn, depthIn, heightIn),
     ...buildGirtRows(computeStandardGirtRowCount(heightIn), widthIn, depthIn, studSpanIn, undefined, girtStyle),
   ];
-  if (includeNailer) members.push(buildNailer(widthIn, heightIn));
+  /* ⚠ **Not when a centre nailer stud is already standing in that exact
+     slot** — see `centreNailerStudOccupiesNailerSpanIn`. Every EVEN bay count
+     puts one at `widthIn / 2`, which is where `buildNailer` centres, and the
+     48in default is one of them: the app cut the confirmed BOM's single
+     115.5in nailer twice and stacked the two boards. */
+  if (includeNailer && !centreNailerStudOccupiesNailerSpanIn(widthIn)) members.push(buildNailer(widthIn, heightIn));
   /* ⚠ **Last, and after the nailer.** A RING's rails run along the panel's
      faces, where every vertical in the panel also stands, and his rule is that
      the rail gets cut around each one. This pass needs the whole panel to see

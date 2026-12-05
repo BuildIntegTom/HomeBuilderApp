@@ -749,6 +749,56 @@ export function centreNailerStudSpansIn(widthIn: number): [number, number][] {
   return spans;
 }
 
+
+/**
+ * ⚠⚠ **IS THE OPTIONAL NAILER'S SLOT ALREADY FILLED BY A CENTRE NAILER
+ * STUD? On a 48in panel — the default — it is, and the app built the board
+ * TWICE.**
+ *
+ * `buildNailer` centres the optional nailer at `widthIn / 2`.
+ * `centreNailerStudSpansIn` puts a stud at `widthIn * bay / bays` for every
+ * interior bay boundary. When `bays` is EVEN, the middle boundary is
+ * `widthIn / 2` — the same x, to the thousandth — and both boards lie flat on
+ * the exterior wythe between the same two plate faces. `overlappingMemberPairs`
+ * reported it as `stud_centre_1_exterior x nailer`.
+ *
+ * Measured over every integer width from 12in to 144in with the toggle on:
+ * **46 of them collided, and every collision was an even bay count (2, 4, 6).**
+ * Odd counts (1, 3, 5) are clean, because there the middle of the panel falls
+ * in a bay rather than on a boundary, and the optional nailer is a genuine
+ * extra vertical.
+ *
+ * ### It is ONE board in the confirmed BOM, not two
+ *
+ * `standardPanelBom` is Panel Set 1, 48in x 120in x 15.5in, status
+ * `confirmed`, and it says `studs: qty 4` — the four corner studs, no fifth —
+ * and `nailer: qty 1, optional: true, lengthIn: 115.5`. Both builders cut
+ * exactly 115.5in: `buildCentreNailerStuds` from `heightIn - 2 * plateFace`,
+ * and `buildNailer` from the deficit its own comment derives from *"his
+ * confirmed 120in reference BOM cuts this board at 115.5in"*. **Same length,
+ * same position, same wythe, same two plate faces.** So this is not two boards
+ * that happen to touch; it is one board built twice, and the panel's wood
+ * weight carried the duplicate.
+ *
+ * `nailerOverlaySpacingIn`'s own note already describes the single board from
+ * the other side: *"A 48in panel's own verticals sit at 23.25in on centre."*
+ * Corner-stud centre 0.75in to centre-nailer centre 24in is 23.25in exactly —
+ * that figure is quoted against a panel with ONE vertical in the middle.
+ *
+ * ⚠ **A consequence worth seeing rather than hiding, and it is Tommy's to
+ * rule on:** once the duplicate is gone, "with nailer" and "bare standard" are
+ * the SAME panel at 48in, because `buildCentreNailerStuds` already gives every
+ * 2-bay panel a centre vertical whether the toggle is on or not. The BOM calls
+ * the nailer `optional`, so a bare standard arguably should not have one at
+ * all. That question is older than this fix and is not settled here — all this
+ * does is stop the app answering it by building two boards in one place.
+ */
+export function centreNailerStudOccupiesNailerSpanIn(widthIn: number, offsetIn = 0): boolean {
+  const leftXIn = widthIn / 2 - NAILER_WIDTH_IN / 2 + offsetIn;
+  const rightXIn = leftXIn + NAILER_WIDTH_IN;
+  return centreNailerStudSpansIn(widthIn).some(([fromIn, toIn]) => rightXIn > fromIn + 1e-9 && leftXIn < toIn - 1e-9);
+}
+
 export function buildCentreNailerStuds(widthIn: number, depthIn: number, heightIn: number): PanelMember[] {
   const bays = Math.max(1, Math.ceil(widthIn / MAX_STUD_SPACING_IN - 1e-9));
   if (bays < 2) return [];
