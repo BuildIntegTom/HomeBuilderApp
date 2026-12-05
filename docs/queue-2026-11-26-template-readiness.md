@@ -2950,3 +2950,41 @@ whether the loop saw every group and every copy of it.
 and the plywood columns, which have no schedule either. They are assembled into
 `fabricatedExtraMembers` well below that memo, so naming them means moving
 unrelated blocks. Filed rather than smoothed over.
+
+---
+
+## Addendum 34 — the truss screw has a name now (2026-12-04)
+
+Asked, on the strength of Addendum 33's closing finding, what the truss screw
+is. His answer:
+
+> *"truss screws are the 6" orange like t45 simpson orange ones."*
+
+So the part is identified by **length (6in)**, **maker (Simpson Strong-Tie)**,
+**colour (orange)** and **drive (a T45-style star bit)**. The count was never
+in doubt — it has been four per panel since his 2026-11-20 schedule, and since
+`0a22c01` it prints on both roof sheets and in the project Fasteners table.
+What his sentence closes is the half that was never a modelling question:
+`TRUSS_SCREW_WEIGHT_LB = 0` sits behind a comment reading *"the truss screw's
+type, diameter and length have not been specified, so there is no cylinder to
+weigh"*, and that is now out of date.
+
+**Still open, and it is a weight rather than a spec.** Find the published
+per-piece or per-box weight for the screw he means, put it in
+`TRUSS_SCREW_WEIGHT_LB`, then delete the `WEIGHT NOT MODELLED` clause from the
+line-item label and the *"LOW by four screws"* sentence from the deck roof
+sheet, the ring roof sheet and this queue's Addendum 33. It is a real-world
+value, so it ships `pending-BI-confirmation` until he confirms the exact
+product.
+
+⚠ **Do not guess the catalogue number.** The likely candidate is Simpson's
+Strong-Drive **SDWC TRUSS** screw, which is made in 6in — but that is an
+inference from *"truss screw"* + *"6in"* + Simpson, **not** something he said,
+and the SDWS Timber and SDWH Timber-Hex lines also reach 6in. Confirm against a
+datasheet or a photo of what is on his shelf. A plausible SKU whose product
+photo happens to look orange is exactly the kind of value this repo's flags
+check exists to catch.
+
+⚠ **The GRK half needs nothing.** It is 0.05576 lb a screw, and 264 × that is
+14.72 lb against the 14.7 printed on the Tiny House. Only the Simpson is zero,
+and only on the roof.
