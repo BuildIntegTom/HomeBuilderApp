@@ -510,8 +510,10 @@ export function buildReferencePoints(ctx: ReferencePointsContext): ReferencePoin
         "No equivalent has ever been stated for a FLOOR panel, so its sheet still reports fasteners as UNMODELED. " +
         "⚠ `null`, not 0, and the difference is the point: 0 would read as \"no fasteners\" on a panel that is nailed " +
         "together throughout, where null reads as \"nobody has said\". " +
-        "⚠ The roof count itself is LOW by four screws a panel, because the truss screw has no specified size to weigh — " +
-        "it is carried at zero with its label saying so rather than dropped, since a fitter needs to know four go in.",
+        "⚠ THE ROOF SIDE IS COMPLETE AS OF 2026-12-04: Tommy named the truss screw (a 6in orange Simpson, i.e. the " +
+        "Strong-Drive SDWC) and it is now weighed from its published pack weight instead of carried at zero, so no roof " +
+        "fastener line reads as free. A FLOOR panel's weight is still LOW by its own fasteners, every one of them, " +
+        "because no schedule has ever been stated for it.",
     });
 
     gaps.push({
@@ -522,8 +524,11 @@ export function buildReferencePoints(ctx: ReferencePointsContext): ReferencePoin
         "(4.5/2) x pitch/12 deep — 3/4in at 4:12, tapering to nothing at both edges — so a screw stopping in the cap holds " +
         "the roof with at most 3/4in of thread, where one carried into the beam gains the 2x12's 11 1/4in. Withdrawal is " +
         "roughly linear in thread penetration (NDS 12.2.3), so that difference is most of the capacity. " +
-        "⚠ WHAT IS MISSING IS THE SCREW: no type, diameter or length has been given, and `withdrawalPerInchLb` has nothing " +
-        "to multiply without a diameter. Two numbers would close it. " +
+        "⚠ THE SCREW HAS A NAME AND A WEIGHT NOW, AND STILL NO CAPACITY. He named it on 2026-12-04 — a 6in orange " +
+        "Simpson, which identifies the Strong-Drive SDWC (`SDWC15600`, 0.152in shank, 6in) — so both numbers `withdrawalPerInchLb` " +
+        "needs now exist, and the screw's WEIGHT is carried from its published pack weight rather than zero. He CONFIRMED the drive the same day — " +
+        "\"It's the T30.\" — which settles the product as the SDWC and rules out the 0.220in SDWS TIMBER his first wording " +
+        "left open. What is still missing is that nobody has decided to compute a withdrawal at all. " +
         "⚠ AND EVEN THEN IT WOULD NOT BE A CHECK: the app models no wind or seismic UPLIFT demand, so a withdrawal capacity " +
         "would sit beside nothing, exactly as the brace's axial capacity does. " +
         "⚠ ESR-2442's own withdrawal table is NOT transcribed here; the NDS formula is the cross-check route, not the " +

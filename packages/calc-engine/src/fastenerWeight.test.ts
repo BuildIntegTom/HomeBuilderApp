@@ -168,21 +168,43 @@ describe("⚠ a roof panel's own screws (2026-11-20) — its first fastener coun
     expect(n(long) - shortEdgeShare).toBe(4 * (n(short) - shortEdgeShare));
   });
 
-  it("⚠ carries the truss screws at ZERO weight and SAYS so on the label", () => {
-    /* The honest half. No type, diameter or length has been given, so there
-       is no cylinder to weigh — but dropping the screws from the sheet would
-       leave a fitter not knowing four go in. The total is LOW by four screws
-       a panel, and `gap-ridge-truss-screw-spec` says that too. */
+  it("⚠ weighs the truss screw from its published pack weight, and BRACKETS it", () => {
+    /* Tommy named the screw on 2026-12-04 — "the 6in orange like t45 simpson
+       orange ones" — which is the Strong-Drive SDWC. Simpson publishes no
+       per-screw weight, so the figure is the 500-count box (19.7lb) over 500.
+       Asserted as that DERIVATION rather than as 0.0394, so anyone changing
+       the pack figure has to come here and say why. */
     const result = computeRoofPanelSeamFastenerWeight(24, 150);
     const truss = result.items.find((i) => /truss/i.test(i.label))!;
-    expect(truss.unitWeightLb).toBe(0);
-    expect(truss.totalWeightLb).toBe(0);
-    expect(truss.label).toContain("WEIGHT NOT MODELLED");
-    /* ⚠ And the total must be the GRKs alone — if a weight ever appears for
-       the truss screw without a spec arriving, something was invented. */
+    expect(truss.unitWeightLb).toBeCloseTo(19.7 / 500, 12);
+    expect(truss.totalWeightLb).toBeCloseTo(4 * truss.unitWeightLb, 12);
+    /* ⚠⚠ THE BRACKET IS WHAT MAKES THIS A SOURCED ESTIMATE RATHER THAN A
+       PLAUSIBLE NUMBER, and both bounds are independent of the figure itself.
+       FLOOR: this file's own cylinder convention on the SDWC's published
+       0.152in shank over 6in — a solid rod of the shank cannot outweigh the
+       real screw, whose threads stand proud of it. CEILING: the 50-count
+       kit's 2.1lb/50, which carries more packaging per screw plus a driver
+       bit, so it cannot be an under-estimate. A value outside this bracket
+       means the pack weight or the product identification is wrong. */
+    const cylinderFloorLb = (Math.PI / 4) * 0.152 ** 2 * 6 * 0.284;
+    expect(cylinderFloorLb).toBeLessThan(truss.unitWeightLb);
+    expect(truss.unitWeightLb).toBeLessThan(2.1 / 50);
+    /* ⚠⚠ THE PRODUCT IS CONFIRMED AND THE WEIGHT IS NOT, and the label has
+       to carry exactly that split. He named the screw and then confirmed its
+       drive ("It's the T30."), so the SDWC is his own statement — but Simpson
+       publishes no per-screw weight, so the figure is a pack weight over its
+       count. A label that said only "SDWC" would let a confirmed product
+       launder an estimated number, which is the flags-check failure mode. */
+    expect(truss.label).toContain("SDWC T30");
+    expect(truss.label).toContain("weight from pack");
+    expect(truss.label).not.toContain("pending");
+    expect(truss.label).not.toContain("NOT MODELLED");
+    /* ⚠ And the panel total is now BOTH lines. It used to be the GRKs alone,
+       and a test asserting that would now pass only if the truss weight had
+       been dropped on the floor somewhere between here and the sum. */
     const grk = result.items.find((i) => /GRK/.test(i.label))!;
-    expect(result.totalWeightLb).toBeCloseTo(grk.totalWeightLb, 12);
-    expect(result.totalWeightLb).toBeGreaterThan(0);
+    expect(result.totalWeightLb).toBeGreaterThan(grk.totalWeightLb);
+    expect(result.totalWeightLb).toBeCloseTo(grk.totalWeightLb + truss.totalWeightLb, 12);
   });
 
   it("⚠ errs HIGH, never low — which is the right direction for a shop count", () => {

@@ -27,12 +27,20 @@ describe("the fastener schedule's per-row provenance", () => {
     }
   });
 
-  it("⚠ confirms EXACTLY the three rows Tommy stated himself", () => {
+  it("⚠ confirms EXACTLY the four rows Tommy stated himself", () => {
+    /* ⚠ WAS THREE until 2026-12-04. The roof truss screw row joined them when
+       he named the screw ("the 6in orange like t45 simpson orange ones") and
+       then confirmed its drive ("It's the T30."), which together identify
+       Simpson's Strong-Drive SDWC. This list is exhaustive ON PURPOSE: a row
+       drifting onto `confirmed` without somebody saying who confirmed it is
+       the whole failure this file exists to catch, so adding one has to be a
+       deliberate edit here and not a silently passing filter. */
     const confirmed = fastenerSpacingTable.filter((r) => r.status === "confirmed").map((r) => r.connection);
     expect(confirmed.sort()).toEqual([
       "Jack stud to panel",
       "Panel to panel, exterior",
       "Panel to panel, interior",
+      "Roof panel to ridge beam, at each seam",
     ]);
   });
 
@@ -76,9 +84,16 @@ describe("the fastener schedule's per-row provenance", () => {
   it("⚠ cites him in every confirmed row's note, so nothing reads as confirmed by nobody", () => {
     for (const row of fastenerSpacingTable.filter((r) => r.status === "confirmed")) {
       expect(row.note, row.connection).toBeDefined();
-      /* A date and a quotation. Which statement differs by row. */
-      expect(row.note!, row.connection).toMatch(/2026-11-1[89]/);
-      expect(row.note!, row.connection).toMatch(/typically we are doing|just the one schedule/);
+      /* A date and a quotation. Which statement differs by row. ⚠ The date
+         window had to widen on 2026-12-04: the truss screw row is confirmed on
+         two messages, 2026-11-20 for the schedule and 2026-12-04 for the screw
+         itself, so a regex pinned to 2026-11-18/19 excluded it. Widened to the
+         three dates that actually confirm something rather than to \d{4}-\d\d-\d\d,
+         which would accept any date at all and stop being a provenance check. */
+      expect(row.note!, row.connection).toMatch(/2026-11-1[89]|2026-12-04/);
+      expect(row.note!, row.connection).toMatch(
+        /typically we are doing|just the one schedule|It's the T30/,
+      );
     }
   });
 
@@ -94,12 +109,25 @@ describe("the fastener schedule's per-row provenance", () => {
   it("⚠ leaves the table-wide status PENDING, because five rows still are", () => {
     expect(fastenerTableStatus.status).toBe("pending-BI-confirmation");
     const pending = fastenerSpacingTable.filter((r) => r.status === "pending-BI-confirmation");
-    expect(pending).toHaveLength(fastenerSpacingTable.length - 3);
+    /* ⚠ WAS length - 3. The roof truss screw row moved to `confirmed` on
+       2026-12-04 — he named the screw and then confirmed its drive — so four
+       rows are his in full now rather than three. */
+    expect(pending).toHaveLength(fastenerSpacingTable.length - 4);
     /* ⚠ Was "Five of the eight". Three roof rows arrived on 2026-11-20, so
        the count moved and a stale count in a status note is exactly what
        this file exists to stop. */
-    expect(fastenerTableStatus.note).toContain("Eight of the eleven");
-    expect(fastenerTableStatus.note).toContain("the COUNT does not");
+    expect(fastenerTableStatus.note).toContain("Seven of the eleven");
+    /* ⚠⚠ AND THE SECOND HALF OF THIS ASSERTION WENT STALE ITSELF, which is
+       this file's own defect one level up. It pinned "the COUNT does not" —
+       the note's claim that a roof panel's screws were scheduled but never
+       counted. That stopped being true on 2026-12-04: the count reaches both
+       roof sheets and the project Fasteners table, and the screw itself is
+       weighed. So the assertion is re-pinned on what is true now, and the
+       stale phrase is asserted ABSENT rather than just unmentioned — a test
+       that only checks for new text lets the old claim sit beside it. */
+    expect(fastenerTableStatus.note).not.toContain("the COUNT does not");
+    expect(fastenerTableStatus.note).toContain("no COUNT until 2026-12-04");
+    expect(fastenerTableStatus.note).toContain("A FLOOR panel still reports fasteners as unmodeled");
   });
 
   it("⚠ the table-wide note says no row is tied to a LOAD", () => {
@@ -131,14 +159,29 @@ describe("the fastener schedule's per-row provenance", () => {
     ]);
   });
 
-  it("⚠ every roof row is PENDING only for its screw SIZE, and says which", () => {
+  it("⚠ every still-PENDING roof row names the one number it waits on", () => {
     /* The rule in each of the three is Tommy's own, first-hand, 2026-11-20 —
        so these are not the same kind of pending as the five NFW rows nobody
        has ever confirmed. Each note has to make that distinction itself,
        because the `status` tag cannot. */
     const roofRows = fastenerSpacingTable.filter((r) => /roof|ridge/i.test(r.connection));
+    /* ⚠ TWO OF THE THREE, as of 2026-12-04. The truss screw row left the
+       pending set that day — its missing number was the screw, he supplied it,
+       and no amount of note-writing keeps a row pending once the thing it was
+       waiting for arrives. The OTHER two are still waiting on a screw size, so
+       the claim in this test's title still has rows to be true of. */
+    const stillPending = roofRows.filter((r) => r.status === "pending-BI-confirmation");
+    expect(stillPending).toHaveLength(roofRows.length - 1);
+    for (const row of stillPending) {
+      /* ⚠ AND IT IS NOT THE SAME NUMBER FOR BOTH, which the old title got
+         wrong by saying "its screw SIZE" of all three. The roof-seam row waits
+         on a SIZE; the ridge cap waits on a LENGTH — `scheduleCapacity.ts`
+         refuses those two with different reasons (`size-not-stated` against
+         `length-not-stated`) for exactly that reason. So this asserts that the
+         row names A missing dimension, not that it names the same one. */
+      expect(row.note, row.connection).toMatch(/SIZE|LENGTH|length/);
+    }
     for (const row of roofRows) {
-      expect(row.status).toBe("pending-BI-confirmation");
       expect(row.note).toContain("2026-11-20");
       /* It must quote him, so the rule's provenance is on the row itself. */
       expect(row.note).toMatch(/Tommy, 2026-11-20/);

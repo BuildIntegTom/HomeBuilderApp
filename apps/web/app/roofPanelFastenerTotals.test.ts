@@ -213,27 +213,36 @@ describe("⚠⚠ a roof panel's screws reach the project fastener table", () => 
     expect(PAGE).toContain("NOT for want of a nailing schedule");
   });
 
-  it("⚠⚠ both roof sheets print the COUNT, and both say the truss screw's weight is missing", () => {
+  it("⚠⚠ both roof sheets print the COUNT, and both name the screw they weighed", () => {
     /* A fitter needs to know four go in; a buyer needs the per-drawing
-       multiple. The weight is honestly LOW — `TRUSS_SCREW_WEIGHT_LB` is 0
-       because the screw's type and length are unspecified — and a sheet that
-       prints a count must say that rather than let the pounds read as
-       complete. */
+       multiple. Until 2026-12-04 both sheets ALSO had to warn that the pounds
+       were low by four screws; now they name the product and say the figure
+       errs high by its packaging instead. ⚠ The stale sentence must be gone
+       from BOTH sheets — one sheet updated and one not is how a shop packet
+       comes to contradict itself. */
     expect(PAGE.match(/Fasteners, per panel — \$\{group\.fasteners/g)).toHaveLength(2);
-    expect(PAGE.match(/LOW by four screws/g)).toHaveLength(2);
+    expect(PAGE).not.toContain("LOW by four screws");
+    expect(PAGE.match(/Simpson Strong-Drive SDWC T30/g)).toHaveLength(2);
+    /* ⚠ And NEITHER sheet may still call the product pending: he confirmed
+       the drive on 2026-12-04. What both must still say is that the WEIGHT
+       comes from a pack figure that includes the box. */
+    expect(PAGE).not.toContain("pending BI confirmation");
+    expect(PAGE.match(/errs high/g)).toHaveLength(2);
     /* The deck sheet's list is gated on there being a schedule at all, so a
        FLOOR panel's sheet does not grow an empty Fasteners line. */
     expect(PAGE).toContain("{group.fasteners !== null && (");
   });
 
-  it("⚠ the truss screw's weight is zero on purpose, which is what makes the warning true", () => {
+  it("⚠ the truss screw carries a real weight now, and the count did not move", () => {
     const items = computeRoofPanelSeamFastenerWeight(24, 150).items;
     const truss = items.find((i) => i.label.startsWith("Truss screw"))!;
+    /* ⚠ THE COUNT IS THE PART THAT MUST NOT HAVE MOVED. Weighing a screw is
+       not a reason for four per panel to become anything else, and his
+       "basically 4 per panel" is the only authority for that number. */
     expect(truss.count).toEqual(4);
-    expect(truss.totalWeightLb).toEqual(0);
-    expect(truss.label).toContain("WEIGHT NOT MODELLED");
-    /* And the GRK's is not, so a roof panel's fastener weight is a real
-       number that is merely incomplete — not a zero dressed up as one. */
+    expect(truss.unitWeightLb).toBeCloseTo(19.7 / 500, 12);
+    expect(truss.totalWeightLb).toBeGreaterThan(0);
+    expect(truss.label).toContain("SDWC T30");
     const grk = items.find((i) => i.label.startsWith("4in GRK"))!;
     expect(grk.totalWeightLb).toBeGreaterThan(0);
   });

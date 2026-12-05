@@ -1759,10 +1759,10 @@ export const fastenerSpacingTable: FastenerSpacingRow[] = [
   },
   {
     connection: "Roof panel to ridge beam, at each seam",
-    fastener: "Truss screw — type and length not yet specified",
+    fastener: "Truss screw — 6in Simpson Strong-Drive SDWC, T30 six-lobe, orange",
     spacing: "1 per seam, \"so basically 4 per panel\"",
-    status: "pending-BI-confirmation",
-    note: "Tommy, 2026-11-20: \"as well as a truss screw at each seam. so basically 4 per panel. truss screws go through the beam not just the triangle so take that into account for pull up resistance engineering calculations.\" ⚠ THE PENETRATION IS THE POINT AND IT IS GEOMETRIC: the triangle cap is only (4.5/2) x pitch/12 deep — 3/4in at 4:12 — and tapers to NOTHING at both edges, so a screw stopping in the cap holds the roof down with at most 3/4in of thread. Through the cap into the beam it gains the 2x12's 11 1/4in, and withdrawal is roughly linear in thread penetration (NDS 12.2.3), so this is most of the capacity rather than a refinement. ⚠ NO CAPACITY IS COMPUTED: the truss screw's own diameter and length have not been specified, and `withdrawalPerInchLb` has nothing to multiply without a diameter. ⚠ And UPLIFT IS STILL NOT A CHECK — the app has no wind or seismic uplift DEMAND, so even a complete screw spec would give a capacity with nothing to compare it against.",
+    status: "confirmed",
+    note: "Tommy, 2026-11-20: \"as well as a truss screw at each seam. so basically 4 per panel. truss screws go through the beam not just the triangle so take that into account for pull up resistance engineering calculations.\" ⚠ THE PENETRATION IS THE POINT AND IT IS GEOMETRIC: the triangle cap is only (4.5/2) x pitch/12 deep — 3/4in at 4:12 — and tapers to NOTHING at both edges, so a screw stopping in the cap holds the roof down with at most 3/4in of thread. Through the cap into the beam it gains the 2x12's 11 1/4in, and withdrawal is roughly linear in thread penetration (NDS 12.2.3), so this is most of the capacity rather than a refinement. ⚠ THE SCREW IS NAMED AS OF 2026-12-04 — Tommy: \"truss screws are the 6in orange like t45 simpson orange ones\", which identifies Simpson's Strong-Drive SDWC TRUSS screw (`SDWC15600`, 0.152in shank x 6in). Its WEIGHT is now carried in `fastenerWeight.ts` from the published 500-count pack weight. AND HE CONFIRMED IT THE SAME DAY: asked whether the drive was really a T45, he answered \"It's the T30.\" — which is the SDWC, and rules out the 6in SDWS TIMBER (T40, 0.220in, half again the weight) that his first wording left open. This row is `confirmed` on that, his spacing and his count. ⚠ The screw's WEIGHT is a different question and is NOT confirmed by this row: Simpson publishes no per-screw weight, so `fastenerWeight.ts` divides a retail pack weight by its count and says so on the line item a buyer reads. ⚠ NO CAPACITY IS COMPUTED EVEN SO: a diameter and length now exist for `withdrawalPerInchLb` to use, but nobody has decided to compute a withdrawal. ⚠ And UPLIFT IS STILL NOT A CHECK — the app has no wind or seismic uplift DEMAND, so even a complete screw spec would give a capacity with nothing to compare it against.",
   },
   {
     connection: "Wall panel to toe-up",
@@ -1775,13 +1775,21 @@ export const fastenerSpacingTable: FastenerSpacingRow[] = [
 /**
  * ⚠ **THE TABLE AS A WHOLE IS STILL PENDING, AND IT IS NO LONGER UNIFORM.**
  *
- * Eight of the eleven rows are pending. FIVE are NFW reference points nobody at
- * Building Integrity has confirmed; THREE are Tommy's own words of 2026-11-20
- * (the ridge cap, the roof seams and the roof truss screw) that are pending for
- * a different and much narrower reason — **the rule is his and only the screw
- * SIZE is missing**, which is one number each rather than an open question. The
- * other three — the panel-to-panel pair (2026-11-18) and the jack stud
- * (2026-11-19) — he stated in full and they carry `confirmed`. The table-wide
+ * Seven of the eleven rows are pending. FIVE are NFW reference points nobody at
+ * Building Integrity has confirmed; TWO are Tommy's own words of 2026-11-20
+ * (the ridge cap and the roof seams) that are pending for a different and much
+ * narrower reason — **the rule is his and only the screw SIZE is missing**, which
+ * is one number each rather than an open question. The other four — the
+ * panel-to-panel pair (2026-11-18), the jack stud (2026-11-19) and the roof truss
+ * screw (2026-12-04) — he stated in full and they carry `confirmed`.
+ *
+ * ⚠ **THE TRUSS SCREW ROW SHOWS HOW A ROW LEAVES THE PENDING SET**, which is the
+ * useful half of this note. It was pending on one missing number, he supplied it
+ * over two messages on 2026-12-04 (the screw, then its drive when the drive he
+ * first described did not match the product), and the row moved. **What did NOT
+ * move is the screw's WEIGHT**: that is a retail pack figure, not his and not
+ * Simpson's, and it carries its own caveat on the line item rather than
+ * inheriting this row's `confirmed`. The table-wide
  * status stays `pending-BI-confirmation`; **read the per-row `status` for any
  * single connection**, not this one.
  *
@@ -1793,7 +1801,7 @@ export const fastenerSpacingTable: FastenerSpacingRow[] = [
  */
 export const fastenerTableStatus = {
   status: "pending-BI-confirmation" as const,
-  note: "Eight of the eleven rows are pending, for two different reasons. Five are NFW reference points nobody at Building Integrity has confirmed. Three are Tommy's own schedule of 2026-11-20 — the ridge cap, the roof seams and the roof truss screw — pending only because the screw SIZE is missing, which is one number each. Three more are his in full and carry `confirmed`: the two panel-to-panel rows (2026-11-18) and the jack stud (2026-11-19). ⚠ Roof panels had NO fastener rule at all before 2026-11-20, and their sheets still report fasteners as unmodeled — the schedule now exists, the COUNT does not. ⚠ Every spacing in this table is a stated schedule, not a figure derived from a force. What IS now derived is what one screw can hold — see the Reference Points page's capacity section, which cites ICC-ES ESR-2442 and recomputes it from the NDS as a cross-check.",
+  note: "Seven of the eleven rows are pending, for two different reasons. Five are NFW reference points nobody at Building Integrity has confirmed. Two are Tommy's own schedule of 2026-11-20 — the ridge cap and the roof seams — pending only because the screw SIZE is missing, which is one number each. ⚠ The third roof row, the truss screw, LEFT this set on 2026-12-04: he named it (a 6in orange Simpson) and then confirmed the drive (\"It's the T30.\"), which identifies the Strong-Drive SDWC, so that row is `confirmed`. Four more are his in full and carry `confirmed`: the two panel-to-panel rows (2026-11-18), the jack stud (2026-11-19) and the roof truss screw (2026-12-04). ⚠ Roof panels had NO fastener rule at all before 2026-11-20 and no COUNT until 2026-12-04; both now exist, and every roof panel's screws appear on its shop sheet and in the project Fasteners table. A FLOOR panel still reports fasteners as unmodeled, because no schedule has ever been stated for one. ⚠ Every spacing in this table is a stated schedule, not a figure derived from a force. What IS now derived is what one screw can hold — see the Reference Points page's capacity section, which cites ICC-ES ESR-2442 and recomputes it from the NDS as a cross-check.",
 };
 
 // --- Wall assembly layers (vapor permeability) -----------------------------------

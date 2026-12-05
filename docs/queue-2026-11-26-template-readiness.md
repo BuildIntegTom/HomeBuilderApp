@@ -2988,3 +2988,133 @@ check exists to catch.
 ⚠ **The GRK half needs nothing.** It is 0.05576 lb a screw, and 264 × that is
 14.72 lb against the 14.7 printed on the Tiny House. Only the Simpson is zero,
 and only on the roof.
+
+---
+
+## Addendum 35 — the truss screw is weighed (2026-12-04)
+
+Addendum 34 identified the screw from his words and left the weight open. It is
+closed now, and the identification firmed up on four independent attributes.
+
+**The product.** Simpson Strong-Tie's **Strong-Drive SDWC TRUSS screw in 6in**,
+`SDWC15600`. It is the only 6in screw Simpson sells that is both *called* a
+truss screw and finished **orange** — and the orange topcoat exists precisely so
+an inspector can see it went in, which is why Simpson's own literature leads
+with the colour. Name, length, colour and maker all match his sentence.
+
+⚠ **One attribute does NOT match, and it is recorded rather than smoothed
+over.** He said *"like t45"*; Simpson lists the SDWC as a **T30** 6-lobe. Read as
+a description of a big star bit rather than a part number, that is consistent —
+but the fork worth knowing is the **SDWS TIMBER** screw, which *is* made in 6in
+with a T40 drive and is **0.220in** against the SDWC's 0.152in. That one weighs
+about half again as much. So if his shelf turns out to hold SDWS, the figure
+below is **low, not high**. The row stays `pending-BI-confirmation` and the
+line-item label a buyer reads says so.
+
+**The weight: 19.7 / 500 = 0.0394 lb a screw.** Simpson publishes no per-screw
+weight, so this is the published weight of the largest pack over its count — the
+500-count box (`SDWC15600B-KT`) at 19.7 lb. That **includes the container**, so
+it errs HIGH, which is the conservative direction for a weight.
+
+| route | lb per screw | why it is not the headline |
+|---|---|---|
+| 500-count box, 19.7 lb | **0.0394** | taken; least packaging per screw |
+| 50-count kit, 2.1 lb | 0.0420 | more packaging per screw, plus a driver bit |
+| difference of the two packs | 0.0391 | cancels a fixed packaging weight; agrees |
+| cylinder on the 0.152in shank | 0.0309 | a FLOOR, not an estimate — see below |
+
+⚠ **The cylinder model does not reproduce it, and that is explained rather than
+averaged away.** This file's convention — `cylinderWeightLb` over the published
+shank — comes in 20% under. The reason is real: 0.152in is the SDWC's **shank**
+and its threads stand **proud** of it, where every GRK figure in that module
+*reduces* a nominal thread diameter to an "effective solid" one. A measured pack
+weight is better evidence; the cylinder is the floor. **Both bounds are
+asserted** in `fastenerWeight.test.ts` rather than left in prose, so a value
+outside 0.031–0.042 means the pack weight or the identification is wrong.
+
+### Five places said the screw was unknown, and all five were stale
+
+The weight was the easy half. The identification falsified live prose in five
+modules, which is the *"when a comment and an assertion disagree"* family again
+— here the comments were right when written and the world moved.
+
+| file | what it claimed |
+|---|---|
+| `fastenerWeight.ts` | "no cylinder to weigh"; label `WEIGHT NOT MODELLED` |
+| `page.tsx` x2 | both roof sheets: "LOW by four screws" |
+| `referencePoints.ts` | "WHAT IS MISSING IS THE SCREW: no type, diameter or length" |
+| `scheduleCapacity.ts` | "`withdrawalPerInchLb`, which still has no diameter to multiply" |
+| `data.ts` | the row's own **displayed** name: "type and length not yet specified" |
+
+⚠ **`scheduleCapacity.ts` is the one worth noting.** Its refusal is still
+correct and for the right reason — that joint is loaded in **withdrawal**, not
+shear, and a test exists called *"refuses the ridge truss screw on the AXIS, not
+merely on the missing spec"*. But the sentence an engineer reads blamed the
+missing diameter, which now exists. **The refusal survives; its stated reason
+did not.** It now says what actually blocks a number: nobody has decided to
+compute a withdrawal, and the app models no uplift DEMAND for it to sit beside.
+
+⚠ **A test assertion had gone stale too, one level up.**
+`fastenerScheduleStatus.test.ts` pinned the table note's phrase *"the COUNT does
+not"* — the claim that a roof panel's screws were scheduled but never counted.
+That stopped being true at `0a22c01` and nothing caught it, because the test and
+the note agreed with each other while both disagreed with the app. It is
+re-pinned on the live claim, and the stale phrase is now asserted **absent**: a
+test that only checks for new text lets the old claim sit beside it.
+
+**Still open:** a withdrawal capacity for this joint (needs his go-ahead and an
+uplift demand to compare against), and the adhesive on the ridge cap, which is
+counted in no material total or price and so still reads as free.
+
+---
+
+## Addendum 36 — the lint gate is fixed, and splitting `page.tsx` is no longer the only route (2026-12-04)
+
+The 16GB stick went in today, and the first thing it bought was the retirement
+of a theory. `apps/web/AGENTS.md` carried **eight** entries on the React
+Compiler silently bailing out of `page.tsx`, every one of them reasoning about
+memory: free RAM, heap caps from 6144 to 24576, and finally the file's own size.
+All of it was measured honestly and all of it was looking at the wrong resource.
+
+**It is the stack.** `--max-old-space-size` sets the heap; the React Compiler
+recurses over the component's control-flow graph, which spends **stack**, and
+V8 caps that near **1MB no matter how much memory the machine has**. Overflow
+throws `RangeError`, the ESLint plugin catches it per function and carries on,
+and you get a complete well-formed JSON with a quarter of the gate missing.
+
+| `--stack-size` on `5eba848`'s `page.tsx` | result |
+|---|---|
+| default (~1MB) | 43 problems, `preserve-manual-memoization` **0** |
+| 2000 / 8000 / 30000 | **130 problems, pmm 83** |
+
+Those are exactly the numbers AGENTS.md recorded for that file on 2026-11-29 —
+and that same file bailed at the default stack an hour earlier on a machine with
+18.46GB free. **`npm run lint` now passes `--stack-size=8000`**, so the gate
+works by default.
+
+⚠ **Two consequences for this queue.** First, the four CORRECTNESS rules
+(`refs`, `purity`, `immutability`, `preserve-manual-memoization`) have measured
+**nothing** since 2026-11-29, so every "zero delta" recorded in that window
+covered four rules rather than eight — worth knowing when reading those commit
+messages, though none of them could reach a component body. Second, **splitting
+`page.tsx` is no longer load-bearing for the gate.** It is still queued and
+still worth doing — a 6-minute single-file lint is its own cost — but the
+January scope listed it as the fix for the compiler family, and that is no
+longer true.
+
+⚠ **THE OUTAGE HAD A PRICE, and it is 8 findings.** With the flag, today's
+`page.tsx` reports `preserve-manual-memoization` **91** against the **83**
+recorded when the gate last worked on 2026-11-29 — and the gate run for this
+very change was a true eight-rule zero delta, 128 problems on both sides, at
+1,369,240 bytes (100KB past the "wall"). So **eight findings accumulated over
+that week with nothing measuring them.** Re-baselining to 91 in silence would
+bury whatever is in there; it belongs on this queue as its own look.
+
+⚠ **The transferable lesson is not about node flags.** The bailout was diagnosed
+by asking whether the rule family worked AT ALL before theorising about this
+file: a 20-line synthetic component with a ref read during render made
+`react-hooks/refs` fire in seconds, which proved the compiler was running and
+turned the question from *"why does this file fail"* into *"what resource does
+this file exhaust that a trivial one does not"*. **Before investigating why a
+tool fails on your input, prove it succeeds on a trivial input.** A week of
+measurement went into the wrong question.

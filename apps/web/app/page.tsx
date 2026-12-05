@@ -20385,7 +20385,7 @@ export default function LayoutEditor() {
               floor panel, and now only a floor panel says it. */}
           {group.fasteners === null
             ? "no fastener schedule exists for a floor panel, so the weight checker shows fasteners as not modeled rather than zero"
-            : "the truss screw's type, diameter and length are unspecified, so its weight is carried as zero while its count is real — the panel's fastener weight is LOW by four screws"}
+            : "the truss screw is a 6in Simpson Strong-Drive SDWC T30, which he confirmed, and it is weighed from the published weight of a 500-count box — the product is settled but that figure includes the box, so the weight errs high rather than low"}
           ; and the eave cap&apos;s MAKE-UP is still this app&apos;s reading — 1/2in structural
           ply for the seat and web with 2x4 stiffeners edge to edge, from &quot;structural small vertical
           2x4s&quot;. Its bearing width is no longer a reading: &quot;The plate width is now basically the
@@ -24268,7 +24268,7 @@ export default function LayoutEditor() {
                       group.instances.length === 1 ? "copy" : "copies"
                     } of this panel, so ${group.fasteners.items
                       .map((item) => `${item.count * group.instances.length} ${item.label.split(" (")[0]!}`)
-                      .join(" and ")} for this drawing. Both lines are in the project Fasteners table. The truss screw's type, diameter and length are unspecified, so its weight is carried as zero while its count is real — this panel's fastener weight is LOW by four screws.`}
+                      .join(" and ")} for this drawing. Both lines are in the project Fasteners table. The truss screw is a 6in Simpson Strong-Drive SDWC T30, which he confirmed, and it is weighed from the published weight of a 500-count box — which includes the box, so this panel's fastener weight errs high by a little rather than low by four screws. Simpson publishes no per-screw weight, so the pack figure is the best source there is.`}
                   </p>
                   <p className={styles.note}>
                     Draft — and three things on this sheet are worth a fabricator&apos;s eye.{" "}

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "node --max-old-space-size=4096 ../../node_modules/eslint/bin/eslint.js"
+    "lint": "node --stack-size=8000 --max-old-space-size=12288 ../../node_modules/eslint/bin/eslint.js"
   },
   "dependencies": {
     "@building-integrity/calc-engine": "*",

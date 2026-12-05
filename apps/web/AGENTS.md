@@ -5,11 +5,130 @@
   cover `packages/geometry`, which has its own `tsconfig.json`. A signature
   change there was silently accepted by a geometry test file because only
   `apps/web` was checked. Run it in both.
-- **Lint needs more heap than the default.** ESLint OOMs at 2GB on
-  `app/page.tsx`; `npm run lint --workspace=apps/web` now runs node with
-  `--max-old-space-size=4096`. Run it from `apps/web` — the flat config
-  lives there, and from the repo root ESLint reports a migration error and
-  writes nothing.
+- ⚠⚠⚠ **SOLVED 2026-12-04: THE COMPILER BAILOUT IS THE *STACK*, NOT THE
+  HEAP. PASS `--stack-size`. EVERYTHING BELOW THIS BULLET ABOUT MEMORY, FREE
+  RAM, HEAP CAPS AND FILE SIZE IS SUPERSEDED** — kept because the reasoning is
+  instructive and because it records what was ruled out, but do not spend
+  another run on it.
+
+  **The one command that works:**
+
+  ```
+  cd apps/web && node --stack-size=8000 --max-old-space-size=12288 ../../node_modules/eslint/bin/eslint.js app/page.tsx -f json
+  ```
+
+  Measured on ONE file, `5eba848:apps/web/app/page.tsx` (1,239,965 bytes — the
+  exact copy the 2026-11-29 entries below record as returning the full family),
+  same heap cap, same machine, within half an hour:
+
+  | `--stack-size` | total | pmm | refs | purity | immutability |
+  |---|---|---|---|---|---|
+  | default (~1MB) | 43 | **0** | 0 | 0 | 0 |
+  | 2000 | **130** | **83** | 2 | 1 | 1 |
+  | 8000 | **130** | **83** | 2 | 1 | 1 |
+  | 30000 | **130** | **83** | 2 | 1 | 1 |
+
+  ⚠ **That bottom row is not "about right", it is the 2026-11-29 entry's
+  figures to the finding** — that entry records this file as *"130 / pmm 83 /
+  refs 2 / purity 1 / immutability 1"*. All three stack sizes reproduce all
+  five numbers exactly. The gate never degraded; it was being handed the wrong
+  resource. And since 2000 works as well as 30000, this is not a knob to tune:
+  it is a wall you are either over or under.
+
+  ⚠⚠ **AND IT WORKS ON TODAY'S FILE, WHICH IS THE PART THAT MATTERS.** The
+  run above is a historical copy; the same flag was then used for a real gate
+  on **`page.tsx` at 1,369,240 bytes** — 100KB past the "~1.26MB wall" the
+  entries below declare — against HEAD's own copy in the same chain:
+
+  | rule | HEAD | edited | delta |
+  |---|---|---|---|
+  | `preserve-manual-memoization` | **91** | **91** | 0 |
+  | `refs` | 2 | 2 | 0 |
+  | `purity` | 1 | 1 | 0 |
+  | `immutability` | 1 | 1 | 0 |
+  | `exhaustive-deps` | 11 | 11 | 0 |
+  | `no-unused-vars` | 4 | 4 | 0 |
+  | `set-state-in-effect` | 3 | 3 | 0 |
+  | `no-unescaped-entities` | 15 | 15 | 0 |
+  | TOTAL | 128 | 128 | 0 |
+
+  **So there is no size wall at all**, and the first genuine eight-rule zero
+  delta since 2026-11-29 is the one recorded in that run. Runtimes 314s and
+  466s, stderr the one benign Babel note on each.
+
+  ⚠ **THE NEW BASELINE IS `preserve-manual-memoization` 91, NOT 83** — and
+  that difference is the cost of the outage. The count was 83 when the gate
+  last worked on 2026-11-29; **eight findings accumulated over the following
+  week with nothing measuring them.** Every commit in that window recorded a
+  "zero delta" across the four rules that still reported, which was honest and
+  was also half a gate. If one of those eight is a real defect, it was
+  introduced between 2026-11-29 and 2026-12-04 — worth a look rather than
+  re-baselining in silence.
+
+  ⚠ **THE MECHANISM, because it predicts the next surprise.** The React
+  Compiler recurses over the component's control-flow graph, and depth scales
+  with how large and deeply nested `LayoutEditor` is. That spends **stack**,
+  which V8 caps near **1MB regardless of how much memory the machine has** —
+  `--max-old-space-size` does not touch it. Overflow throws `RangeError`, the
+  ESLint plugin catches it per function and carries on, so you get a complete,
+  well-formed, entirely plausible JSON with the compiler's whole rule family
+  silently absent. That is why it reads as a pass.
+
+  ⚠ **WHAT THIS EXPLAINS, AND WHAT IT FALSIFIES.** Every one of the following
+  was a real measurement and a wrong conclusion:
+
+  - **"Raise the heap."** 6144, 12288, 20480 and 24576 all bail. Heap was
+    never the binding limit, so the tallies below (12288 "3 of 8") are
+    coin-flips on where the overflow happened to land, not a bias.
+  - **"Check free memory."** Non-monotonic because it was never the variable.
+  - **"The file crossed a size threshold at ~1.26MB."** Inferred from ONE good
+    run at 1,239,965 bytes against four bad ones at 1,262,441. **That same
+    1,239,965-byte file bails at the default stack today and reports the full
+    family at `--stack-size=2000`.** Size correlates only because a bigger
+    file nests deeper. Stop treating ~1.26MB as a wall.
+  - **"There IS an end date — the 16GB stick."** It was fitted on 2026-12-04.
+    The box now has **23.88GB with 18.46GB free** and `page.tsx` bailed exactly
+    as before. **More RAM fixed nothing**, and that is the cleanest proof in
+    this whole entry that memory was never it.
+  - **"Re-run it; it's a coin toss with a bias."** Do not. It is
+    deterministic once the stack is big enough.
+
+  ⚠ **HOW IT WAS FOUND, which is the transferable part.** Not by another
+  lint run — by **asking whether the rule family works AT ALL** before
+  theorising about this file. A 20-line synthetic file with a bad `useMemo`, a
+  mutating memo and a ref read during render was linted in seconds:
+  `react-hooks/refs` fired. So the compiler was working and the rules were on
+  (confirmed independently with `eslint --print-config app/page.tsx`, which
+  showed all four at severity 2). That turned "why does this file fail?" into
+  "what resource does this file exhaust that a small one does not?", and the
+  answer is not the one anybody had been adjusting. **Before investigating why
+  a tool fails on YOUR input, prove it succeeds on a trivial input.**
+
+  ⚠ **Ruled out with evidence, so nobody re-runs these:**
+  `eslint-plugin-react-hooks` has been **7.1.1 since 2026-07-07** and the
+  lockfile has not moved since 2026-09-25 (checked across its history), so no
+  dependency changed under us; eslint is 9.39.4 and node v24.18.0 — a node
+  upgrade is the likeliest reason the same bytes measured differently in
+  November and December, since frame sizes set how deep ~1MB goes.
+
+  ⚠ **Still true, and still the only honest tell:** read the
+  `preserve-manual-memoization` count before deciding whether the gate
+  counted. ~83 means the family ran; a handful or zero means it bailed and the
+  correctness rules (`refs`, `purity`, `immutability`) measured **nothing** —
+  report UNMEASURED, never clean. The difference now is that a bailout is a
+  **fixable mistake** (you forgot `--stack-size`) rather than a fact of life.
+
+  ⚠ **Splitting `page.tsx` is still queued and still worth doing** — a
+  14-minute single-file lint is its own problem — but it is **no longer the
+  only route to a working gate**, which is how it was framed below.
+
+- **Lint needs more heap than the default, AND a bigger stack.** ESLint OOMs
+  at 2GB on `app/page.tsx`. As of 2026-12-04 `npm run lint --workspace=apps/web`
+  runs node with **`--stack-size=8000 --max-old-space-size=12288`** — the stack
+  flag is what makes the React Compiler rules report at all (see the bullet
+  above) and 4096 of heap had already stopped being enough. Run it from
+  `apps/web` — the flat config lives there, and from the repo root ESLint
+  reports a migration error and writes nothing.
 
   ⚠ **4096 IS NO LONGER RELIABLY ENOUGH, and it fails SILENTLY.** Measured
   2026-11-13: three runs at 4GB produced a **zero-byte** JSON file while the
@@ -470,10 +589,14 @@
   first try with nothing changed. **Treat it as a coin toss with a bias, not
   as a thing you can configure.**
 
-  ⚠ **There IS an end date.** The machine is an 8GB EliteBook 840 G3 with
-  one free SO-DIMM slot, and a 16GB stick is on order for 8-10 December 2026.
-  When it is fitted, re-measure before trusting anything in this entry — if
-  the bailout goes away, most of what is written here stops mattering.
+  ✅ **ANSWERED 2026-12-04, AND THE ANSWER WAS NO.** This paragraph used to
+  say a 16GB stick was on order and to re-measure once it was fitted, because
+  "if the bailout goes away, most of what is written here stops mattering". It
+  was fitted that day — the box went to **23.88GB with 18.46GB free** — and
+  `page.tsx` bailed exactly as before, at every heap cap tried. So the memory
+  theory is dead on its own terms, by the test this paragraph itself proposed.
+  Most of what is written here DID stop mattering, but for the reason in the
+  `--stack-size` bullet at the top of this section, not this one.
 
   So raising the cap is still worth doing (6144 has never once worked since
   `page.tsx` passed ~1.2MB) but **it does not buy a reliable gate, and nothing

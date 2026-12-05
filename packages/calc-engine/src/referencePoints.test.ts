@@ -551,7 +551,7 @@ describe("⚠ the page must not contradict itself about the jack stud", () => {
     expect(count).toBeDefined();
     /* It must say which direction the omission errs in — a gap that does not
        is just an apology. */
-    expect(count.why).toContain("LOW by four screws");
+    expect(count.why).toContain("LOW by its own fasteners");
     expect(count.why).toContain("UNMODELED");
     /* And it must credit the roof count that now exists, or a reader concludes
        neither deck type is counted. */
@@ -567,6 +567,10 @@ describe("⚠ the page must not contradict itself about the jack stud", () => {
     expect(spec.why).toContain("NOT BE A CHECK");
     /* The glue is counted nowhere and that is worth saying once. */
     expect(spec.why).toContain("adhesive");
+    /* ⚠ And since 2026-12-04 it must name the screw and say what is STILL
+       open, or a reader takes "no capacity" to mean "no screw" again. */
+    expect(spec.why).toContain("SDWC15600");
+    expect(spec.why).toContain("It's the T30.");
 
     /* ⚠ Neither may appear on a building with no roof panels, or the page
        grows gaps about parts that do not exist — the duplicate brace row of

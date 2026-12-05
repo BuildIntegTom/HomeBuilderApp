@@ -232,12 +232,48 @@ export function computeJackStudFastenerWeight(heightIn: number): FastenerWeightR
 const ROOF_SEAM_GRK_SPACING_IN = 18;
 const ROOF_TRUSS_SCREWS_PER_PANEL = 4;
 
-/** ⚠ **Zero on purpose, and the label says so.** The truss screw's type,
- * diameter and length have not been specified, so there is no cylinder to
- * weigh. Carrying the COUNT with an unmodeled weight is better than dropping
- * the screws from the sheet: a fitter needs to know four go in. The resulting
- * total is LOW by four screws a panel — see `gap-ridge-truss-screw-spec`. */
-const TRUSS_SCREW_WEIGHT_LB = 0;
+/** **The truss screw, weighed at last.** Tommy, 2026-12-04: *"truss screws
+ * are the 6in orange like t45 simpson orange ones."* That identifies
+ * **Simpson Strong-Tie's Strong-Drive SDWC TRUSS screw in 6in**
+ * (`SDWC15600`): it is the only 6in screw Simpson sells that is BOTH called a
+ * truss screw and finished orange, and the orange topcoat exists precisely so
+ * an inspector can see it went in.
+ *
+ * **CONFIRMED BY HIM, the same day, and the fork it closed was a real one.**
+ * His first message said *"like t45"*, which does NOT match Simpson's T30 and
+ * left the 6in **SDWS TIMBER** screw live as an alternative — T40 drive and
+ * **0.220in** against the SDWC's 0.152in, about half again the weight. Asked
+ * which it was, he answered *"It's the T30."* So the product is the SDWC and
+ * nothing below rests on an inference.
+ *
+ * ⚠ **The PRODUCT is confirmed; the WEIGHT is still an estimate**, and the
+ * two must not be conflated because they are uncertain for different reasons.
+ * The screw is his own first-hand statement, which is the bar `confirmed`
+ * sets, so the catalog row carries it. The weight is a retail pack figure
+ * divided by its count — nobody at Simpson publishes a per-screw weight — so
+ * the line-item label says that outright rather than letting a confirmed
+ * product launder an estimated number.
+ *
+ * **Where the number comes from.** Simpson publishes no per-screw weight, so
+ * this is the published weight of the largest pack over its count: the
+ * 500-count box (`SDWC15600B-KT`) is listed at **19.7 lb**. That INCLUDES the
+ * container, so it errs HIGH — the conservative direction for a weight. Two
+ * cross-checks agree: the 50-count kit at 2.1 lb gives 0.042 lb (more
+ * packaging per screw, plus a driver bit), and DIFFERENCING the two packs,
+ * which cancels a fixed packaging weight, gives (19.7 - 2.1) / 450 = 0.0391.
+ *
+ * ⚠ **A cylinder model does NOT reproduce it, and the gap is explained
+ * rather than averaged away.** This file's own convention — `cylinderWeightLb`
+ * on the SDWC's published 0.152in shank over 6in — gives about 0.0309 lb,
+ * some 20% under. The reason is that 0.152in is the SDWC's SHANK and its
+ * threads stand PROUD of it, where every GRK figure above REDUCES a nominal
+ * thread diameter to an "effective solid" one. A measured pack weight is the
+ * better evidence and the cylinder is the floor, so the true figure sits
+ * between them and this constant takes the top. Both bounds are asserted in
+ * `fastenerWeight.test.ts` rather than left in prose. */
+const TRUSS_SCREW_PACK_COUNT = 500;
+const TRUSS_SCREW_PACK_WEIGHT_LB = 19.7;
+const TRUSS_SCREW_WEIGHT_LB = TRUSS_SCREW_PACK_WEIGHT_LB / TRUSS_SCREW_PACK_COUNT;
 
 export function computeRoofPanelSeamFastenerWeight(
   widthIn: number,
@@ -258,7 +294,7 @@ export function computeRoofPanelSeamFastenerWeight(
     {
       label:
         `Truss screw (1 per seam, ${ROOF_TRUSS_SCREWS_PER_PANEL} per panel) — ` +
-        `WEIGHT NOT MODELLED, type and length unspecified`,
+        `6in Simpson Strong-Drive SDWC T30 — weight from pack, not a per-screw spec`,
       count: ROOF_TRUSS_SCREWS_PER_PANEL,
       unitWeightLb: TRUSS_SCREW_WEIGHT_LB,
       totalWeightLb: ROOF_TRUSS_SCREWS_PER_PANEL * TRUSS_SCREW_WEIGHT_LB,

@@ -159,7 +159,7 @@ export const SCHEDULE_CAPACITY_REFUSAL_REASONS: Record<ScheduleCapacityRefusal, 
   "toe-screw-geometry":
     "⚠ A screw driven at 45deg does not present the member thicknesses a lateral value needs. Neither its side-member path nor its penetration is the thickness of either piece, and both move with the angle it is actually driven at. This wants a detail drawing, not a number.",
   "withdrawal-not-lateral":
-    "⚠ This joint is loaded along the screw's axis, in WITHDRAWAL, not across it in shear. A different limit state, a different NDS chapter and a different number — see `withdrawalPerInchLb`, which still has no diameter to multiply.",
+    "⚠ This joint is loaded along the screw's axis, in WITHDRAWAL, not across it in shear. A different limit state, a different NDS chapter and a different number. ⚠ The screw is no longer the obstacle: it was named on 2026-12-04 as a 6in Simpson Strong-Drive SDWC and he confirmed its T30 drive the same day, so `withdrawalPerInchLb` now has a diameter and a length to work with. What is missing is that nobody has decided to compute a withdrawal, and that the app models no wind or seismic UPLIFT demand — so the figure would stand beside nothing to compare it against.",
 };
 
 /**
