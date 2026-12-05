@@ -3,6 +3,7 @@ import { toEighths } from "./eighths";
 import { getOpeningAnchors, markSafetyCorner, retileWithOpenings, type OpeningAnchor } from "./tiling";
 import {
   mergeRunStopOpenings,
+  partitionOpeningsByRunLength,
   partitionOpeningsByRunStop,
   runStopOpeningFit,
   runStopRestoreFidelity,
@@ -137,6 +138,22 @@ describe("the 174in boundary Tommy hit", () => {
     // directly. Recorded rather than smoothed over: the honest statement is
     // that lowering the floor widened the blast radius of a bug it did not
     // cause and does not fix.
+    //
+    // ⚠⚠ **WHAT CHANGED 2026-12-04, and what did NOT.** The 68 extra lengths
+    // are what sent somebody back to look, and what they found was that the
+    // UNSTOPPED resize path reached this band with no check of any kind — 464
+    // measured run lengths building a wall out of two windows and nothing
+    // else. That is fixed in `partitionOpeningsByRunLength`, and the sweep
+    // lives in `retile.test.ts`.
+    //
+    // **This count is deliberately still 857.** `retileWithOpenings` is a
+    // primitive: asked for a run too short for the openings it is handed, it
+    // still clamps and still returns a list that does not sum, exactly as
+    // `retileWithColumnAtIn`'s doc comment says of its own caller — *"this
+    // function tiles what it is given and refuses what will not sum"*. Every
+    // path the app actually takes now partitions FIRST. Leaving this number
+    // alone is what keeps that distinction visible: if it ever moves, the
+    // primitive changed, not the app.
     expect(broken.length).toBe(857);
     expect(toEighths(173.875) - toEighths(51) + 1).toBe(984);
   });
@@ -611,5 +628,92 @@ describe("runStopOpeningFit", () => {
   it("says nothing about a run with no openings at all — that is the other refusals' job", () => {
     const slots = retileWithOpenings(100, STANDARD_IN, CORNER_IN, "end", false, true, [], true, true).slots;
     expect(runStopOpeningFit(slots, 100, MIN_PANEL_IN).refuses).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// partitionOpeningsByRunLength — the no-stop half, 2026-12-04
+// ---------------------------------------------------------------------------
+describe("partitionOpeningsByRunLength", () => {
+  const lengthInput = (lengthIn: number, openings: OpeningAnchor[], hasCorners = true) => ({
+    lengthIn,
+    hasCornerStart: hasCorners,
+    hasCornerEnd: hasCorners,
+    standardWidthIn: STANDARD_IN,
+    cornerWidthIn: CORNER_IN,
+    gapEnd: "end" as const,
+    allowBorrow: true,
+    cornerMayWiden: true,
+    openings,
+  });
+  const twoWindows = () => [anchor(1, 61.5), anchor(3, 61.5)];
+  const sumIn = (slots: { widthIn: number }[]) => slots.reduce((total, s) => total + s.widthIn, 0);
+
+  it("hands a run that holds everything its own list back, by reference", () => {
+    const openings = twoWindows();
+    const partition = partitionOpeningsByRunLength(lengthInput(300, openings));
+    // Reference equality, not just deep equality: every wall of every project
+    // takes this path on every re-tile and it has to cost nothing.
+    expect(partition.kept).toBe(openings);
+    expect(partition.memory.unbuilt).toEqual([]);
+  });
+
+  it("withholds the FAR window on a run that cannot hold both, and the run then sums", () => {
+    const partition = partitionOpeningsByRunLength(lengthInput(150, twoWindows()));
+    // 150in < 2 x 61.5 + 2 x 25.5 = 174in, which is Tommy's own boundary.
+    expect(partition.kept.map((o) => o.beforeStandardCount)).toEqual([1]);
+    expect(partition.memory.unbuilt.map((o) => o.beforeStandardCount)).toEqual([3]);
+    // The one-for-one invariant `mergeRunStopOpenings` leans on.
+    expect(partition.memory.preStop.filter((p) => p.withheld).length).toBe(1);
+    expect(partition.memory.preStop.length).toBe(2);
+    expect(partition.memory.preStop.every((p) => p.payload !== undefined)).toBe(true);
+
+    const { slots } = retileWithOpenings(150, STANDARD_IN, CORNER_IN, "end", true, true, partition.kept, true, true);
+    expect(toEighths(sumIn(slots))).toBe(toEighths(150));
+    expect(slots.filter((s) => s.type === "window").length).toBe(1);
+  });
+
+  it("withholds every one when not even a single opening fits", () => {
+    // 61.5in of window plus 51in of corner panel on a 60in run.
+    const partition = partitionOpeningsByRunLength(lengthInput(60, [anchor(1, 61.5)]));
+    expect(partition.kept).toEqual([]);
+    expect(partition.memory.unbuilt.length).toBe(1);
+    expect(partition.memory.preStop.filter((p) => p.withheld).length).toBe(1);
+  });
+
+  /**
+   * The case `partitionOpeningsByRunStop`'s own comment flagged as latent and
+   * said *"if a caller ever makes those reachable, this has to withhold rather
+   * than pass through"*. A resize IS that caller: the tiler's merged-corner
+   * branch rewrites the whole run as ONE corner panel and drops every
+   * reservation with it, so the opening used to disappear out of the slots
+   * with nothing recording it — and because the merged panel sums to the run
+   * perfectly, no sum check anywhere could have caught it. Now it is
+   * withheld, which means it comes back when the wall grows.
+   *
+   * ⚠ Measured rather than assumed, and the first guess was wrong: a 70in
+   * run with a 47.625in window KEEPS its window. Swept 40in-90in across four
+   * window widths for a real instance — 860 of them, the shortest at 40in.
+   */
+  it("withholds an opening the tiler's merged corner would silently swallow", () => {
+    const openings = [anchor(1, 25.5)];
+    const RUN_IN = 40;
+    const unchecked = retileWithOpenings(RUN_IN, STANDARD_IN, CORNER_IN, "end", true, true, openings, true, true).slots;
+    // The fixture is only interesting if the run really does swallow it, and
+    // really does still add up while doing so.
+    expect(unchecked.map((s) => s.type)).toEqual(["corner"]);
+    expect(toEighths(sumIn(unchecked))).toBe(toEighths(RUN_IN));
+
+    const partition = partitionOpeningsByRunLength(lengthInput(RUN_IN, openings));
+    expect(partition.kept).toEqual([]);
+    expect(partition.memory.unbuilt.map((o) => o.widthIn)).toEqual([25.5]);
+  });
+
+  it("says nothing about a wall with no openings, and withholds everything on a zero-length run", () => {
+    const none: OpeningAnchor[] = [];
+    expect(partitionOpeningsByRunLength(lengthInput(300, none)).kept).toBe(none);
+    const zero = partitionOpeningsByRunLength(lengthInput(0, twoWindows()));
+    expect(zero.kept).toEqual([]);
+    expect(zero.memory.unbuilt.length).toBe(2);
   });
 });

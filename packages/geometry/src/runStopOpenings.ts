@@ -32,7 +32,9 @@ import type { PanelSlot, WallEnd } from "./types";
  *
  * ⚠ **The boundary is exact; "it breaks at every eighth below it" is not, and
  * an earlier draft of this comment said so.** Counted: of the 984 eighths from
- * 51in to 173.875in, **793 break and 191 do not** — the tiler's own
+ * 51in to 173.875in, **857 break and 127 do not** (793 when this was written,
+ * then 789, then 857 — the band has moved twice and `runStopOpenings.test.ts`
+ * records both moves and their causes) — the tiler's own
  * merged-corner and corner-absorb branches happen to produce a summing run at
  * some of them. What matters for this module is the boundary, which is sharp:
  * below 174in there are runs with no legal tiling, and at or above it there
@@ -472,6 +474,132 @@ export function partitionOpeningsByRunStop(input: RunStopOpeningPartitionInput):
       })),
     },
   };
+}
+
+
+/** What `partitionOpeningsByRunLength` needs: one run, as it is actually
+ * tiled, and everything the wall is meant to carry on it. No basis and no
+ * stops — a resized wall has neither. */
+export interface RunLengthOpeningPartitionInput {
+  /** The run that is actually BUILT and tiled, in inches. */
+  lengthIn: number;
+  hasCornerStart: boolean;
+  hasCornerEnd: boolean;
+  standardWidthIn: number;
+  cornerWidthIn: number;
+  gapEnd: WallEnd;
+  allowBorrow: boolean;
+  cornerMayWiden: boolean;
+  /** See `RunStopOpeningPartitionInput`'s own field — same reason, and this
+   * function tiles the run repeatedly, so it matters here too. */
+  gridOriginEnd?: WallEnd;
+  /** Every opening this wall is meant to have. */
+  openings: OpeningAnchor[];
+}
+
+/**
+ * ⚠ **THE OPENINGS A RUN CAN PHYSICALLY CARRY — the no-stop half of the
+ * same law, and the half nothing was checking.**
+ *
+ * `partitionOpeningsByRunStop` makes a STOPPED wall sum. A wall that is simply
+ * RESIZED shorter never reaches it: `tileOneWallPreservingOpenings` took the
+ * `{ kept: intended, memory: EMPTY }` branch and handed every opening, at full
+ * width, to a run that may no longer hold them. The tiler clamps the negative
+ * plain budget to zero (`Math.max(0, plainBudgetIn)` in `tiling.ts`) and
+ * returns the openings alone.
+ *
+ * ### Measured, 2026-12-04, before the fix
+ *
+ * A 25ft x 20ft rectangle whose long wall carries two 61.5in windows, shrunk
+ * one eighth at a time through `retilePreservingOpenings` — the real resize
+ * path — and swept over 1,633 distinct run lengths:
+ *
+ * > **464 of them came back as `window:61.5, window:61.5` and NOTHING ELSE.**
+ * > No corner panels, no wall panels: 123in of slots on a run as short as
+ * > 65in. A contiguous band, 65in to 122.875in.
+ *
+ * There was no refusal, no notice, and nothing remembering the openings —
+ * drag the wall back out and the windows were gone for good. The sweep is now
+ * `retile.test.ts`, "a resize that shrinks a wall under its own openings",
+ * pinned at zero.
+ *
+ * ⚠ **It is the SAME defect as Tommy's 174in, reached by a different
+ * gesture.** The stop path was fixed on 2026-09-29; the resize path was not.
+ * The 2026-11-28 fabrication-floor change (24in → 15.5in) widened the raw
+ * tiler's own breaking band by 68 eighths — 789 → 857, recorded in
+ * `runStopOpenings.test.ts` — which is what put this back on the list.
+ *
+ * ### The rule
+ *
+ * Drop openings until the run tiles honestly, and remember every one dropped
+ * in the same `RunStopOpeningMemory` a stop writes — so re-widening the wall
+ * puts them straight back through `mergeRunStopOpenings`. **Nothing new is
+ * persisted and no new sentence is needed:** the memory is already threaded
+ * through `retilePreservingOpeningsWithRunStopMemory` (whose `hasStop` already
+ * covers a wall with memory and no stop), already saved by `projectFile.ts`,
+ * and already reported by `withheldOpeningsReviewNote`.
+ *
+ * "Tiles honestly" is checked **by tiling, not by re-deriving the budget**:
+ * the slots must sum to the run AND still contain every kept opening. That
+ * second half earns its keep on its own — the tiler's merged-corner and
+ * corner-absorb branches drop every reservation themselves, and until this
+ * existed those openings vanished out of an unstopped wall's slots with
+ * nothing recording it. `partitionOpeningsByRunStop`'s own comment calls that
+ * latent and says *"if a caller ever makes those reachable, this has to
+ * withhold rather than pass through"*. **An unstopped resize is that caller.**
+ *
+ * ⚠ **WHICH opening gets dropped is a CHOICE, not a derivation — ask Tommy
+ * before refining it.** The highest ordinals go first, which is a wall
+ * shortened at its END; a wall shortened at its START would ideally drop the
+ * lowest. This function cannot see which gesture shortened it. The sum
+ * invariant holds either way — only WHICH window survives differs.
+ */
+export function partitionOpeningsByRunLength(input: RunLengthOpeningPartitionInput): RunStopOpeningPartition {
+  const { openings } = input;
+  if (openings.length === 0) return { kept: openings, memory: EMPTY_RUN_STOP_OPENING_MEMORY };
+  if (toEighths(input.lengthIn) <= 0) return { kept: [], memory: withholdEverything(openings) };
+
+  const sorted = [...openings].sort((a, b) => a.beforeStandardCount - b.beforeStandardCount);
+  /* Both halves of the invariant, read off a real tiling of the real run. */
+  const tilesHonestly = (kept: readonly OpeningAnchor[]): boolean => {
+    const { slots } = retileWithOpenings(
+      input.lengthIn,
+      input.standardWidthIn,
+      input.cornerWidthIn,
+      input.gapEnd,
+      input.hasCornerStart,
+      input.hasCornerEnd,
+      [...kept],
+      input.allowBorrow,
+      input.cornerMayWiden,
+      input.gridOriginEnd ?? "start",
+    );
+    const sumEighths = slots.reduce((total, slot) => total + toEighths(slot.widthIn), 0);
+    return sumEighths === toEighths(input.lengthIn) && slots.filter(isOpeningSlot).length === kept.length;
+  };
+
+  /* The overwhelmingly common case: the run holds everything it is given, and
+     the anchor list round-trips by reference exactly as it always did. */
+  if (tilesHonestly(sorted)) return { kept: openings, memory: EMPTY_RUN_STOP_OPENING_MEMORY };
+
+  for (let keep = sorted.length - 1; keep > 0; keep--) {
+    const kept = sorted.slice(0, keep);
+    if (!tilesHonestly(kept)) continue;
+    const unbuiltSet = new Set(sorted.slice(keep));
+    return {
+      kept: openings.filter((o) => !unbuiltSet.has(o)),
+      memory: {
+        unbuilt: sorted.filter((o) => unbuiltSet.has(o)),
+        preStop: sorted.map((o) => ({
+          beforeStandardCount: o.beforeStandardCount,
+          withheld: unbuiltSet.has(o),
+          payload: payloadOf(o),
+        })),
+      },
+    };
+  }
+  /* Not one of them fits — a run too short even for a single opening. */
+  return { kept: [], memory: withholdEverything(openings) };
 }
 
 /**

@@ -1205,3 +1205,135 @@ describe("discardLockedWidths (REPANELIZE)", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// A RESIZE IS NOT A STOP — the no-stop half of Tommy's 174in, 2026-12-04
+// ---------------------------------------------------------------------------
+/**
+ * `partitionOpeningsByRunStop` fixed the STOPPED wall on 2026-09-29. Nothing
+ * ever checked the unstopped one, so every drag, typed wall length, bump-out
+ * and width-dial turn handed a shortened run every opening it used to have, at
+ * full width — and the tiler's `Math.max(0, plainBudgetIn)` clamp returned the
+ * openings ALONE.
+ *
+ * See `partitionOpeningsByRunLength` for the measurement this sweep made and
+ * the rule that replaced it.
+ */
+describe("a resize that shrinks a wall under its own openings", () => {
+  const RESIZE_STANDARD_IN = 48;
+  const RESIZE_CORNER_IN = 15.5; // his 2026-11-01 corner panel, not this file's 24in fixture
+  const sumEighths = (slots: PanelSlot[]) => slots.reduce((total, s) => total + Math.round(s.widthIn * 8), 0);
+
+  /** A 25ft x 20ft rectangle's long wall, carrying Tommy's own two 61.5in
+   *  windows — the exact fixture the 174in boundary was measured on. */
+  function longWallWithTwoWindows(): PanelSlot[] {
+    const fp = buildRectangleFootprint(25, 20);
+    const wall = fp.walls.find((w) => w.id === "AB")!;
+    const geometry = wallGeometryFor(fp, "AB", allPrimary(fp), "A", THICKNESS_IN)!;
+    const slots = retileWithOpenings(
+      geometry.lengthIn,
+      RESIZE_STANDARD_IN,
+      RESIZE_CORNER_IN,
+      gapEndFor(fp, wall, "A"),
+      geometry.hasCornerStart,
+      geometry.hasCornerEnd,
+      [
+        { beforeStandardCount: 1, type: "window", widthIn: 61.5 },
+        { beforeStandardCount: 3, type: "window", widthIn: 61.5 },
+      ] satisfies OpeningAnchor[],
+    ).slots;
+    // The fixture is only interesting if it really carries both windows and
+    // really sums before anything is shrunk.
+    expect(slots.filter((s) => s.type === "window").length).toBe(2);
+    expect(sumEighths(slots)).toBe(Math.round(geometry.lengthIn * 8));
+    return slots;
+  }
+
+  it("keeps the sum invariant at EVERY eighth of shrink, where 464 lengths used to break it", () => {
+    const oldAB = longWallWithTwoWindows();
+    const broken: string[] = [];
+    const seen = new Set<number>();
+    let shrinksThatDroppedAWindow = 0;
+    for (let e = Math.round(3 * 12 * 8); e <= Math.round(25 * 12 * 8); e++) {
+      const fp = buildRectangleFootprint(e / 8 / 12, 20);
+      const primary = allPrimary(fp);
+      const geometry = wallGeometryFor(fp, "AB", primary, "A", THICKNESS_IN)!;
+      const runEighths = Math.round(geometry.lengthIn * 8);
+      // One sample per distinct RUN length; several footprint widths share one.
+      if (seen.has(runEighths)) continue;
+      seen.add(runEighths);
+      const slots = retilePreservingOpenings(
+        fp,
+        "A",
+        primary,
+        RESIZE_STANDARD_IN,
+        RESIZE_CORNER_IN,
+        THICKNESS_IN,
+        { AB: oldAB },
+      )["AB"]!;
+      if (sumEighths(slots) !== runEighths) broken.push(`${geometry.lengthIn}in -> ${sumEighths(slots) / 8}in`);
+      if (slots.filter((s) => s.type === "window").length < 2) shrinksThatDroppedAWindow++;
+    }
+    // ⚠ **The measurement, before the fix:** 464 of these came back as
+    // `window:61.5, window:61.5` and nothing else — no corner panels and no
+    // wall panels at all, 123in of slots on a run as short as 65in, in one
+    // contiguous band from 65in to 122.875in. Zero now.
+    expect(broken.slice(0, 10)).toEqual([]);
+    expect(broken.length).toBe(0);
+    // Non-vacuous on both counts: the sweep really did look at a lot of run
+    // lengths, and a good many of them really were too short for both windows
+    // — so the zero above is the fix working, not the fixture never shrinking.
+    expect(seen.size).toBeGreaterThan(1500);
+    expect(shrinksThatDroppedAWindow).toBeGreaterThan(400);
+  });
+
+  it("remembers the window it dropped, and a re-widen puts it straight back", () => {
+    const oldAB = longWallWithTwoWindows();
+    // 9ft wide: the long wall's run lands deep inside the band that used to
+    // build 123in of windows on it.
+    const small = buildRectangleFootprint(9, 20);
+    const shrunk = retilePreservingOpeningsWithRunStopMemory(
+      small,
+      "A",
+      allPrimary(small),
+      RESIZE_STANDARD_IN,
+      RESIZE_CORNER_IN,
+      THICKNESS_IN,
+      { AB: oldAB },
+    );
+    const shrunkSlots = shrunk.slotsByWallId["AB"]!;
+    const smallRunIn = wallGeometryFor(small, "AB", allPrimary(small), "A", THICKNESS_IN)!.lengthIn;
+    expect(sumEighths(shrunkSlots)).toBe(Math.round(smallRunIn * 8));
+    // Withheld rather than deleted — and it is the FAR one that went, which is
+    // `partitionOpeningsByRunLength`'s documented choice, not a derivation.
+    const memory = shrunk.unbuiltOpeningsByWallId["AB"]!;
+    expect(memory.unbuilt.length).toBe(1);
+    expect(memory.unbuilt[0]!.widthIn).toBe(61.5);
+    expect(memory.unbuilt[0]!.beforeStandardCount).toBe(3);
+    expect(memory.preStop.filter((p) => p.withheld).length).toBe(memory.unbuilt.length);
+
+    // Drag it back out. The memory is handed back exactly as a stop's is —
+    // same field, same merge, nothing new persisted.
+    const big = buildRectangleFootprint(25, 20);
+    const restored = retilePreservingOpeningsWithRunStopMemory(
+      big,
+      "A",
+      allPrimary(big),
+      RESIZE_STANDARD_IN,
+      RESIZE_CORNER_IN,
+      THICKNESS_IN,
+      { AB: shrunkSlots },
+      undefined,
+      undefined,
+      true,
+      { AB: memory },
+    );
+    const restoredSlots = restored.slotsByWallId["AB"]!;
+    expect(restoredSlots.filter((s) => s.type === "window").length).toBe(2);
+    expect(restoredSlots.filter((s) => s.type === "window").map((s) => s.widthIn)).toEqual([61.5, 61.5]);
+    // And the memory is spent, not left behind to restore a third window.
+    expect(restored.unbuiltOpeningsByWallId["AB"]).toBeUndefined();
+    const bigRunIn = wallGeometryFor(big, "AB", allPrimary(big), "A", THICKNESS_IN)!.lengthIn;
+    expect(sumEighths(restoredSlots)).toBe(Math.round(bigRunIn * 8));
+  });
+});

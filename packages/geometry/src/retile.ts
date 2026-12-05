@@ -15,6 +15,7 @@ import { applyWallRunStop, hasWallRunStop } from "./wallRunStop";
 import {
   EMPTY_RUN_STOP_OPENING_MEMORY,
   mergeRunStopOpenings,
+  partitionOpeningsByRunLength,
   partitionOpeningsByRunStop,
   type RunStopOpeningMemory,
 } from "./runStopOpenings";
@@ -714,7 +715,7 @@ function tileOneWallPreservingOpenings(
   // lets the withheld ones back in, and they come back by their own original
   // anchors — see `mergeRunStopOpenings`.
   const intended = mergeRunStopOpenings(getOpeningAnchors(oldSlots), runStop?.remembered);
-  const { kept, memory } = runStop
+  const byStop = runStop
     ? partitionOpeningsByRunStop({
         basisLengthIn: runStop.basisLengthIn,
         basisHasCornerStart: runStop.basisHasCornerStart,
@@ -733,6 +734,36 @@ function tileOneWallPreservingOpenings(
         openings: intended,
       })
     : { kept: intended, memory: EMPTY_RUN_STOP_OPENING_MEMORY };
+  /* ⚠ **A RESIZE IS NOT A STOP, and until 2026-12-04 only the stop was
+     checked.** `partitionOpeningsByRunStop` returns its input untouched on
+     every wall with no stop on it — which is every wall of every project,
+     under every drag, every typed wall length, every bump-out and every width
+     dial. A wall shrunk below its own openings then went straight into the
+     tiler's clamp and came back as its windows and nothing else: 464 run
+     lengths measured, 123in of slots on a 65in wall. See
+     `partitionOpeningsByRunLength`, which this defers to, and the sweep in
+     this file's own tests.
+
+     Only when the stop withheld NOTHING. A stop that did withhold has already
+     re-tiled the built run and checked its openings survived, so asking a
+     second question here would be asking it of a list that has already been
+     answered for — and the one-for-one `preStop`/`unbuilt` invariant on the
+     memory means two partitions cannot simply be concatenated. */
+  const { kept, memory } =
+    byStop.memory.unbuilt.length === 0
+      ? partitionOpeningsByRunLength({
+          lengthIn: wallLengthIn,
+          hasCornerStart,
+          hasCornerEnd,
+          standardWidthIn,
+          cornerWidthIn: cornerPanelWidthIn,
+          gapEnd,
+          allowBorrow,
+          cornerMayWiden,
+          gridOriginEnd,
+          openings: byStop.kept,
+        })
+      : byStop;
   return {
     slots: retileWithOpenings(
       wallLengthIn,
