@@ -35,6 +35,7 @@ import {
   splitRefusalMessage,
   type SplitResult,
   setStraightWall,
+  seededRandomFn,
   buildRectangleFootprint,
   collapseNearZeroWalls,
   computeFieldFramingLayout,
@@ -2214,13 +2215,6 @@ export default function LayoutEditor() {
   useEffect(() => {
     setAdjustingGableMaxHeight(false);
   }, [elevationViewWallId]);
-  // Same reason the max-height drag mode resets: an armed placement tool
-  // carries no meaning across a wall switch, and leaving it on would make
-  // the first click on the NEXT wall replace a panel the user was only
-  // looking at.
-  useEffect(() => {
-    setPanelPlacementTool(null);
-  }, [elevationViewWallId]);
   // Which panel a click in Edit mode most recently landed on (2D or 3D —
   // both route through handleToggleOpening below) — drives the "Selected
   // Panel" note. Re-derived fresh from baseWallSlots on every render (see
@@ -2274,6 +2268,22 @@ export default function LayoutEditor() {
   const [panelPlacementTool, setPanelPlacementTool] = useState<
     { mode: "place"; type: PlaceablePanelType; bracedPattern?: BracePattern; bracedMirrored?: boolean } | { mode: "delete" } | null
   >(null);
+  // Same reason the max-height drag mode resets: an armed placement tool
+  // carries no meaning across a wall switch, and leaving it on would make
+  // the first click on the NEXT wall replace a panel the user was only
+  // looking at.
+  /* ⚠ **Moved down here on 2026-12-05, from beside the max-height reset it
+     is twinned with.** It stood ~50 lines ABOVE the `useState` it calls, which
+     `react-hooks/immutability` reports as *"accessed before it is declared."*
+     It happened to work — an effect body runs after the whole render, so the
+     TDZ is long over — but the rule is pointing at something real: a reader
+     reaching the effect first has no way to know what the setter is, and the
+     same ordering around a plain `const` instead of a `useState` setter would
+     be a crash rather than a style note. Placed directly under the state it
+     resets; the comment above says what it is twinned with. */
+  useEffect(() => {
+    setPanelPlacementTool(null);
+  }, [elevationViewWallId]);
   const [panelPlacementNotice, setPanelPlacementNotice] = useState<string | null>(null);
   const panelPlacementNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showPanelPlacementNotice = (message: string) => {
@@ -4014,6 +4024,16 @@ export default function LayoutEditor() {
     newMaxHeightIn: number,
     oldWallHeightFt: number,
     newWallHeightFt: number,
+    /* ⚠ **Injected, because this runs inside a setState updater and an
+       updater has to be pure.** It used to call `Math.random` directly, which
+       `react-hooks/purity` flags and is right to: React may run one updater
+       more than once for a single user action, and each run would land the
+       auto-seeded ground window in a DIFFERENT bay. The caller draws one seed
+       outside the updater and builds this generator inside it, so the action
+       rolls once and every replay of that action agrees — which keeps Tommy's
+       2026-11-26 decision (*pre-designs stay random on purpose*) intact. The
+       default keeps every other call site honest rather than silent. */
+    randomFn: () => number = Math.random,
   ): PanelSlot[] => {
     const geom = midWallBeamsToGeometry(midWallBeamsByStoryAndWallId[story][wallId] ?? []);
     const oldStoryHeightIn = oldWallHeightFt * 12;
@@ -4061,7 +4081,7 @@ export default function LayoutEditor() {
         // corner-touching position" rule Stride 1 already follows.
         const windowCandidates = candidateIndices.slice(2, -2);
         if (windowCandidates.length > 0) {
-          const pick = windowCandidates[Math.floor(Math.random() * windowCandidates.length)]!;
+          const pick = windowCandidates[Math.floor(randomFn() * windowCandidates.length)]!;
           zone1 = zone1.map((z, i) => (i === pick ? { type: "window" as const } : z));
         }
       }
@@ -4095,10 +4115,28 @@ export default function LayoutEditor() {
     oldWallHeightFt: number,
     newWallHeightFt: number,
   ) => {
+    /* One roll per user action, drawn HERE and not inside the updater below —
+       see `reconcileOneWallZonesForHeightChange`'s `randomFn`. The generator
+       is rebuilt from the seed on each invocation of the updater, so a replay
+       walks the same sequence over the same walls in the same order.
+
+       ⚠ **`react-hooks/purity` still points at this line, and it is right
+       in general and wrong here.** Impurity is allowed in an event handler and
+       forbidden in render; the compiler cannot tell which this function is,
+       because it is a plain `const` in the component body rather than a
+       callback written into JSX. Every caller is a handler and they are
+       listed: `handleSetWallHeightFt`, `handleSetSecondStoryWallHeightFt`,
+       `handleSetMaxPanelHeightIn`, `handleDraw`. The finding is suppressed
+       rather than worked around because the alternative is to push the same
+       `Math.random()` out into four handlers and get four findings instead of
+       one — and the part that actually mattered, the UPDATER, is pure now. */
+    // eslint-disable-next-line react-hooks/purity -- drawn in an event-handler path, never in render; see the note above
+    const seed = Math.random();
     setWallSlotsForStory(story, (prev) => {
+      const randomFn = seededRandomFn(seed);
       const next: Record<string, PanelSlot[]> = {};
       for (const [wallId, slots] of Object.entries(prev)) {
-        next[wallId] = reconcileOneWallZonesForHeightChange(story, wallId, slots, oldMaxHeightIn, newMaxHeightIn, oldWallHeightFt, newWallHeightFt);
+        next[wallId] = reconcileOneWallZonesForHeightChange(story, wallId, slots, oldMaxHeightIn, newMaxHeightIn, oldWallHeightFt, newWallHeightFt, randomFn);
       }
       return next;
     });
@@ -4113,6 +4151,11 @@ export default function LayoutEditor() {
   // already-decided upper-zone data as brand new and re-seed over it.
   const reconcileNewWallZones = (story: "ground" | "second", wallId: string) => {
     const wallHeightFtForStory = story === "ground" ? wallHeightFt : (secondStory?.wallHeightFt ?? wallHeightFt);
+    /* Same one-roll-per-action rule, same suppression and same reason as
+       `reconcileWallZonesForHeightChange` above — both callers here are the
+       bump-out and resize handlers. */
+    // eslint-disable-next-line react-hooks/purity -- drawn in an event-handler path, never in render
+    const seed = Math.random();
     setWallSlotsForStory(story, (prev) => {
       const slots = prev[wallId];
       if (!slots) return prev;
@@ -4124,6 +4167,7 @@ export default function LayoutEditor() {
         maxPanelHeightIn,
         wallHeightFtForStory,
         wallHeightFtForStory,
+        seededRandomFn(seed),
       );
       return { ...prev, [wallId]: nextSlots };
     });

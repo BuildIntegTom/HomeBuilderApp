@@ -65,6 +65,79 @@
   introduced between 2026-11-29 and 2026-12-04 — worth a look rather than
   re-baselining in silence.
 
+  ✅ **THE LOOK HAPPENED, 2026-12-05. NONE OF THE EIGHT IS A DEFECT, AND THE
+  OUTAGE LET IN NO NEW CORRECTNESS FINDING AT ALL.** Measured, not reasoned
+  about: `5eba848:apps/web/app/page.tsx` — the 2026-11-29 copy — was written
+  back out and linted with `--stack-size=8000`, and each finding's own flagged
+  SOURCE LINE was used as its identity so the two runs could be diffed across
+  ~2,900 lines of drift. 13 appeared, 5 went, net **+8**, and they are:
+
+  | what | count | reading |
+  |---|---|---|
+  | `wallSeamStudXs` — a new `useMemo` | +2 | the deck-seam stud work |
+  | `jogRoofReviewEntries` — a new `useMemo` | +1 | the bump-in/bump-out roof work |
+  | `gableTilesByWallId`'s dep array widened | +1 | `ringRoofPitchIn12` + 2 more added |
+  | four loose dep-array lines | +4 | `gableEaveHeightIn`, `stories`, `defaultBracePattern`, `defaultBracedMirrored` |
+  | three `}, [… roofBearingModel]);` lines | ±0 | same three findings, `wallSeamStudXs` added to the array |
+  | the deck-takeoff dep array | ±0 | rewritten, one finding either side |
+
+  **Every one of them is the same rule saying the same thing it already said
+  83 times**: *"Compilation Skipped: Existing memoization could not be
+  preserved."* That is an OPTIMIZATION note — the compiler declines to
+  optimize `LayoutEditor`, which it already declined to do at 83 — not a
+  staleness bug. A missing dependency is `exhaustive-deps`' job, and that
+  count is **11 then and 11 now**.
+
+  ⚠ **The measurement that actually settles it is the other four rules.**
+  `refs` **2 → 2**, `purity` **1 → 1**, `immutability` **1 → 1**,
+  `set-state-in-effect` **3 → 3**, `no-unescaped-entities` **15 → 15** across
+  that whole dark week. The rules that find real faults found nothing new; all
+  eight are memoization notes on code written while nobody was looking.
+
+  ⚠ **The pre-existing ones were a different story, and three of them were
+  real.** They had been reporting since before 2026-11-29 and nobody had read
+  them, which is its own lesson — a gate that has been dark for a week is also
+  a gate whose standing findings have never been triaged:
+
+  - **`purity` — a genuine bug, fixed.** `reconcileOneWallZonesForHeightChange`
+    called `Math.random()` to pick which bay gets the auto-seeded ground
+    window, and it ran **inside a `setWallSlotsForStory` updater**. React may
+    invoke one updater more than once for a single user action, and each
+    invocation would have chosen a DIFFERENT bay. Fixed by drawing one seed in
+    the handler and rebuilding a `seededRandomFn` (new, in
+    `packages/geometry`) inside the updater, so the action rolls once and every
+    replay agrees. Tommy's 2026-11-26 *"pre-designs stay random on purpose"*
+    is untouched — the roll is still a roll.
+  - **`immutability` — real, trivial, fixed.** A `useEffect` calling
+    `setPanelPlacementTool` stood ~50 lines above the `useState` that creates
+    it. Moved under it. ⚠ Fixing it REVEALED a `set-state-in-effect` finding on
+    the same effect that the compiler had not reached, so that count is 3 → 4
+    and the extra one is not new code.
+  - **`no-unused-vars` ×4 — the gate was wrong, not the code.** All four were
+    one idiom: `const { lockedWidthIn: _released, ...rest } = s`, which is how
+    this app drops an optional field without mutating. `ignoreRestSiblings:
+    true` is now set in `eslint.config.mjs`, which exempts exactly that and
+    nothing else.
+  - **`refs` ×2 and `purity` ×2 — reviewed, and the rule is wrong here.** Both
+    are *"passing a ref to a function may read its value during render"* on an
+    `onCommit` prop, and both `Math.random()` sites are in plain-`const`
+    handlers. The compiler cannot tell a handler from render code when the
+    function is not written inline into JSX. The two `purity` ones carry a
+    narrow `eslint-disable-next-line` with the caller list; the two `refs` ones
+    are left REPORTING on purpose, because a disable comment cannot be placed
+    on a JSX attribute line without hoisting the callback, and hoisting two of
+    several hundred inline callbacks to satisfy a lint rule is worse code.
+  - **`set-state-in-effect` ×4 — left standing, deliberately.** Three are
+    reset-on-subject-change (`setAdjustingGableMaxHeight(false)` and
+    `setPanelPlacementTool(null)` on a wall switch, `setEditorTab` snapping off
+    a tab Panelizer just disabled) and one is a mount-only read of
+    `window.location.search`. React's recommended rewrite is to adjust during
+    render instead, which is a change to this page's state flow and wants its
+    own pass rather than a drive-by.
+
+  **Total after all of that: 128 → 123**, with `preserve-manual-memoization`
+  still **91**, which is how you know the gate still ran the whole family.
+
   ⚠ **THE MECHANISM, because it predicts the next surprise.** The React
   Compiler recurses over the component's control-flow graph, and depth scales
   with how large and deeply nested `LayoutEditor` is. That spends **stack**,

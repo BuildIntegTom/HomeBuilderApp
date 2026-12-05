@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./eighths";
+export * from "./seededRandom";
 export * from "./footprint";
 export * from "./footprintArea";
 export * from "./octagon";
