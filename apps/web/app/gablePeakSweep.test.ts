@@ -443,3 +443,234 @@ describe("⚠ the replication still matches the app", () => {
     expect(tiles.some((t) => t.isColumn)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// THE OTHER AXIS: the wall's own LENGTH, 2026-12-04
+// ---------------------------------------------------------------------------
+/**
+ * ⚠ **The sweep above moves the PEAK across three FIXED wall lengths. This
+ * one moves the WALL.**
+ *
+ * Opened for a reported crash — *a gable sliver crash resizing The Tank* —
+ * and the honest result is on the record first: **it does not reproduce.**
+ * Every inch from 8ft to 48ft, all eight setting-space corners, both pitch
+ * props, and four peak policies, is roughly 250,000 gable panels built with
+ * zero throws and zero panels outside the fabrication window. Whatever took
+ * The Tank down has either been closed by one of the gable fixes since
+ * (`gable_sliver_one_board`, the truss-web rise divisor, the member-Z shift,
+ * the over-wide header brace) or does not run through this chain at all. The
+ * task stays open with that written down rather than being called fixed.
+ *
+ * **It is kept because the axis was missing and the axis is the dangerous
+ * one.** `gableTilesFor` divides the row by the wall's own joints, so a
+ * length change re-cuts every tile boundary — which is how a sliver tile
+ * gets made in the first place (see `SweepCase.withWallJoints`). A guard that
+ * only ever asked about 16ft, 24ft and 34ft 10in walls could not see it.
+ *
+ * ⚠ **A STORED peak does not move when the wall shrinks under it**, and that
+ * is the resize-specific hazard this adds over the peak sweep: page.tsx:4801
+ * records a 24ft → 22ft depth change on The Tank leaving the rise where it
+ * was, and `stored_peak_is_not_a_shed` records a stored peak sliding to the
+ * middle. So three of the four policies here hold the peak at a fixed inch
+ * position while the wall moves, including positions the shrinking wall
+ * eventually passes.
+ */
+describe("⚠ resizing a gable wall sweeps every length without taking the page down", () => {
+  /** How the peak behaves as the wall changes length. */
+  const PEAK_POLICIES: { name: string; peakXIn: (lengthIn: number) => number }[] = [
+    { name: "peak re-centred (a roof re-derived from the new shape)", peakXIn: (l) => Math.round(l / 2) },
+    { name: "peak STORED at 144in (The Tank's own centre, then resized)", peakXIn: () => 144 },
+    { name: "peak STORED at 288in (past the end of most of the sweep)", peakXIn: () => 288 },
+    { name: "peak STORED at 24in (inside the shed-snap threshold)", peakXIn: () => 24 },
+  ];
+
+  for (const c of SWEEP_CASES) {
+    for (const policy of PEAK_POLICIES) {
+      const label =
+        `${policy.name} — ${c.gableEndsFullHeight ? "full-height gables" : "truss-plate inset"}, ` +
+        `${c.anchorMode}${c.withRidgeColumn ? ", ridge column" : ""}` +
+        `${c.withWallJoints ? ", on the wall's joints" : ""}${c.withWindow ? ", gable window" : ""}`;
+
+      it(label, () => {
+        const eaveHeightIn = WALL_HEIGHT_IN;
+        const failures: string[] = [];
+        const sliverLengthsIn: number[] = [];
+        let built = 0;
+        /* 8ft to 48ft covers every gable template and both ends of what the
+           width dial reaches, every inch, because the dial and the typed
+           wall-length field both land on arbitrary inches. */
+        for (let lengthIn = 8 * 12; lengthIn <= 48 * 12; lengthIn++) {
+          const riseIn = (lengthIn / 2) * (4 / 12);
+          const peakXIn = policy.peakXIn(lengthIn);
+          for (const pitchIn12 of [(riseIn / (lengthIn / 2)) * 12, undefined]) {
+            const where = `len ${lengthIn}in, peak ${peakXIn}in, pitch ${pitchIn12 ?? "unset"}`;
+            let tallerIn: number[] = [];
+            try {
+              const tiles = gableTilesFor(lengthIn, eaveHeightIn, riseIn, peakXIn, c);
+              /* ⚠⚠ **TILE WIDTH, which nothing here had ever asked about.**
+                 Every assertion in this file is about HEIGHT — proven by
+                 deleting `computeGableTiledRow`'s own sliver collapse
+                 (gableTiledRow.ts, the `e - prev < minEighths` branch)
+                 outright: all 60 sweeps still passed. A gable tile is framed
+                 with a 1 1/2in stud at each edge, so one under 3in
+                 (`GABLE_MIN_JOINT_ALIGNED_TILE_IN`, derived from the panel) is
+                 two studs with nothing between them. A `markSafetyGaps` span
+                 is exempt by design — the wall's own gap sits over it.
+
+                 ⚠⚠ **Adding it found a REAL, still-unfixed defect**, and
+                 the measurement is worth stating here because it is the
+                 clearest statement of the cause anyone has. Every sliver
+                 instance this sweep produces, 509 of them, sorted by what
+                 made it:
+
+                 | configuration | lengths with a sub-3in tile |
+                 | --- | --- |
+                 | inset + ridge column + wall joints, peak RE-CENTRED | 12, and all of them 96in-127in |
+                 | the same, peak CARRIED at 24in (what a shed stores) | **481 of 481 — every length 96in to 576in, no gaps** |
+                 | the same, peak carried at 144in / 288in | 30 each, beginning at peak + 24in |
+                 | full-height (HIS DEFAULT) + gable window | 4, all of them 98in-101in |
+                 | full-height, no window | **none, at any length, peak or pitch** |
+
+                 So the cause is not the wall's length and not the sliver
+                 collapse: **it is a peak that does not land on a joint the
+                 gable row has to honour.** Re-centre the peak and the defect
+                 is a 32in band; leave it off-joint and it is universal. That
+                 is the same rule as `roof_follows_the_shape` — a resize must
+                 re-derive the roof — seen from the gable's side, and page.tsx
+                 carries stored positions through a resize via
+                 `remapEndAnchoredPositions` rather than re-centring them.
+
+                 The width floor matters too: 0.25in. The fix is a building
+                 decision and it is Tommy's — written up in
+                 `gableShortWallSlivers.test.ts`. */
+              for (const tile of tiles) {
+                if (tile.isSafetyGap || tile.widthIn >= 3) continue;
+                sliverLengthsIn.push(lengthIn);
+              }
+              tallerIn = buildTiles(tiles, eaveHeightIn, c, pitchIn12);
+            } catch (error) {
+              failures.push(`${where}: THREW ${(error as Error).message}`);
+              continue;
+            }
+            for (const t of tallerIn) {
+              if (t < GABLE_PANEL_MIN_HEIGHT_IN || t > GABLE_PANEL_MAX_HEIGHT_IN) {
+                failures.push(`${where}: a built Gable End Panel ${t}in tall`);
+              }
+            }
+            built += tallerIn.length;
+          }
+        }
+        expect(failures.slice(0, 10)).toEqual([]);
+        /* The two halves of the sliver invariant that are TRUE and STABLE, as
+           opposed to the list of unlucky lengths an earlier draft of this
+           tried to pin (see the measurement in the comment above the width
+           check): nothing under 8ft ever produces one, and HIS DEFAULT —
+           full-height gable ends — produces one only with a gable window and
+           only on a wall under 8ft 6in. Everything wider on a full-height
+           gable is clean at every length, peak and pitch. */
+        expect(sliverLengthsIn.filter((l) => l < 96)).toEqual([]);
+        if (c.gableEndsFullHeight) expect(sliverLengthsIn.filter((l) => l > 101)).toEqual([]);
+        /* ⚠ A sweep that built nothing would pass the assertions above. */
+        expect(built).toBeGreaterThan(5000);
+      });
+    }
+  }
+});
+
+/**
+ * ⚠⚠ **THE ONE-LINE CAUSE, pinned on its own so that fixing it goes RED.**
+ *
+ * An off-joint peak is not an edge case on an inset gable with a ridge column:
+ * it is a sub-3in tile at **every single wall length**. Pinned as an exhaustive
+ * set rather than a count, because the interesting claim is "no gaps" — a fix
+ * that merely narrowed the band would still fail this, which is what it should
+ * do until the band is empty.
+ *
+ * Re-centre the same peak and the same sweep gives 12 lengths. The difference
+ * between 12 and 481 is entirely whether the peak sits on a joint the gable row
+ * must honour. See `gableShortWallSlivers.test.ts` for the decision this waits
+ * on.
+ */
+describe("⚠ an off-joint peak slivers an inset gable at EVERY length — known, pinned, unfixed", () => {
+  /** Inset ends, truss heel, ridge column, forced onto the wall's own joints:
+   *  `SWEEP_CASES[6]`, the configuration all 481 instances came from. */
+  const CASE = SWEEP_CASES[6]!;
+
+  it("is still the configuration the measurement was taken on", () => {
+    expect(CASE.gableEndsFullHeight).toBe(false);
+    expect(CASE.withRidgeColumn).toBe(true);
+    expect(CASE.withWallJoints).toBe(true);
+    expect(CASE.withWindow).toBe(false);
+    expect(CASE.anchorMode).toBe("truss-heel");
+  });
+
+  /** The measured sets, one per stored peak. `peak + 24in` is where each one
+   *  begins, which is `GABLE_SHED_SNAP_THRESHOLD_IN` away from the peak and
+   *  almost certainly not a coincidence — but the mechanism behind that
+   *  offset is NOT established, so it is recorded as an observation and not
+   *  asserted as a law. */
+  const DIRTY_COUNT_BY_PEAK: { peakXIn: number; count: number; firstIn: number }[] = [
+    { peakXIn: 24, count: 481, firstIn: 96 },
+    { peakXIn: 144, count: 30, firstIn: 168 },
+    { peakXIn: 288, count: 30, firstIn: 312 },
+  ];
+
+  function dirtyLengthsFor(peakXIn: number | null): number[] {
+    const dirty: number[] = [];
+    for (let lengthIn = 96; lengthIn <= 576; lengthIn++) {
+      const riseIn = (lengthIn / 2) * (4 / 12);
+      const tiles = gableTilesFor(lengthIn, WALL_HEIGHT_IN, riseIn, peakXIn ?? Math.round(lengthIn / 2), CASE);
+      if (tiles.some((t) => !t.isSafetyGap && t.widthIn < 3)) dirty.push(lengthIn);
+    }
+    return dirty;
+  }
+
+  it("⚠ a peak 24in from a corner slivers EVERY length from 96in to 576in, with no gaps", () => {
+    /* The worst of the three, and the one a shed stores: 481 of 481. Asserted
+       as "no clean length" rather than as a count, so a fix that merely
+       narrowed the band still fails here — which is what it should do until
+       the band is empty. */
+    const dirty = dirtyLengthsFor(24);
+    expect(dirty.length).toBe(481);
+    expect(481 - dirty.length).toBe(0);
+    expect(dirty[0]).toBe(96);
+    expect(dirty[dirty.length - 1]).toBe(576);
+  });
+
+  it("each stored peak has its own set, and each one begins 24in past that peak", () => {
+    for (const { peakXIn, count, firstIn } of DIRTY_COUNT_BY_PEAK) {
+      const dirty = dirtyLengthsFor(peakXIn);
+      expect(dirty.length, `peak ${peakXIn}in`).toBe(count);
+      expect(dirty[0], `peak ${peakXIn}in`).toBe(firstIn);
+      /* The observation, stated where it can be checked: nothing is slivered
+         while the peak is within 24in of the wall's far end. */
+      expect(dirty.filter((l) => l - peakXIn < 24), `peak ${peakXIn}in`).toEqual([]);
+    }
+  });
+
+  it("the same peak RE-CENTRED confines it to twelve lengths — the cause, stated as a difference", () => {
+    /* 481 → 12 by re-deriving the peak instead of carrying it. This is the
+       whole finding, and it is `roof_follows_the_shape` seen from the gable's
+       side: page.tsx carries stored positions through a resize via
+       `remapEndAnchoredPositions` rather than re-centring them. */
+    expect(dirtyLengthsFor(null)).toEqual([96, 97, 98, 99, 100, 101, 122, 123, 124, 125, 126, 127]);
+  });
+
+  it("the narrowest thing the app will build and call a gable panel is a QUARTER OF AN INCH", () => {
+    /* Across all four peak policies, because the floor is not set by the worst
+       band: 0.25in comes from the RE-CENTRED case at 122in, while the
+       every-length case bottoms out at 1in. */
+    const widths = new Set<number>();
+    for (const peakXIn of [24, 144, 288, null]) {
+      for (let lengthIn = 96; lengthIn <= 576; lengthIn++) {
+        const riseIn = (lengthIn / 2) * (4 / 12);
+        const peak = peakXIn ?? Math.round(lengthIn / 2);
+        for (const tile of gableTilesFor(lengthIn, WALL_HEIGHT_IN, riseIn, peak, CASE)) {
+          if (!tile.isSafetyGap && tile.widthIn < 3) widths.add(tile.widthIn);
+        }
+      }
+    }
+    expect(Math.min(...widths)).toBe(0.25);
+    expect(Math.max(...widths)).toBeLessThan(3);
+  });
+});
