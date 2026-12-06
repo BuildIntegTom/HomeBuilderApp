@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildOctagonFootprint,
   buildRectangleFootprint,
+  computeGableTiledRow,
+  wallRoofTopsFor,
   roofHeightFtAt,
   shedTallWallId,
   simpleRoofPlanes,
@@ -12,7 +14,11 @@ import {
   type SimpleRoofOptions,
   type Wall,
 } from "@building-integrity/geometry";
-import { buildGablePanelMembers, gableTopDivesIntoBottom } from "@building-integrity/panel-catalog";
+import {
+  buildGablePanelMembers,
+  gableTopDivesIntoBottom,
+  overlappingMemberPairs,
+} from "@building-integrity/panel-catalog";
 import { memberLocalCornersIn } from "@building-integrity/panel-catalog";
 
 /**
@@ -238,4 +244,129 @@ describe("⚠ a box is untouched, end to end", () => {
       }
     });
   }
+});
+describe("⚠⚠ the octagon a person can actually draw, tiled the way the app tiles it", () => {
+  /* ⚠ **THIS IS THE TEST THE 2026-12-06 DEFECT NEEDED, and the reason it
+     lives here rather than in the catalogue.**
+
+     The catalogue knows what a gable tile is; the geometry package knows what
+     the roof does across a wall's depth. Neither can ask the question that
+     matters — *does a building someone can draw contain a panel with two
+     boards in the same wood?* — because the answer needs the roof planes,
+     the per-wall cross rise AND the row's own tiling, and `apps/web` is the
+     first place all three are in scope.
+
+     A 9ft 9in octagon at 3:12 is not an arbitrary fixture. It is the SMALLEST
+     drawable building found by sweeping 8–40ft in 3/16in steps across pitches
+     2–12 in both roof forms: **225 of 83,589 bevelled tiles** drew
+     `top_plate_2x4_ext` through `bottom_plate_2x4_ext`, on this size at 3:12
+     and on three size bands at 2:12. The gate read the wythes' centre depths
+     where its own doc comment promised the depth FACES — see
+     `gableCompoundBevel.test.ts` for the band's arithmetic.
+
+     ⚠ The tiling here is `page.tsx`'s, restated: roof planes →
+     `wallRoofTopsFor` → two explicit profile points per wall (plus the ridge
+     where it crosses) → `computeGableTiledRow`. A facet built as ONE panel
+     measures a shape the app never emits, which is the trap the test above
+     this one already records. */
+
+  const EAVE_IN = EAVE_FT * 12;
+  /** Every gable tile of one octagon, composed as the app composes it. */
+  function gableTilesOf(sizeFt: number, pitchIn12: number, form: "shed" | "peaked") {
+    const fp = buildOctagonFootprint(sizeFt, sizeFt);
+    const roof = simpleRoofPlanes(fp, { form, pitchIn12, eaveHeightFt: EAVE_FT });
+    const tops = new Map(wallRoofTopsFor(fp, roof, EAVE_FT).map((t) => [t.wallId, t]));
+    const out: { label: string; widthIn: number; leftIn: number; rightIn: number; crossIn: number }[] = [];
+    for (const wall of fp.walls) {
+      const top = tops.get(wall.id);
+      if (!top || !(Math.max(top.startAboveEaveIn, top.endAboveEaveIn) > 1.5)) continue;
+      const cross = wallRoofCrossRiseIn(fp, wall, roof, THICK_IN);
+      if (!cross || !cross.planar) continue;
+      const crossIn = (cross.startIn + cross.endIn) / 2;
+      const wallLenIn = wall.lengthFt * 12;
+      const tiles = computeGableTiledRow(
+        wallLenIn,
+        EAVE_IN,
+        [
+          { xIn: 0, heightIn: EAVE_IN + top.startAboveEaveIn, isExplicitPosition: true },
+          ...(top.ridgeCrossing
+            ? [{ xIn: top.ridgeCrossing.atIn, heightIn: EAVE_IN + top.ridgeCrossing.aboveEaveIn }]
+            : []),
+          { xIn: wallLenIn, heightIn: EAVE_IN + top.endAboveEaveIn, isExplicitPosition: true },
+        ],
+        48,
+      );
+      tiles.forEach((tile, i) => {
+        const leftIn = tile.leftHeightIn - EAVE_IN;
+        const rightIn = tile.rightHeightIn - EAVE_IN;
+        if (tile.isSafetyGap || !(Math.max(leftIn, rightIn) > 1.5)) return;
+        out.push({
+          label: `${wallCompassDirection(wall, fp)} tile${i}`,
+          widthIn: tile.widthIn,
+          leftIn,
+          rightIn,
+          crossIn,
+        });
+      });
+    }
+    return out;
+  }
+
+  it("⚠ a 9ft 9in octagon shed at 3:12 — not one tile has two members in the same volume", () => {
+    const tiles = gableTilesOf(9.75, 3, "shed");
+    /* The fixture is real, or the loop below asserts nothing. */
+    expect(tiles.length).toBeGreaterThan(4);
+    expect(tiles.some((t) => t.crossIn !== 0)).toBe(true);
+    const bad: string[] = [];
+    for (const t of tiles) {
+      const members = buildGablePanelMembers(t.widthIn, THICK_IN, t.leftIn, t.rightIn, false, undefined, t.crossIn);
+      const pairs = overlappingMemberPairs(members);
+      if (pairs.length)
+        bad.push(`${t.label} ${t.leftIn.toFixed(3)}->${t.rightIn.toFixed(3)}: ${pairs.join(", ")}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("⚠ and the two tiles that used to be built crossed are the ones the gate now refuses", () => {
+    /* Named rather than counted: the fix must refuse THESE and nothing else
+       on this building, or it is a different change wearing the same test. */
+    const tiles = gableTilesOf(9.75, 3, "shed");
+    const refused = tiles
+      .filter((t) => gableTopDivesIntoBottom(t.widthIn, THICK_IN, t.leftIn, t.rightIn, t.crossIn))
+      .map((t) => `${t.label} ${Math.min(t.leftIn, t.rightIn).toFixed(4)}`);
+    expect(refused).toEqual(["SE tile0 4.2757", "SE tile1 0.0109", "SW tile0 0.0000", "SW tile1 4.2868"]);
+    /* Two of the four are the facet's own run-out at the eave, refused since
+       2026-11-16; the OTHER TWO are the 2026-12-06 fix, and their low edge
+       sits in the band this file's sibling pins at 4.2255..4.5349 for 3:12. */
+    /* A refused tile is the panel this app built before 2026-11-16 — square
+       across its depth, no new part, and the Review Log says why. */
+    for (const t of tiles.filter((x) => gableTopDivesIntoBottom(x.widthIn, THICK_IN, x.leftIn, x.rightIn, x.crossIn)))
+      expect(
+        buildGablePanelMembers(t.widthIn, THICK_IN, t.leftIn, t.rightIn, false, undefined, t.crossIn),
+        t.label,
+      ).toEqual(buildGablePanelMembers(t.widthIn, THICK_IN, t.leftIn, t.rightIn, false));
+  });
+
+  it("⚠ and the 16ft Octagon at 4:12 is UNTOUCHED — the flagship keeps every bevel it had", () => {
+    /* The fix must not cost a tile its bevel anywhere it was not crossing.
+       Measured over the whole sweep: 225 tiles changed answer and not one
+       more. This is that claim on the building he actually shows people. */
+    const tiles = gableTilesOf(16, 4, "shed");
+    const refused = tiles.filter((t) =>
+      gableTopDivesIntoBottom(t.widthIn, THICK_IN, t.leftIn, t.rightIn, t.crossIn),
+    );
+    expect(refused.map((t) => t.label)).toEqual(["SE tile1", "SW tile0"]);
+    /* ⚠ Only the DIAGONAL facets — an octagon's E and W facets rake the
+       full pitch along the wall and fall nothing across their depth, so they
+       have no second bevel to keep and never did. */
+    const bevelled = tiles.filter((x) => !refused.includes(x) && x.crossIn !== 0);
+    expect(bevelled.length).toBe(8);
+    for (const t of bevelled)
+      expect(
+        buildGablePanelMembers(t.widthIn, THICK_IN, t.leftIn, t.rightIn, false, undefined, t.crossIn).some(
+          (m) => m.position.trapezoidFarCornersIn !== undefined,
+        ),
+        t.label,
+      ).toBe(true);
+  });
 });

@@ -700,6 +700,13 @@ const HEIGHT_CASES: HeightCase[] = [
     hiIn: WALL_LO,
     anchorIn: 24,
   },
+  /* ⚠ **AND THIS GRID CANNOT SEE A CROSS-BEVEL BAND — 2026-12-06.** The
+     sweep steps 0.5in; the band in which a bevelled tile's top plate dived
+     into its own bottom plate is under half an inch wide (4.15–4.56in of low
+     edge at 4:12, and this case starts at 32in). It was found by sweeping the
+     low edge at 1/64in — `gableCompoundBevel.test.ts` — and it reached a
+     real building, pinned in `apps/web/app/gableMeetsRoofOnOctagon.test.ts`.
+     **A sweep is only a gate at a step finer than the thing it looks for.** */
   {
     name: "gable nailer bevelled",
     at: (h) => buildGablePanelMembers(24, D, h, h, true, "blocking", 3.6534),

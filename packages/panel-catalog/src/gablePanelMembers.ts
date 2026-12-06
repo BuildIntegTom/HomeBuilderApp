@@ -569,10 +569,40 @@ export function gableTopDivesIntoBottom(
     rakeSlope * lowXIn +
     crossSlope * atDepthIn -
     (SKIN_THICKNESS_IN + PLATE_2X4_THICKNESS_IN) / cos;
-  /* Both wythes, because the whole point is that they no longer agree. */
-  return [PLATE_2X4_WIDTH_IN / 2, depthIn - PLATE_2X4_WIDTH_IN / 2].some(
-    (y) => undersideAt(y) < bottomPlateTopZIn,
-  );
+  /**
+   * ⚠ **THE TWO DEPTH FACES, NOT THE TWO WYTHES' MIDDLES — 2026-12-06.**
+   *
+   * `buildGablePanelMembers`' own doc for this guard has always said the
+   * bevel is carried *"only while the top assembly clears the bottom one at
+   * BOTH depth faces"*. This line read the wythes' CENTRE depths instead, and
+   * a top plate is `PLATE_2X4_WIDTH_IN` across: under a cross tilt its outer
+   * depth face hangs `(PLATE_2X4_WIDTH_IN / 2) x crossSlope` lower than its
+   * centre — 0.41in on a 4:12 octagon facet. So a tile whose centre line
+   * cleared by less than that was told it could carry the bevel, and then
+   * drew `top_plate_2x4_ext` through `bottom_plate_2x4_ext`.
+   *
+   * ⚠ **It was reachable, which is why this is a fix and not a tidy-up.**
+   * Swept over every octagon the app can draw (8–40ft in 3/16in steps,
+   * pitches 2–12, shed and peaked, tiled and mitred as `page.tsx` composes
+   * them): **225 of 83,589 bevelled gable tiles** had the pair overlapping,
+   * on a 9ft 9in octagon at 3:12 and on three size bands at 2:12. The band
+   * of low edges it let through is a fraction of an inch wide and sits at
+   * **4.15–4.56in** at 4:12 where the cross rise is positive and
+   * **7.80–8.22in** where it is negative — exactly where a facet's last
+   * tile before the eave lives. `gableCompoundBevel.test.ts` pins it at four
+   * pitches; it widens and climbs with the tilt (3.77–5.01in and
+   * 14.73–15.97in at 12:12).
+   *
+   * Sampling `[0, depthIn]` is the whole top assembly's lowest corner: each
+   * wythe's plate band runs to one of those two faces, so the lower wythe's
+   * own outer face is read exactly rather than approximated.
+   *
+   * ⚠ **Tommy's call, 2026-12-06, asked with the 225 in hand:** build such
+   * a tile SQUARE-TOPPED, as every gable was before 2026-11-16, rather than
+   * specifying the two-way tapered wedge. The Review Log entry that names
+   * refused tiles covers these with no change — it reads this same function.
+   */
+  return [0, depthIn].some((y) => undersideAt(y) < bottomPlateTopZIn);
 }
 
 export function buildGablePanelMembers(

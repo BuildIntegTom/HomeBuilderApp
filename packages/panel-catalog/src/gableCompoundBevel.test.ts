@@ -7,7 +7,12 @@ import {
   gableTopDivesIntoBottom,
   gableTopPlaneDipRad,
 } from "./gablePanelMembers";
-import { memberLocalCornersIn, PLATE_2X4_WIDTH_IN, SKIN_THICKNESS_IN } from "./panelMemberHelpers";
+import {
+  memberLocalCornersIn,
+  PLATE_2X4_THICKNESS_IN,
+  PLATE_2X4_WIDTH_IN,
+  SKIN_THICKNESS_IN,
+} from "./panelMemberHelpers";
 import { memberIsOblique, overlappingMemberPairs } from "./memberPrism";
 import { computePanelCutList } from "./panelCutList";
 import type { PanelMember } from "./componentSchema";
@@ -389,5 +394,134 @@ describe("⚠ the full 16ft Octagon shed row — every facet, at once", () => {
       const fit = planeFit(topFacePoints(members.find((m) => m.memberId === "top_plate_skin")!));
       expect(Math.hypot(fit.b, fit.c), `${facet.name} dip`).toBeCloseTo(4 / 12, 3);
     }
+  });
+});
+describe("⚠ the gate reads the plate's own depth FACES, not the wythes' middles", () => {
+  /* ⚠ **This block is a FIX, measured, not a tidy-up — 2026-12-06.**
+
+     `buildGablePanelMembers`' own doc for the guard has said since 2026-11-16
+     that the bevel is carried *"only while the top assembly clears the bottom
+     one at BOTH depth faces"*. The predicate read the two wythes' CENTRE
+     depths instead. A top plate is `PLATE_2X4_WIDTH_IN` across, so under a
+     cross tilt its outer face hangs half that width times the cross slope
+     below its centre — and a tile clearing by less than that was told it
+     could carry the bevel, then drew `top_plate_2x4_ext` through
+     `bottom_plate_2x4_ext`.
+
+     Reachable, which is the part that made it a defect: swept over every
+     octagon this app can draw (8–40ft in 3/16in steps, pitches 2–12, shed
+     and peaked, tiled and mitred as `page.tsx` composes them), **225 of
+     83,589 bevelled gable tiles** had that pair overlapping. After the fix:
+     34,731 refusals became 34,956 — exactly the 225, and not one tile more
+     lost its bevel. See `gableMeetsRoofOnOctagon.test.ts` for the live
+     building that reaches it. */
+
+  /** The low edge at which a tile with LEVEL edges stops diving, derived from
+   *  the same three facts the predicate uses: the bottom plate's top face,
+   *  the top assembly's own vertical thickness through the tilted plane, and
+   *  which depth face the plane is lowest at. */
+  const faceThresholdIn = (crossRiseIn: number, depthIn = DEPTH) => {
+    const cos = Math.cos(Math.atan(crossRiseIn / depthIn));
+    return (SKIN_THICKNESS_IN + PLATE_2X4_THICKNESS_IN) * (1 + 1 / cos) + Math.max(0, -crossRiseIn);
+  };
+  /** What the predicate used to answer: the same, read half a plate's width
+   *  in from the face it should have read. */
+  const centreThresholdIn = (crossRiseIn: number, depthIn = DEPTH) =>
+    faceThresholdIn(crossRiseIn, depthIn) - (PLATE_2X4_WIDTH_IN / 2) * Math.abs(crossRiseIn / depthIn);
+
+  /** The first 1/64in step at which the gate stops refusing. */
+  const measuredFlipIn = (widthIn: number, crossRiseIn: number) => {
+    for (let lo = 0; lo <= 24; lo += 1 / 64)
+      if (!gableTopDivesIntoBottom(widthIn, DEPTH, lo, lo, crossRiseIn)) return lo;
+    return NaN;
+  };
+
+  const PITCH_CROSSES = [3, 4, 6, 12].map((pitch) => ({
+    pitch,
+    crossIn: DEPTH * (pitch / 12) * Math.SQRT1_2,
+  }));
+
+  it("⚠ flips at the FACE threshold, and the band it used to pass is a plate's half width of tilt", () => {
+    const seen: string[] = [];
+    for (const { pitch, crossIn } of PITCH_CROSSES)
+      for (const signed of [crossIn, -crossIn])
+        for (const widthIn of [15.5, 48]) {
+          const flip = measuredFlipIn(widthIn, signed);
+          expect(flip, `p${pitch} w${widthIn} cross ${signed.toFixed(4)}`).toBeGreaterThan(
+            faceThresholdIn(signed) - 1 / 64,
+          );
+          expect(flip, `p${pitch} w${widthIn} cross ${signed.toFixed(4)}`).toBeLessThanOrEqual(
+            faceThresholdIn(signed) + 1 / 64,
+          );
+          /* And the OLD answer is below it by exactly one half-plate of tilt
+             — the width of the band that leaked. */
+          if (widthIn === 48)
+            seen.push(
+              `p${pitch} ${signed > 0 ? "+" : "-"} band ${centreThresholdIn(signed).toFixed(4)}..${faceThresholdIn(signed).toFixed(4)}`,
+            );
+        }
+    /* Written out, because the SIZE of the band is the finding: it is a
+       fraction of an inch and it sits exactly where a facet's last tile
+       before the eave lives — higher, not lower, where the rise is
+       negative. */
+    expect(seen).toEqual([
+      "p3 + band 4.2255..4.5349",
+      "p3 - band 6.9656..7.2749",
+      "p4 + band 4.1492..4.5617",
+      "p4 - band 7.8026..8.2150",
+      "p6 + band 4.0178..4.6365",
+      "p6 - band 9.4978..10.1166",
+      "p12 + band 3.7682..5.0057",
+      "p12 - band 14.7284..15.9658",
+    ]);
+  });
+
+  it("⚠⚠ NO tile the gate lets through has two members in the same volume — swept at 1/64in", () => {
+    /* ⚠ The 0.5in grid in `memberOverlap.test.ts` cannot see this: the band
+       is under half an inch wide. A sweep is only a gate at a step finer than
+       the thing it is looking for. */
+    let allowed = 0;
+    let refused = 0;
+    const bad: string[] = [];
+    for (const widthIn of [15.5, 48])
+      for (const riseIn of [0, 9.37])
+        for (const crossIn of [DIAGONAL_CROSS_IN, -DIAGONAL_CROSS_IN])
+          for (let lo = 0; lo <= 12.0001; lo += 1 / 64) {
+            if (gableTopDivesIntoBottom(widthIn, DEPTH, lo, lo + riseIn, crossIn)) {
+              refused++;
+              continue;
+            }
+            allowed++;
+            const pairs = overlappingMemberPairs(
+              buildGablePanelMembers(widthIn, DEPTH, lo, lo + riseIn, false, undefined, crossIn),
+            );
+            if (pairs.length && bad.length < 5)
+              bad.push(`w${widthIn} rise${riseIn} cross${crossIn.toFixed(2)} lo=${lo.toFixed(4)}: ${pairs[0]}`);
+          }
+    expect(bad).toEqual([]);
+    /* Both halves real, or the assertion above is about nothing. */
+    expect(allowed).toBeGreaterThan(1000);
+    expect(refused).toBeGreaterThan(1000);
+  });
+
+  it("a tile the fix newly refuses is byte-identical to the one built before the bevel", () => {
+    /* The decision behind that — Tommy, 2026-12-06, asked with the 225 in
+       hand: build it SQUARE-TOPPED rather than specify a wedge tapered in two
+       directions at once. So a newly-refused tile is not a new part and not a
+       gap in the model; it is the panel this app built before 2026-11-16, and
+       the Review Log entry that names refused tiles covers it unchanged. */
+    const lo = (centreThresholdIn(DIAGONAL_CROSS_IN) + faceThresholdIn(DIAGONAL_CROSS_IN)) / 2;
+    expect(gableTopDivesIntoBottom(48, DEPTH, lo, lo, DIAGONAL_CROSS_IN)).toBe(true);
+    expect(buildGablePanelMembers(48, DEPTH, lo, lo, false, undefined, DIAGONAL_CROSS_IN)).toEqual(
+      buildGablePanelMembers(48, DEPTH, lo, lo, false),
+    );
+  });
+
+  it("and a tile clear of the band still carries its bevel, which is the whole feature", () => {
+    const lo = faceThresholdIn(DIAGONAL_CROSS_IN) + 1;
+    expect(gableTopDivesIntoBottom(48, DEPTH, lo, lo, DIAGONAL_CROSS_IN)).toBe(false);
+    const members = buildGablePanelMembers(48, DEPTH, lo, lo, false, undefined, DIAGONAL_CROSS_IN);
+    expect(members.some((m) => m.position.trapezoidFarCornersIn !== undefined)).toBe(true);
+    expect(overlappingMemberPairs(members)).toEqual([]);
   });
 });

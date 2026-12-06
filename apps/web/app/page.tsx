@@ -14865,10 +14865,11 @@ export default function LayoutEditor() {
         status: "pending-BI-confirmation" as const,
         note:
           `${listed.join(", ")}${more > 0 ? ` and ${more} more` : ""}. On a wall at an angle to the roof's fall, a ` +
-          "gable tile's top is cut as a compound (dual) bevel so the roof plane lands flush on it. These tiles taper " +
-          "toward the eave, into the band where their own top and bottom plates already merge into one tapered " +
-          "board, and a dual bevel there would need a wedge tapered in two directions at once — a part that has not " +
-          "been specified. They are built flat across the wall instead, which is what every gable tile in this app " +
+          "gable tile's top is cut as a compound (dual) bevel so the roof plane lands flush on it. These tiles run down " +
+          "toward the eave, far enough that a tilted top plate would reach the bottom plate below it — either " +
+          "merging with it into one tapered board, or, on a tile that clears it along the wall, touching it at the " +
+          "one depth face the tilt carries lowest. A dual bevel there would need a wedge tapered in two directions " +
+          "at once, a part that has not been specified. They are built flat across the wall instead, which is what every gable tile in this app " +
           "was before 2026-11-16. The roof above them is within an inch or two of the eave, so the gap is small, " +
           "but it is a gap and nothing else would mention it.",
       },
