@@ -600,3 +600,203 @@ describe("⚠ a gable tile's studs stack on the wall panel below it", () => {
     expect(overlappingMemberPairs(sliver)).toEqual([]);
   });
 });
+
+/**
+ * ⚠ **A CORNER POST, OR NOTHING — NEVER A SCRAP INSIDE THE PLYWOOD.**
+ *
+ * 2026-12-05. Each of a corner post's top corners used to be clamped to the
+ * bottom skin's top face (`Math.max(SKIN_THICKNESS_IN, …)`). On a tile whose
+ * low edge is just over 1 1/2in the roof plane has already dipped BELOW that
+ * face at the panel's very end, so the clamp lifted the post's low corner to
+ * it and drew a 1 1/2in triangular scrap of 2x4 inside `top_plate_skin` —
+ * `stud_corner_1 x top_plate_skin` and `stud_corner_3 x top_plate_skin`,
+ * pairs no test in this repo had ever seen.
+ *
+ * The band is exact and depends on the RAKE alone:
+ *
+ * > a low edge in `(1.5, SKIN_THICKNESS_IN + SKIN_THICKNESS_IN / cos(rake)]`
+ *
+ * — 1.500–1.541in at the 4:12 default, 1.500–1.811in at 12:12, 1.500–2.427in
+ * at 24:12. The floor is 1 1/2in because a post exists only where the edge
+ * less its own two skins is positive, and that is the rule this guard
+ * extends: no post where the plane leaves no room for one, instead of a post
+ * given a height the roof does not give it.
+ *
+ * ⚠ **What hid it was the SLOPE, and the overlap gate never varied one.**
+ * Every gable in `memberOverlap.test.ts` rises a fixed 24in over a fixed 48in
+ * width, where the band is 0.089in wide — and that sweep steps 1/2in, so it
+ * stepped over it at 1.5 and 2.0. The gate now carries a steep case too.
+ */
+describe("⚠ the gable corner post and the rake", () => {
+  /** The low edge at and below which the plane leaves the post no room: the
+   *  top skin's own VERTICAL thickness above the bottom skin's top face. */
+  const bandTopIn = (widthIn: number, riseIn: number) =>
+    SKIN_THICKNESS_IN + SKIN_THICKNESS_IN / Math.cos(Math.atan2(riseIn, widthIn));
+
+  /** 4:12 is the app's own default; the rest are what a narrow tile on a
+   *  typed roofline reaches. */
+  const RAKES = [
+    { widthIn: 48, riseIn: 16 },
+    { widthIn: 48, riseIn: 48 },
+    { widthIn: 24, riseIn: 48 },
+    { widthIn: 12, riseIn: 72 },
+  ] as const;
+
+  const postIds = (members: PanelMember[]) =>
+    members.filter((m) => m.memberId.startsWith("stud_corner_")).map((m) => m.memberId);
+
+  it("⚠ drops the low post inside the band and keeps it one thousandth above — at every rake", () => {
+    const seen: string[] = [];
+    for (const { widthIn, riseIn } of RAKES) {
+      const topIn = bandTopIn(widthIn, riseIn);
+      /* The band's own top, from both sides. A clamp restored here would put
+         `stud_corner_1` back in the first list, which is what makes this a
+         mutation check rather than a restatement of the guard. */
+      const inside = buildGablePanelMembers(widthIn, 15.5, topIn - 0.001, topIn - 0.001 + riseIn, false, "blocking");
+      const above = buildGablePanelMembers(widthIn, 15.5, topIn + 0.001, topIn + 0.001 + riseIn, false, "blocking");
+      seen.push(
+        `${widthIn}x${riseIn} at ${topIn.toFixed(4)}: inside [${postIds(inside).join(" ")}] above [${postIds(above).join(" ")}]`,
+      );
+      expect(overlappingMemberPairs(inside)).toEqual([]);
+      expect(overlappingMemberPairs(above)).toEqual([]);
+      /* The HIGH end's posts are never in question — only the low end's two,
+         one per wythe. */
+      expect(postIds(inside)).toEqual(["stud_corner_2", "stud_corner_4"]);
+      expect(postIds(above)).toEqual(["stud_corner_1", "stud_corner_2", "stud_corner_3", "stud_corner_4"]);
+    }
+    /* Written out so the four closed-form boundaries are readable rather than
+       recomputed by the reader. */
+    expect(seen).toEqual([
+      "48x16 at 1.5406: inside [stud_corner_2 stud_corner_4] above [stud_corner_1 stud_corner_2 stud_corner_3 stud_corner_4]",
+      "48x48 at 1.8107: inside [stud_corner_2 stud_corner_4] above [stud_corner_1 stud_corner_2 stud_corner_3 stud_corner_4]",
+      "24x48 at 2.4271: inside [stud_corner_2 stud_corner_4] above [stud_corner_1 stud_corner_2 stud_corner_3 stud_corner_4]",
+      "12x72 at 5.3121: inside [stud_corner_2 stud_corner_4] above [stud_corner_1 stud_corner_2 stud_corner_3 stud_corner_4]",
+    ]);
+  });
+
+  it("mirrors onto the right-hand post on a right-low tile", () => {
+    const { widthIn, riseIn } = RAKES[2]!;
+    const topIn = bandTopIn(widthIn, riseIn);
+    const inside = buildGablePanelMembers(widthIn, 15.5, topIn - 0.001 + riseIn, topIn - 0.001, false, "blocking");
+    expect(postIds(inside)).toEqual(["stud_corner_1", "stud_corner_3"]);
+    expect(overlappingMemberPairs(inside)).toEqual([]);
+  });
+
+  it("⚠ is clean over the whole band at every rake, orientation and girt style", () => {
+    const bad: string[] = [];
+    for (const style of ["blocking", "web", "ring"] as const) {
+      for (const { widthIn, riseIn } of RAKES) {
+        for (let lowIn = 1.25; lowIn <= 6; lowIn += 0.0625) {
+          for (const leftLow of [true, false]) {
+            const pairs = overlappingMemberPairs(
+              buildGablePanelMembers(
+                widthIn,
+                15.5,
+                leftLow ? lowIn : lowIn + riseIn,
+                leftLow ? lowIn + riseIn : lowIn,
+                false,
+                style,
+              ),
+            );
+            if (pairs.length)
+              bad.push(`${style} ${widthIn}x${riseIn} low ${lowIn.toFixed(4)} ${leftLow ? "L" : "R"}: ${pairs.join(", ")}`);
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("a tile with room keeps all four posts, and they reach the skin's underside exactly", () => {
+    const gable = buildGablePanelMembers(48, 15.5, 30, 54, false, "blocking");
+    expect(postIds(gable)).toEqual(["stud_corner_1", "stud_corner_2", "stud_corner_3", "stud_corner_4"]);
+    /* ⚠ The guard removed the clamp, so this is the assertion that the posts
+       still stop AT the plane rather than short of it: the low post's own low
+       corner is the skin's underside at x = 0, which is the low edge less the
+       skin's vertical thickness. */
+    const low = gable.find((m) => m.memberId === "stud_corner_1")!.position.trapezoidCornersIn!;
+    expect(low[3]!.xIn).toBe(0);
+    expect(low[3]!.zIn).toBeCloseTo(30 - SKIN_THICKNESS_IN / Math.cos(Math.atan2(24, 48)), 6);
+  });
+});
+
+/**
+ * ⚠ **THE OPTIONAL NAILER ON A GABLE: HIS RULE, AND THE ROOM ABOVE IT.**
+ *
+ * Two faults, both found on 2026-12-05 by building a gable WITH a nailer —
+ * which no case in `memberOverlap.test.ts` had ever done, every gable there
+ * passing `false`.
+ *
+ * 1. **A negative board.** A nailer stands plate face to plate face, so its
+ *    length is its edge less `NAILER_LENGTH_DEFICIT_IN` — 4 1/2in, two skins
+ *    and two plates, read off the confirmed 120in reference BOM. A gable's
+ *    nailer takes the SHORTER edge, and a tapering tile's shorter edge is
+ *    legitimately a couple of inches, so the cut list carried a board of
+ *    negative length standing below the floor: `bottom_plate_skin x nailer`
+ *    and `bottom_plate_2x4_ext x nailer` at every width narrow enough to have
+ *    no centre stud. 30in and up were already clean, because there the stud
+ *    rule takes the nailer's place.
+ * 2. **A board longer than the room above it.** His shorter-edge rule reads a
+ *    HEIGHT, and what the nailer has to clear is the top plate's UNDERSIDE.
+ *    A dual bevel tilts the lid through the depth, which thickens every
+ *    vertical section by `1 / cos(dip)` — so on a 4:12 octagon facet the
+ *    board ran 0.062in into `top_plate_2x4_ext` on tiles of ANY height, 96in
+ *    edges included.
+ */
+describe("⚠ the gable's optional nailer", () => {
+  /** One octagon corner's own cross rise on a 15 1/2in wall at 4:12 — the
+   *  same number `gablePlanMitre.test.ts` and `gableCompoundBevel.test.ts`
+   *  sweep with. */
+  const CROSS_IN = 15.5 * (4 / 12) * Math.SQRT1_2;
+  const nailerIn = (members: PanelMember[]) =>
+    members.find((m) => m.memberId === "nailer")?.actualDimsIn.lengthIn;
+  /** 24in wide, so the panel has no centre stud and the optional nailer is
+   *  actually built — at 30in and up the stud rule takes its place. */
+  const tile = (lowIn: number, riseIn: number, crossIn = 0) =>
+    buildGablePanelMembers(24, DEPTH_IN, lowIn, lowIn + riseIn, true, "blocking", crossIn);
+
+  it("⚠ is not built at all where the short edge leaves it no length", () => {
+    /* The threshold is the deficit itself, not a number chosen to clear the
+       collision: at an edge of exactly 4 1/2in the board is 0in long. */
+    expect(nailerIn(tile(4.5, 96))).toBeUndefined();
+    expect(nailerIn(tile(4.51, 96))).toBeCloseTo(0.01, 9);
+    /* What it used to be: a board 2 1/2in long in the NEGATIVE direction,
+       standing through the bottom plate and out of the panel. */
+    const wasNegative = tile(2, 96);
+    expect(wasNegative.filter((m) => m.actualDimsIn.lengthIn < 0)).toEqual([]);
+    expect(nailerIn(wasNegative)).toBeUndefined();
+    expect(overlappingMemberPairs(wasNegative)).toEqual([]);
+  });
+
+  it("keeps his shorter-edge rule exactly where the rule has room", () => {
+    /* ⚠ The assertion that the clamp did not quietly re-derive the length
+       everywhere. On a flat-topped tile the room above the board IS the
+       shorter edge, to the last digit — so these are his numbers, unchanged:
+       the SHORT edge less the deficit, never the plane at mid-width. */
+    expect(nailerIn(tile(96, 0))).toBe(91.5);
+    expect(nailerIn(buildGablePanelMembers(24, DEPTH_IN, 30, 54, true, "blocking"))).toBe(25.5);
+    expect(nailerIn(tile(6, 96))).toBe(1.5);
+  });
+
+  it("⚠ is never longer than the plate above it on a dual-bevelled tile", () => {
+    for (const crossIn of [CROSS_IN, -CROSS_IN]) {
+      const bevelled = tile(96, 0, crossIn);
+      expect(overlappingMemberPairs(bevelled)).toEqual([]);
+      /* Shorter than his rule, and only here: the lid is thicker in section
+         than 2 1/4in once it is tilted, and a negative rise tips it down
+         across the board's own 3 1/2in of depth as well. */
+      expect(nailerIn(bevelled)).toBeLessThan(91.5);
+      const nailer = bevelled.find((m) => m.memberId === "nailer")!;
+      const plate = bevelled.find((m) => m.memberId === "top_plate_2x4_ext")!.position.trapezoidCornersIn!;
+      const undersideAt = (xIn: number) =>
+        plate[3]!.zIn + ((plate[2]!.zIn - plate[3]!.zIn) * (xIn - plate[3]!.xIn)) / (plate[2]!.xIn - plate[3]!.xIn);
+      /* The board's own top, against the plate directly over it. */
+      const topZIn = nailer.position.zIn + nailer.actualDimsIn.lengthIn;
+      expect(topZIn).toBeLessThanOrEqual(undersideAt(nailer.position.xIn) + 1e-9);
+    }
+    /* Measured, so a change to either term reads as a change here: 0.062in
+       off his rule with the interior face lifted, 0.887in with it dropped. */
+    expect(91.5 - nailerIn(tile(96, 0, CROSS_IN))!).toBeCloseTo(0.0617, 4);
+    expect(91.5 - nailerIn(tile(96, 0, -CROSS_IN))!).toBeCloseTo(0.8866, 4);
+  });
+});

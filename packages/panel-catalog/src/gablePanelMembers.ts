@@ -17,6 +17,8 @@ import {
   buildGirtRows,
   type GirtStyle,
   buildNailer,
+  NAILER_LENGTH_DEFICIT_IN,
+  NAILER_WIDTH_IN,
   plumbEndedSlopedBoardCornersIn,
   cutRingGirtsAroundVerticals,
   girtRowTopAboveCentreIn,
@@ -262,23 +264,47 @@ function buildGableCornerStuds(
       if (!(heights[side]! > 0)) continue;
       const nearXIn = cornerXs[side]!;
       const farXIn = nearXIn + PLATE_2X4_THICKNESS_IN;
-      /* Both top corners, each read off the roofline at its own x — then
-         clamped to the bottom plate, because a stud at a triangle's tip can
-         have one corner above the bottom skin and the other below it. */
       /* ⚠ **A STUD'S TOP FOLLOWS THE PLANE AND ITS BOTTOM DOES NOT**, which
          is why this reads the two depth faces separately instead of shearing
          the whole board. A uniform shear tipped the bottom too and pushed the
          stud through the bottom skin — see `trapezoidFarCornersIn`. */
       const centreDepthIn = yIn + PLATE_2X4_WIDTH_IN / 2;
+      /* Every top corner this post can have: its own two x's, each read at
+         each of its two depth faces — four on a compound cut, two when the
+         top is not bevelled. */
+      const topZsIn = [yIn, yIn + PLATE_2X4_WIDTH_IN].flatMap((atDepthIn) => [
+        topUndersideAtIn(nearXIn, atDepthIn),
+        topUndersideAtIn(farXIn, atDepthIn),
+      ]);
+      /**
+       * ⚠ **NO POST WHERE THE LID IS BELOW THE FLOOR.**
+       *
+       * This replaces a `Math.max(SKIN_THICKNESS_IN, …)` on each corner,
+       * which took a corner the plane put UNDER the bottom skin's top face
+       * and lifted it to that face — drawing a 1 1/2in triangular scrap of
+       * 2x4 inside the plywood above it. The band is exact and it is a
+       * function of the RAKE alone: a low edge in
+       * `(1.5, SKIN_THICKNESS_IN + SKIN_THICKNESS_IN / cos(rake)]`, measured
+       * to 0.005in at five pitches. That is 1.500–1.541in at the 4:12
+       * default, 1.500–1.811in at 12:12 and 1.500–2.427in at 24:12.
+       *
+       * ⚠ **It is the SLOPE that reaches it, and no gable case in
+       * `memberOverlap.test.ts` had ever varied one** — every gable in that
+       * sweep rises a fixed 24in over a fixed 48in width, so the band it
+       * needed was 0.089in wide and sat between two steps of the grid.
+       *
+       * Nothing is invented here: below 1 1/2in of edge there has never been
+       * a post at this corner (`heights[side] > 0` above), because the stud
+       * span is the edge less its own two skins. This extends that same rule
+       * to the whole region where the plane leaves no room for one, rather
+       * than giving the post a height the roof does not. The low corner is
+       * then the two skins and the tapered `merged_plate` wedge inboard of
+       * the post line, which is untouched.
+       */
+      if (!(Math.min(...topZsIn) > SKIN_THICKNESS_IN)) continue;
       const faceCornersIn = (atDepthIn: number) => {
-        const nearTopZIn = Math.max(
-          SKIN_THICKNESS_IN,
-          topUndersideAtIn(nearXIn, atDepthIn),
-        );
-        const farTopZIn = Math.max(
-          SKIN_THICKNESS_IN,
-          topUndersideAtIn(farXIn, atDepthIn),
-        );
+        const nearTopZIn = topUndersideAtIn(nearXIn, atDepthIn);
+        const farTopZIn = topUndersideAtIn(farXIn, atDepthIn);
         return [
           { xIn: nearXIn, zIn: SKIN_THICKNESS_IN },
           { xIn: farXIn, zIn: SKIN_THICKNESS_IN },
@@ -293,14 +319,10 @@ function buildGableCornerStuds(
       };
       const cornersIn = faceCornersIn(yIn);
       const farFaceCornersIn = faceCornersIn(yIn + PLATE_2X4_WIDTH_IN);
-      /* The long point over BOTH faces — four top corners on a compound cut,
-         not two. */
-      const longPointIn =
-        Math.max(
-          ...cornersIn.map((c) => c.zIn),
-          ...farFaceCornersIn.map((c) => c.zIn),
-        ) - SKIN_THICKNESS_IN;
-      if (!(longPointIn > 0)) continue;
+      /* The long point over BOTH faces. ⚠ It carries no `> 0` guard of its
+         own any more: the guard above puts every one of these corners above
+         the bottom skin, so the highest of them is above it too. */
+      const longPointIn = Math.max(...topZsIn) - SKIN_THICKNESS_IN;
       members.push({
         memberId: `stud_corner_${idx}`,
         material: "dimensional_lumber",
@@ -1568,8 +1590,70 @@ export function buildGablePanelMembersReportingMitre(
      where the stud rule does not already put one. (A standard panel still
      builds both; that pre-existing duplicate is pinned as
      `stud_centre_N_exterior x nailer` in the overlap sweep.) */
-  if (includeNailer && centreNailerStudSpansIn(widthIn).length === 0) {
-    members.push(buildNailer(widthIn, Math.min(leftHeightIn, rightHeightIn)));
+  /**
+   * ⚠ **AND SKIPPED WHERE THE SHORT EDGE LEAVES IT NO LENGTH —
+   * 2026-12-05.** A nailer stands plate face to plate face, so its length is
+   * its edge less `NAILER_LENGTH_DEFICIT_IN` (two skins and two plates,
+   * 4 1/2in, read off the confirmed 120in reference BOM). A gable's nailer
+   * takes the SHORTER edge, and a tapering tile's shorter edge is legitimately
+   * a couple of inches — which cut a board of NEGATIVE length and stood it
+   * below the floor: `bottom_plate_skin x nailer` and
+   * `bottom_plate_2x4_ext x nailer`, on every width narrow enough to have no
+   * centre stud (12 to 24in; 30in and up were already clean because the stud
+   * rule takes the nailer's place there).
+   *
+   * Nothing new is decided here — this is the same yielding the optional
+   * nailer already does at mid-width, and the same "no board where the panel
+   * has no room for one" rule the corner posts and the girt rows follow. The
+   * threshold is the deficit constant, not a number chosen to make it fit.
+   */
+  /**
+   * ⚠ **AND NEVER LONGER THAN THE PLATE ABOVE IT — the compound bevel.**
+   *
+   * The shorter-edge rule is Tommy's and it stays: *"Girt rows/nailer use the
+   * shorter edge's stud span for vertical spacing, not the full slope."* On a
+   * tile with a flat top across its depth that rule is already conservative,
+   * because the nailer stands at MID-WIDTH where the plane is half a tile's
+   * rise above the short edge.
+   *
+   * ⚠ **A dual-bevelled top breaks that at ANY height**, and that is how it
+   * was reaching `top_plate_2x4_ext x nailer` on tiles with 96in edges. His
+   * rule reads a HEIGHT; what has to be cleared is a plate's UNDERSIDE, and
+   * tilting the top plane through the depth moves the two apart twice over:
+   *
+   * - every vertical section through the lid thickens by `1 / cos(dip)`, so
+   *   the skin and the plate together hang 0.062in lower at a 4:12 facet's
+   *   13.26deg dip — against a plate only 1 1/2in thick, that is the whole
+   *   overlap;
+   * - and a NEGATIVE cross rise tips the plane down across the nailer's own
+   *   3 1/2in of depth, which costs another 0.887in at the same facet.
+   *
+   * The stated edge height is the EXTERIOR face's, so a positive cross rise
+   * lifts the interior and leaves the exterior alone — which is why the
+   * first of those two is so small and still bit every narrow facet gable on
+   * a diagonal wall. That is the building he asked about on 2026-11-16.
+   *
+   * So the length is the SHORTER of his rule and the room actually above the
+   * board — the lowest plate underside over the nailer's own footprint, read
+   * at both of its x's and across the exterior wythe's own depth band. On an
+   * ordinary gable his rule still wins and the board is unchanged, which the
+   * tests assert directly rather than by inspection.
+   */
+  const nailerRoomEdgeIn =
+    Math.min(
+      ...[widthIn / 2 - NAILER_WIDTH_IN / 2, widthIn / 2 + NAILER_WIDTH_IN / 2].flatMap((xIn) =>
+        [0, PLATE_2X4_WIDTH_IN].map((yIn) => plateUndersideAtIn(xIn, yIn)),
+      ),
+    ) +
+    SKIN_THICKNESS_IN +
+    PLATE_2X4_THICKNESS_IN;
+  const nailerEdgeIn = Math.min(Math.min(leftHeightIn, rightHeightIn), nailerRoomEdgeIn);
+  if (
+    includeNailer &&
+    centreNailerStudSpansIn(widthIn).length === 0 &&
+    nailerEdgeIn - NAILER_LENGTH_DEFICIT_IN > 0
+  ) {
+    members.push(buildNailer(widthIn, nailerEdgeIn));
   }
   /* See `buildStandardPanelMembers` — a ring's rails are cut around the
      panel's verticals once the panel is whole. */

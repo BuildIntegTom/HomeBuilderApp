@@ -446,6 +446,8 @@ describe("a sweep, because a dropped member is the failure that hides", () => {
   it("every tile the mitre FITS keeps all its members and stays inside the cut", () => {
     let fitted = 0;
     let refused = 0;
+    let postsGained = 0;
+    const gainLabels: string[] = [];
     /* 14in is in the sweep so the REFUSED half of it is real: both ends
        mitred leaves no interior face for the two posts to stand on. */
     for (const W of [14, 16, 19.875, 20, 24, 30, 36, 39.75, 42, 48]) {
@@ -475,15 +477,28 @@ describe("a sweep, because a dropped member is the failure that hides", () => {
               buildGablePanelMembersReportingMitre(W, DEPTH, l, r, true, undefined, crossRiseIn, mitre).refusals,
               `${label}: refusals`,
             ).toEqual([]);
-            /* No member ever APPEARS, either. One may legitimately stop being
-               built: a mitre shortens the plate run, so a tapering tile whose
-               plates crossed inside the full run may not cross inside the
-               short one, and its tapered `merged_plate` wedge is then simply
-               not a part. That is the merge rule answering correctly for a
-               shorter board, not the cut losing wood. */
+            /* One member may legitimately stop being built: a mitre shortens
+               the plate run, so a tapering tile whose plates crossed inside
+               the full run may not cross inside the short one, and its
+               tapered `merged_plate` wedge is then simply not a part. That is
+               the merge rule answering correctly for a shorter board, not the
+               cut losing wood. */
             const mitredIds = new Set(mitred.map((m) => m.memberId));
             const plainIds = plainPanel.map((m) => m.memberId);
-            expect([...mitredIds].filter((id) => !plainIds.includes(id)), `${label}: new members`).toEqual([]);
+            /* ⚠ **AND ONE MAY APPEAR, 2026-12-05: A CORNER POST.** A post
+               stands only where the roof plane leaves room for one above the
+               bottom skin, and a mitre SLIDES it inboard off the feather edge
+               — 1.449in for the exterior wythe on a 15 1/2in wall — where the
+               plane is that much higher. On `W=14 2->64` the square tile has
+               no room at x = 0 and the mitred one does, so the cut ADDS the
+               two low posts rather than losing them. Counted below, because
+               an allowance nothing exercises is a hole. */
+            for (const id of [...mitredIds].filter((id) => !plainIds.includes(id)))
+              if (id.startsWith("stud_corner_")) { postsGained++; gainLabels.push(label + " " + id); }
+            expect(
+              [...mitredIds].filter((id) => !plainIds.includes(id) && !id.startsWith("stud_corner_")),
+              `${label}: new members`,
+            ).toEqual([]);
             /* Two kinds of member may legitimately stop being built, and
                nothing else may: the tapered `merged_plate` wedge (the plate
                run shortened, so the plates no longer cross inside it) and the
@@ -507,5 +522,18 @@ describe("a sweep, because a dropped member is the failure that hides", () => {
     /* Both halves of the sweep are real, or the assertions above are vacuous. */
     expect(fitted).toBeGreaterThan(100);
     expect(refused).toBeGreaterThan(0);
+    /* ⚠ And the post-gaining allowance is exercised, not merely allowed —
+       and it is confined to the tiles whose edge is in the band. Every gain
+       in this sweep is a pair of posts (one per wythe) at a 2in edge whose
+       own end is the mitred one: 50 such cases, 100 posts. A gain anywhere
+       else would mean the cut inventing a post on a tile that already had
+       room for one, which is a different bug wearing this allowance. */
+    expect(postsGained).toBe(100);
+    expect(
+      gainLabels.filter(
+        (l) => !((l.includes("2->64") || l.includes("64->2")) && l.includes("stud_corner_")),
+      ),
+    ).toEqual([]);
+    expect(new Set(gainLabels.map((l) => l.split(" ").pop())).size).toBe(4);
   });
 });

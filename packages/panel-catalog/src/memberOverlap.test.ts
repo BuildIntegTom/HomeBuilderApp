@@ -647,6 +647,66 @@ const HEIGHT_CASES: HeightCase[] = [
     hiIn: WALL_LO,
     anchorIn: 48,
   },
+  /* ⚠ **THE FIRST GABLE IN THIS SWEEP AT A DIFFERENT SLOPE — 2026-12-05.**
+     Every gable case above rises a fixed 24in over a fixed 48in width. The
+     slope was never an axis, and one fault lived on it: a corner post's top
+     corners were clamped to the bottom skin's top face, so a low edge just
+     over 1 1/2in drew a triangular scrap of 2x4 inside `top_plate_skin`. The
+     band is `(1.5, SKIN + SKIN / cos(rake)]` — 0.089in wide at 24-over-48,
+     which this sweep's 1/2in step walks straight over at 1.5 and 2.0. At
+     96-over-48 the same band is 0.927in wide and the step lands at 2.0
+     inside it, which is what makes these two cases able to fail.
+     ⚠ The taller edge is capped at 120in, so the useful part of the band is
+     `h <= 24` and the rest of the run is refusals — which `sweepFindings`
+     counts as the correct answer. See `gablePanelMembers.test.ts` for the
+     closed form at four rakes and for the posts' presence either side of the
+     boundary; this pins the SHEET the scrap was drawn into. */
+  {
+    name: "gable steep",
+    at: (h) => buildGablePanelMembers(48, D, h, h + 96, false, "blocking"),
+    loIn: 0,
+    hiIn: WALL_LO,
+    anchorIn: 48,
+  },
+  {
+    name: "gable steep right-low",
+    at: (h) => buildGablePanelMembers(48, D, h + 96, h, false, "blocking"),
+    loIn: 0,
+    hiIn: WALL_LO,
+    anchorIn: 48,
+  },
+  /* ⚠ **THE FIRST GABLE IN THIS SWEEP WITH A NAILER — 2026-12-05.** Every
+     gable case above passes `includeNailer: false`, and the optional nailer
+     is only BUILT on a tile under about 30in wide (wider than that a centre
+     stud already stands at mid-width and takes its place), so no case here
+     could reach it. Two faults were waiting:
+       • on a tapering tile the nailer takes the SHORTER edge, and an edge
+         under 4 1/2in cut a board of NEGATIVE length standing below the
+         floor — `bottom_plate_skin x nailer`, `bottom_plate_2x4_ext x
+         nailer`;
+       • a dual-bevelled top thickens every vertical section through the lid
+         by `1 / cos(dip)`, so a board cut to the edge HEIGHT ran 0.062in
+         into `top_plate_2x4_ext` at ANY height, 96in edges included.
+     ⚠ The second needs a tile whose top is FLAT along the rake, which is why
+     the bevelled case below has equal edges — an octagon facet tile that
+     only cross-tilts. Give it a rake as well and the shorter-edge rule is no
+     longer tight: the nailer stands at mid-width, half a tile's rise above
+     the edge it was cut from, and 0.062in disappears into that slack. It is
+     the same reason the fault survived a month of sweeps. */
+  {
+    name: "gable nailer narrow",
+    at: (h) => buildGablePanelMembers(24, D, h, h + 96, true, "blocking"),
+    loIn: 0,
+    hiIn: WALL_LO,
+    anchorIn: 24,
+  },
+  {
+    name: "gable nailer bevelled",
+    at: (h) => buildGablePanelMembers(24, D, h, h, true, "blocking", 3.6534),
+    loIn: WALL_LO,
+    hiIn: WALL_HI,
+    anchorIn: 48,
+  },
   /* ⚠ The headers start BELOW their own layer sum on purpose — that is
      where the singularity and the chord-through-chord case live. */
   { name: "door header", at: (h) => buildDoorHeaderMembers(40, D, h), loIn: 4, hiIn: 48, anchorIn: 24 },
@@ -926,6 +986,23 @@ const SWEEP_FINDINGS: Record<string, string[]> = {
      refuse a tile this short, or let the two plates become one board. */
   "gable sliver": [],
   "gable sliver right-low": [],
+  /* ⚠ **Empty from the day they were added, and they were added because
+     they could not have been.** Against the builder as it stood on 2026-12-04
+     both lists read `stud_corner_N x top_plate_skin @ 2..2`; the guard that
+     drops a post the roof plane leaves no room for empties them. The pair is
+     the only one in this file's history that no fixed-slope case could
+     produce. */
+  "gable steep": [],
+  "gable steep right-low": [],
+  /* ⚠ Empty, and measured against the builder as it stood on 2026-12-04:
+     the first read `bottom_plate_2x4_ext x nailer @ 0..4`,
+     `bottom_plate_skin x nailer @ 0..2.5` and `stud_corner_N x top_plate_skin
+     @ 2..3.5`; the second `top_plate_2x4_ext x nailer @ 32..116` — 169 of the
+     169 heights it builds at (the cross rise puts its tallest corner over the
+     120in cap above 116.25, and a refusal is a correct answer), which is the
+     point of it. */
+  "gable nailer narrow": [],
+  "gable nailer bevelled": [],
 
   /* ⚠ **Finding 3 is FIXED and finding 2 is now UNREACHABLE from the app.**
      Every `brace x brace`, `brace x end_stud` and `brace x jack_stud` entry
