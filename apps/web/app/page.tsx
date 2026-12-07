@@ -9511,7 +9511,40 @@ export default function LayoutEditor() {
         roofTrussLayoutContext?.pitchIn12 ??
         (footprint && ringRoofGableBlockReason(footprint) !== null ? ringRoofPitchIn12 : undefined),
       roofEaveHeightFt: gableEaveHeightIn / 12,
-      roofGableEndInsetIn: gableEndsFullHeight ? thicknessIn : 0,
+      /**
+       * ⚠⚠ **`gableRowsCloseOverRoof`, NOT `gableEndsFullHeight` — the
+       * second reader of a flag the first one had already qualified.**
+       *
+       * > *"in this 16-ft octagon the roof panels stop on the interior wythe
+       * > of the East and West walls and they should be on the exterior."*
+       * > — Tommy, 2026-12-06, from the 3D view
+       *
+       * `gableRowsCloseOverRoof` exists because **on a mitered shape the
+       * gable rows are not ends, they are BEARING** — they run all the way
+       * round under a roof that slopes across them, so the roof lands ON
+       * them. That reader got the qualification on 2026-11-15 and this one
+       * did not, so an octagon lifted its rows correctly and then pulled the
+       * roof back off them anyway.
+       *
+       * Measured on the 16ft Octagon before the fix: the roof was held back
+       * **exactly `thicknessIn` (15.5in) at each end of the eave**, panel
+       * anchors spanning 3.292–14.708ft inside a 0–16ft building — landing on
+       * the E and W walls' INTERIOR faces. With the inset gone they reach
+       * 0.000–16.000, the exterior faces, and the count goes 7 → 9 panels on
+       * a shed and 14 → 18 on a peaked roof.
+       *
+       * ⚠ A box is unchanged by construction: `isMiteredShape` is false
+       * there, so `gableRowsCloseOverRoof === gableEndsFullHeight` and the
+       * gable walls still close over the roof's top surface, which is his
+       * 2026-10-29 rule.
+       *
+       * ⚠ `crossTiltTakeoffInput` reads this field straight off this object
+       * rather than recomputing it, so the cross-tilt row follows the roof
+       * out to the corner too — which is the same argument the ring already
+       * makes for itself a few hundred lines down: holding the row back
+       * leaves the corners it carries unsupported.
+       */
+      roofGableEndInsetIn: gableRowsCloseOverRoof ? thicknessIn : 0,
       roofCutToFootprint,
       /* ⚠⚠ **So the deck can put a girt under every rough opening — his
          2026-12-03 ask.** The derivation is inside `computeDeckPanelTakeoff`
@@ -9524,7 +9557,7 @@ export default function LayoutEditor() {
       primaryCornerIds,
       leastAccessibleCorner,
     }),
-    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableEndsFullHeight, roofCutToFootprint, ringRoofPitchIn12, overlayWallSlots, primaryCornerIds, leastAccessibleCorner],
+    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableRowsCloseOverRoof, roofCutToFootprint, ringRoofPitchIn12, overlayWallSlots, primaryCornerIds, leastAccessibleCorner],
   );
 
   const deckPanelTakeoff = useMemo(() => computeDeckPanelTakeoff(deckPanelTakeoffInput), [deckPanelTakeoffInput]);

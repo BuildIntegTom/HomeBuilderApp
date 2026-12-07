@@ -8,6 +8,7 @@ import {
   footprintAreaWithHolesSqFt,
   footprintSpanAndRun,
   insertBumpOut,
+  isMiteredShape,
   isOffsetRefusal,
   simpleRoofPlanes,
   type Footprint,
@@ -1265,5 +1266,71 @@ describe("⚠⚠ rough openings: a girt in the floor panel under each jack stud"
     const groups = takeoffFor(false).groups.filter((g) => g.kind === "floor");
     expect(groups.length).toBeGreaterThan(0);
     for (const group of groups) expect(group.options.extraStructuralGirtsAtIn ?? []).toEqual([]);
+  });
+});
+
+/**
+ * ⚠⚠ **ON A MITERED SHAPE THE ROOF RUNS OUT TO THE EXTERIOR FACE.**
+ *
+ * > *"in this 16-ft octagon the roof panels stop on the interior wythe of the
+ * > East and West walls and they should be on the exterior."* — Tommy,
+ * > 2026-12-06, reading the 3D view
+ *
+ * `page.tsx` computes this takeoff's `roofGableEndInsetIn`, and it had TWO
+ * readers of one flag. `gableRowsCloseOverRoof` was qualified on 2026-11-15
+ * — *"on a MITERED shape the rows are not ends, they are bearing"*, so the
+ * roof lands ON them rather than being wrapped by them — and the inset was
+ * not. An octagon therefore lifted its gable rows correctly and then pulled
+ * the roof back off them by a full wall thickness anyway.
+ *
+ * These tests own the CONSEQUENCE rather than the expression, because the
+ * expression lives in a component: the rule is restated here exactly as
+ * `page.tsx` states it, and what is asserted is where the roof's panels
+ * actually land on a building someone can draw.
+ */
+describe("⚠ the gable-end inset belongs to boxes, not to mitered shapes", () => {
+  const OCT = buildOctagonFootprint(16, 16);
+  /** `page.tsx`'s own rule, restated: `gableEndsFullHeight && !isMiteredShape`. */
+  const insetFor = (fp: Footprint, gableEndsFullHeight: boolean) =>
+    gableEndsFullHeight && !isMiteredShape(fp) ? DEPTH_IN : 0;
+
+  const anchorSpanFt = (fp: Footprint, inset: number, roofForm: "shed" | "peaked") => {
+    const t = computeDeckPanelTakeoff(input({ footprint: fp, roofForm, roofGableEndInsetIn: inset }));
+    const xs = t.instances
+      .filter((i) => i.kind === "roof")
+      .map((i) => i.world?.anchorX)
+      .filter((n): n is number => typeof n === "number");
+    return { lo: Math.min(...xs), hi: Math.max(...xs), count: xs.length };
+  };
+
+  it("⚠ the 16ft Octagon's roof reaches the building's exterior faces at BOTH ends of the eave", () => {
+    expect(isMiteredShape(OCT)).toBe(true);
+    expect(insetFor(OCT, true)).toBe(0);
+    for (const form of ["shed", "peaked"] as const) {
+      const got = anchorSpanFt(OCT, insetFor(OCT, true), form);
+      /* The octagon is 16ft across, so its exterior faces are 0 and 16. */
+      expect(got.hi).toBeCloseTo(16, 6);
+      expect(got.lo).toBeLessThanOrEqual(1.292 + 1e-9);
+    }
+  });
+
+  it("⚠ and the defect it replaces: a 15.5in holdback at each end, landing on the INTERIOR faces", () => {
+    /* Exactly what the 3D view drew on 2026-12-06. 1.292ft is 15.5in. */
+    const shed = anchorSpanFt(OCT, DEPTH_IN, "shed");
+    expect(shed.lo).toBeCloseTo(3.292, 3);
+    expect(shed.hi).toBeCloseTo(14.708, 3);
+    expect(14.708).toBeCloseTo(16 - DEPTH_IN / IN_PER_FT, 3);
+    /* Removing it is not cosmetic — it is roof that was not being built. */
+    expect(anchorSpanFt(OCT, 0, "shed").count).toBeGreaterThan(shed.count);
+    expect(anchorSpanFt(OCT, 0, "peaked").count).toBeGreaterThan(
+      anchorSpanFt(OCT, DEPTH_IN, "peaked").count,
+    );
+  });
+
+  it("⚠ a BOX is untouched — its gable walls still close over the roof", () => {
+    const box = buildRectangleFootprint(40, 20);
+    expect(isMiteredShape(box)).toBe(false);
+    expect(insetFor(box, true)).toBe(DEPTH_IN);
+    expect(insetFor(box, false)).toBe(0);
   });
 });
