@@ -1,3 +1,4 @@
+import { formatLengthIn } from "@building-integrity/calc-engine";
 import {
   type PanelMember,
   type PanelPlanMitre,
@@ -166,4 +167,97 @@ export function rakedTrussPlateMembersFor(
   const options = rakedTrussPlateOptionsFor(run, depthIn);
   const whole = buildRakedTrussPlateMembers(options);
   return mitrePanelMembersInPlan(whole, options.lengthIn, depthIn, run.planMitre);
+}
+
+/**
+ * ⚠⚠ **A RAKED PLATE'S INSTANCE NAME MUST NOT BE ITS LEVEL SIBLING'S — and
+ * for three walls of the live 16ft Octagon it WAS, so two different boards
+ * wore one panel number.**
+ *
+ * `panelKey` is `family|leaf` and nothing else: the index it takes is only a
+ * fallback for an UNNAMED instance. The raked plate exports under
+ * `panelType: "Roof bearing"` on purpose — it IS the roof bearing on a mitred
+ * wall — and `roofBearingFabricationGroups` names its own instances
+ * `Wall 34 (SE)`. So a wall carrying both a level plate at the eave and a
+ * raked plate under the roof produced the SAME key twice.
+ *
+ * Measured 2026-12-07 on the peaked 16ft Octagon, read off the rendered shop
+ * packet rather than argued: walls `34`, `56` and `70` carry both, and
+ * `0082`, `0084` and `0086` were each stamped on two parts. `panelKey`'s own
+ * doc comment names the consequence — *"a crew would be paid once for two
+ * panels"* — and `panelNumberKeys`' claim that *"the key count is the panel
+ * count by construction"* was false by three.
+ *
+ * ⚠ **It lives here, not at the call site, so the two namings cannot drift
+ * apart again.** A test pins that what this returns can never equal the level
+ * plate's form for the same wall.
+ */
+export function rakedTrussPlateInstanceName(
+  wallId: string,
+  direction: string,
+  runIndex: number,
+  runCount: number,
+): string {
+  const where = `Wall ${wallId} (${direction})`;
+  const run = runCount > 1 ? ` run ${runIndex + 1} of ${runCount}` : "";
+  /* The marker goes before the run so the leaf reads as a part and then a
+     position, and so that it is present on EVERY raked name — a marker only
+     the split facets carried would still collide on the single-run ones,
+     which is the case that was actually wrong. */
+  return `${where} raked${run}`;
+}
+
+/**
+ * ⚠⚠ **WHAT A RAKED PLATE'S SHEET CALLS ITSELF — and six sheets of the live
+ * 16ft Octagon were all called `Raked Truss Plate 79.5in`.**
+ *
+ * `panelSheetIdentity`'s own doc comment states the invariant this broke:
+ * a sheet's name reads *"exactly the fields `groupKeyFor` already splits
+ * sheets on, so two sheets can never share a name."* This part's group key
+ * splits on seven numbers and its name read ONE of them, rounded — which is
+ * the same defect B25 was written to fix, where a Super Carrot and a Little
+ * Carrot both read `Standard Panel 48in`.
+ *
+ * ⚠ **The run length ALONE cannot separate them, and that is measured rather
+ * than assumed.** On the 16ft Octagon's shed roof the six roofed facets are
+ * two runs of 79.50in and four of 79.55in — both print `79½"` — and the four
+ * differ only in the SIGN of the rake and of the cross tilt. So the name
+ * carries both signs, as words:
+ *
+ * | facet | run | rise | cross | reads |
+ * |---|---|---|---|---|
+ * | 12 | 79.55 | −18.75 | −3.653 | falls, tilts exterior |
+ * | 34 | 79.55 | −18.75 | +3.653 | falls, tilts interior |
+ * | 56 | 79.55 | +18.75 | +3.653 | rises, tilts interior |
+ * | 70 | 79.55 | +18.75 | −3.653 | rises, tilts exterior |
+ * | 23 | 79.50 | −26.50 | 0 | falls, no tilt |
+ * | 67 | 79.50 | +26.50 | 0 | rises, no tilt |
+ *
+ * All six distinct, and the peaked form's four shapes are distinct too —
+ * pinned by a test over every octagon width and both roof forms, so a shape
+ * this name cannot separate fails the gate instead of shipping.
+ *
+ * ⚠ **The sign words are read off the builder, not invented.**
+ * `buildRakedTrussPlateMembers` computes its top as
+ * `left + rake·x + crossSlope·y`, and `yIn` is measured FROM the exterior
+ * face on every panel in this app (this repo spent a stride on a roof brace
+ * nailed to the wrong face for exactly that reason). So a POSITIVE cross rise
+ * means the plate's top climbs toward the INTERIOR.
+ */
+export function rakedTrussPlateShapeName(
+  shape: { lengthIn: number; riseIn: number; crossRiseIn: number },
+  unitSystem: "imperial" | "metric",
+): string {
+  const len = formatLengthIn(shape.lengthIn, unitSystem);
+  /* The rake, as the plate is drawn: x = 0 is the wall's START corner, which
+     is the same origin the gable row below it tiles from. */
+  const rake =
+    shape.riseIn === 0
+      ? "level"
+      : `${shape.riseIn > 0 ? "rises" : "falls"} ${formatLengthIn(Math.abs(shape.riseIn), unitSystem)}`;
+  const tilt =
+    shape.crossRiseIn === 0
+      ? ""
+      : `, tilts ${formatLengthIn(Math.abs(shape.crossRiseIn), unitSystem)} ${shape.crossRiseIn > 0 ? "interior" : "exterior"}`;
+  return `Raked Truss Plate ${len} run, ${rake}${tilt}`;
 }

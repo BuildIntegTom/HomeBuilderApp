@@ -263,6 +263,12 @@ import {
   gableTopDivesIntoBottom,
   cornerMitreDropsGirtRow,
   gableMitreDropsGirtRow,
+  RAKED_TRUSS_PLATE_PERPENDICULAR_HEIGHT_IN,
+  rakedTrussPlateRakeLengthIn,
+  rakedTrussPlateTimberHpVolume,
+  hasPanelPlanMitre,
+  rakedTrussPlatePlumbHeightIn,
+  slopedPlaneDipRad,
   NO_PANEL_PLAN_MITRE,
   type PanelPlanMitre,
   cornerPanelPlanMitre,
@@ -662,7 +668,14 @@ import { NAMED_PANEL_TYPE_COLORS, PANEL_TYPE_LABELS } from "./panelColors";
    and the band colour, all from `panelColors.ts`. See that module's own doc
    comment for why the name is never stored and why the type blocks are gone. */
 import { comparePanelSheets, distinctPanelName, panelSheetAccentColor, type PanelSheetIdentity } from "./panelSheetIdentity";
-import type { GableFacetRoofline } from "./rakedTrussPlatePlan";
+import {
+  planRakedTrussPlateRuns,
+  rakedTrussPlateInstanceName,
+  rakedTrussPlateShapeName,
+  rakedTrussPlateMembersFor,
+  type GableFacetRoofline,
+  type RakedTrussPlateRun,
+} from "./rakedTrussPlatePlan";
 import ProjectSummaryPage from "./ProjectSummaryPage";
 import { SectionSurfaceProvider, type SectionSurfaceValue } from "./SectionSurfaceContext";
 import { hostSurfaceForSection, unreachableSections, type EditorSurface } from "./sectionSurfaces";
@@ -8895,6 +8908,16 @@ export default function LayoutEditor() {
         rightEdgeHeightIn: number;
         verticalGapIn?: { leftIn: number; rightIn: number };
         isSafetyGap?: boolean;
+        /** ⚠ **TRUE only for a tile the ROW'S OWN TOP demoted — not for one
+         *  the tiler made a filler in the first place.** Both end up with
+         *  `isSafetyGap: true` and the two are not the same fact: a
+         *  horizontal gap tile and a 1/2in vertical gap filler were plywood
+         *  before the raked truss plate existed, while these are real gable
+         *  panels the row's drop left shorter than their own two skins.
+         *  Merged, the Review Log credited this change with 8 tiles on the
+         *  16ft Octagon when it had caused 2 — a sheet telling a reader
+         *  something false, which is the fault that log exists to prevent. */
+        isTooShortToBuild?: boolean;
         isWindow?: boolean;
         windowHeightIn?: number;
         windowSillHeightIn?: number;
@@ -9052,6 +9075,10 @@ export default function LayoutEditor() {
           rightEdgeHeightIn: capped.rightEdgeHeightIn,
           ...(capped.verticalGapIn ? { verticalGapIn: capped.verticalGapIn } : {}),
           ...(t.isSafetyGap || tooShortToBuild ? { isSafetyGap: true } : {}),
+          /* ⚠ The CAUSE, kept beside the flag. `isSafetyGap` above merges a
+             tile the tiler made a filler with one this row's top demoted,
+             and those are different facts to anything reporting them. */
+          ...(tooShortToBuild && !t.isSafetyGap ? { isTooShortToBuild: true } : {}),
           ...(t.isWindow ? { isWindow: true, windowHeightIn: t.windowHeightIn, windowSillHeightIn: t.windowSillHeightIn } : {}),
           ...(t.isColumn ? { isColumn: true } : {}),
           ...(apexStillRises ? { apexXIn: t.apexXIn, apexHeightIn: cappedApexHeightIn } : {}),
@@ -11587,8 +11614,38 @@ export default function LayoutEditor() {
                  says the two should match. Not resolved here: which way they
                  match is a building question, and B33 took the reading that
                  already applies to this exact geometry. */
-              widthIn: panelTypeId === "safety-gap" || panelTypeId === "header" || panelTypeId === "big-header" ? 0 : inst.widthIn,
-              strawWeightKgOverride: strawWeightKgFor(
+              /* ⚠⚠ **AND A DEMOTED GABLE TILE, WHICH IS A SAFETY GAP WEARING
+                 A GABLE'S `panelTypeId` — measured 2026-12-07 at 1.2lb and
+                 1.3lb of straw on the 16ft Octagon while every other filler
+                 in the building read 0.0.**
+
+                 `tooShortToBuild` sets `isSafetyGap` and leaves
+                 `panelType: "gable"` alone, so the tile builds one plywood
+                 sheet and this list — which tests the TYPE — let it through
+                 to the flat box formula. The arithmetic is exactly the
+                 symptom: 1.28in tall x 15.5in wide x 15.5in deep is
+                 0.178ft³, which at this density is 1.24lb. There is no
+                 cavity in a single sheet of plywood.
+
+                 ⚠ The flag is tested rather than the type, for the reason
+                 `panelSheetIdentity` gives about the same tile: the instance
+                 KEEPS its panel type on purpose, so anything asking "is
+                 there straw in this" has to ask the flag. */
+              widthIn:
+                panelTypeId === "safety-gap" ||
+                panelTypeId === "header" ||
+                panelTypeId === "big-header" ||
+                inst.isSafetyGap === true
+                  ? 0
+                  : inst.widthIn,
+              /* ⚠ And the override has to say 0 as well, not fall through.
+                 Zeroing `widthIn` alone only silences the FALLBACK; the
+                 override is what the breakdown actually prints when it is
+                 not null, and for a gable tile `strawWeightKgFor` returns
+                 null whenever the member-aware volume is positive — which it
+                 is here, because a lone plywood sheet leaves the rest of the
+                 box empty. */
+              strawWeightKgOverride: inst.isSafetyGap === true ? 0 : strawWeightKgFor(
                 panelTypeId,
                 inst.widthIn,
                 inst.sourceSlotType,
@@ -12376,6 +12433,183 @@ export default function LayoutEditor() {
   // cellulose fill stands in its place, so the weightBreakdown below is
   // hand-built rather than routed through computePanelWeightBreakdown
   // (which hardcodes a "Straw" component label).
+  /**
+   * ⚠⚠ **THE RAKED TRUSS PLATE'S FABRICATION GROUPS — and adding them here
+   * is the whole of its takeoff.**
+   *
+   * `exportableAssemblies` is this app's one list of everything fabricated,
+   * and `shopItemPrice`, the weight totals, the CSV and the OBJ all read it.
+   * So a part that is in it is priced, weighed, exported and claimable the
+   * moment it is added, and a part that is not is a part the building draws
+   * and does not sell. That is the `big_header` defect this repo already
+   * recorded once.
+   *
+   * ⚠ **THE GROUP KEY IS THE PART'S SHAPE, NOT ITS PLACE, so the members are
+   * built from a NORMALISED run.** `buildRakedTrussPlateMembers` reads
+   * `leftTopIn` absolutely — its boards sit at the height the roof puts them
+   * — so two runs with the same rake at different heights build members that
+   * differ in z while being the identical board. A fabrication drawing shows
+   * the part, so the key and the members both use `leftTopIn: 0`,
+   * `rightTopIn: rise`. Everything a sheet quotes survives that: the rake
+   * length, the Timber HP volume and every bevel depend on the RISE.
+   *
+   * ⚠ **A MIRRORED RUN IS ITS OWN GROUP, deliberately.** The rise is kept
+   * SIGNED, so a facet rising left-to-right and one falling do not share a
+   * sheet. With a dual bevel at one angle and a plan mitre at one end, a
+   * board is not generally its own mirror, and this repo's own ring-roof
+   * lesson is that congruent-looking parts which differ in skew are
+   * different parts. Erring this way costs an extra drawing; erring the
+   * other way hands a shop one page for two boards.
+   */
+  const rakedTrussPlateFabricationGroups = useMemo(() => {
+    if (!footprint || !roofEnabled || gableRowTopMode !== "under-truss-plate") return [];
+    const groups = new Map<
+      string,
+      {
+        lengthIn: number;
+        riseIn: number;
+        crossRiseIn: number;
+        planMitre: PanelPlanMitre;
+        walls: { id: string; direction: string; runIndex: number; runCount: number }[];
+      }
+    >();
+    for (const [wallId, facet] of Object.entries(gableRooflineByWallId)) {
+      if ((gableTilesByWallId[wallId]?.length ?? 0) === 0) continue;
+      const wall = footprint.walls.find((w) => w.id === wallId);
+      if (!wall) continue;
+      const direction = wallCompassDirection(wall, footprint);
+      const runs = planRakedTrussPlateRuns(facet);
+      runs.forEach((run, runIndex) => {
+        const lengthIn = run.toXIn - run.fromXIn;
+        const riseIn = run.rightTopIn - run.leftTopIn;
+        const m = run.planMitre;
+        const key = [
+          lengthIn.toFixed(3),
+          riseIn.toFixed(3),
+          run.crossRiseIn.toFixed(3),
+          m.startExtIn.toFixed(3),
+          m.startIntIn.toFixed(3),
+          m.endExtIn.toFixed(3),
+          m.endIntIn.toFixed(3),
+        ].join("|");
+        const entry = { id: wallId, direction, runIndex, runCount: runs.length };
+        const existing = groups.get(key);
+        if (existing) existing.walls.push(entry);
+        else
+          groups.set(key, {
+            lengthIn,
+            riseIn,
+            crossRiseIn: run.crossRiseIn,
+            planMitre: m,
+            walls: [entry],
+          });
+      });
+    }
+
+    return [...groups.entries()].map(([groupKey, g]) => {
+      const normalised: RakedTrussPlateRun = {
+        fromXIn: 0,
+        toXIn: g.lengthIn,
+        leftTopIn: 0,
+        rightTopIn: g.riseIn,
+        crossRiseIn: g.crossRiseIn,
+        planMitre: g.planMitre,
+      };
+      const { members } = rakedTrussPlateMembersFor(normalised, thicknessIn);
+      const woodWeightKg = computeMemberSetWoodWeight(members).weightKg;
+      /* ⚠ The cavity is measured along the RAKE, not the plan length — the
+         plate's own function does that, delegating to the level plate's so
+         the two cannot disagree about how wide the cavity is. */
+      const vol = rakedTrussPlateTimberHpVolume({
+        lengthIn: g.lengthIn,
+        depthIn: thicknessIn,
+        leftTopIn: 0,
+        rightTopIn: g.riseIn,
+        crossRiseIn: g.crossRiseIn,
+      });
+      const fillWeight = computeInsulationWeight(vol.volumeFt3, timberHpDensityLbFt3.value);
+      const woodComponent = {
+        label: "Wood (2x 2x4 laid flat + plywood cap)",
+        weightKg: woodWeightKg,
+        weightLb: woodWeightKg * KG_TO_LB,
+      };
+      const fill = {
+        label: "Timber HP insulation fill",
+        weightKg: fillWeight.weightKg,
+        weightLb: fillWeight.weightLb,
+      };
+      const weightBreakdown: PanelWeightBreakdown = {
+        strawOnlyWeightKg: 0,
+        strawOnlyWeightLb: 0,
+        components: [woodComponent, fill],
+        totalModeledWeightKg: woodComponent.weightKg + fill.weightKg,
+        totalModeledWeightLb: woodComponent.weightLb + fill.weightLb,
+      };
+      return {
+        uniqueKey: `raked-truss-plate-${groupKey}`,
+        lengthIn: g.lengthIn,
+        riseIn: g.riseIn,
+        crossRiseIn: g.crossRiseIn,
+        /* The assembly's own cross-sectional height, PERPENDICULAR to the
+           roof plane — his 2 1/4in. Not the plumb height, which is what the
+           gable row drops by and is a different question. */
+        heightIn: RAKED_TRUSS_PLATE_PERPENDICULAR_HEIGHT_IN,
+        rakeLengthIn: rakedTrussPlateRakeLengthIn(g.lengthIn, 0, g.riseIn),
+        /* Carried so the Review Log can say how many plates took a corner
+           cut without rebuilding the mitre from the footprint. */
+        planMitre: g.planMitre,
+        timberHpVolumeFt3: vol.volumeFt3,
+        members,
+        weightBreakdown,
+        /* ⚠ `wallId` as a FIELD, for the same reason the level plate carries
+           one: B35's install sequence puts this piece in its wall's place in
+           the ring without parsing it back out of a name. */
+        instances: g.walls.map((w) => ({
+          name: rakedTrussPlateInstanceName(w.id, w.direction, w.runIndex, w.runCount),
+          wallId: w.id,
+          direction: w.direction,
+        })),
+      };
+    });
+  }, [
+    footprint,
+    roofEnabled,
+    gableRowTopMode,
+    gableRooflineByWallId,
+    gableTilesByWallId,
+    thicknessIn,
+  ]);
+
+  /**
+   * ⚠⚠ **THE RAKED PLATE'S OWN TIMBER HP — and without it the Project
+   * Summary understated this building's insulation by 44%.**
+   *
+   * `timberHpTotal` above is `computeTimberHpVolume(trussPlateWallLengthTotalIn,
+   * …)`: the LEVEL plate's cavity, measured from the walls the level plate
+   * covers. A raked plate leaves the identical 8 1/2in cavity one board
+   * higher, along the RAKE rather than the plan — and nothing was counting
+   * it. Measured 2026-12-07 on the 16ft Octagon: the summary read
+   * **4.69 ft³** where the building actually holds **4.69 + 3.65 = 8.34 ft³**.
+   *
+   * ⚠ **Reported as its own line rather than folded into the level plate's
+   * number**, which is how `roofMaterialNote` already treats the box beam's
+   * dense-pack: each assembly's fill stays attributable to the assembly whose
+   * fabrication sheet quotes it. Adding 3.65 into a figure labelled
+   * *"(truss plate)"* would make that label false.
+   *
+   * ⚠ It reads the FABRICATION GROUPS, one copy per installed plate, for the
+   * same reason the plywood tally was moved onto the real members: a figure
+   * derived from a wall length cannot know about a facet whose plate was
+   * never built.
+   */
+  const rakedTrussPlateTimberHpTotal = useMemo(() => {
+    const volumeFt3 = rakedTrussPlateFabricationGroups.reduce(
+      (v, g) => v + g.timberHpVolumeFt3 * g.instances.length,
+      0,
+    );
+    return { volumeFt3, weight: computeInsulationWeight(volumeFt3, timberHpDensityLbFt3.value) };
+  }, [rakedTrussPlateFabricationGroups]);
+
   const roofBearingFabricationGroups = useMemo(() => {
     if (!footprint) return [];
 
@@ -12455,7 +12689,7 @@ export default function LayoutEditor() {
               return { label: "Dense-pack cellulose fill", weightKg: weight.weightKg, weightLb: weight.weightLb };
             })();
       const woodComponent = {
-        label: kind === "truss-plate" ? "Wood (2x4/2x6 + plywood cap)" : "Wood (webs + plywood caps)",
+        label: kind === "truss-plate" ? "Wood (2x 2x4 laid flat + plywood cap)" : "Wood (webs + plywood caps)",
         weightKg: woodWeightKg,
         weightLb: woodWeightKg * KG_TO_LB,
       };
@@ -12989,8 +13223,13 @@ export default function LayoutEditor() {
        covering — the opposite of the usual failure, and invisible because
        both halves of it look right on their own page. */
     addCopies(deckSafetyGapFabricationGroups);
+    /* ⚠ The raked truss plate. Its level sibling has been in this list since
+       it was written; leaving the raked one out would buy plywood and 2x4s
+       for every plate on a box building and none for a mitred one. */
+    addCopies(rakedTrussPlateFabricationGroups);
     return out;
   }, [
+    rakedTrussPlateFabricationGroups,
     roofBearingFabricationGroups,
     midWallBondBeamFabricationGroups,
     spanningHeaderFabricationGroups,
@@ -13066,8 +13305,12 @@ export default function LayoutEditor() {
     addCopies(deckSafetyGapFabricationGroups);
     addCopies(crossTiltFabricationGroups);
     addCopies(ringRoofFabricationGroups);
+    /* Wood plus its Timber HP fill, the same two components the level plate
+       carries — see `rakedTrussPlateFabricationGroups`. */
+    addCopies(rakedTrussPlateFabricationGroups);
     return kg;
   }, [
+    rakedTrussPlateFabricationGroups,
     deckSafetyGapFabricationGroups,
     roofBearingFabricationGroups,
     midWallBondBeamFabricationGroups,
@@ -13320,6 +13563,23 @@ export default function LayoutEditor() {
         countsAsPanel: () => false,
       }),
       ...toExportableAssemblies({
+        panelType: "Roof bearing",
+        groups: rakedTrussPlateFabricationGroups,
+        typeName: () => "Raked Truss Plate",
+        /* ⚠ NOT the run length alone — see `rakedTrussPlateShapeName`. Six
+           shapes of the live 16ft Octagon all read `Raked Truss Plate 79.5in`,
+           which is `panelSheetIdentity`'s own invariant broken. */
+        label: (g) => rakedTrussPlateShapeName(g, unitSystem),
+        /* ⚠ The PLAN length, so it reads against the wall it sits on, with
+           the rake length on the sheet beside it. A shop cuts to the long
+           point; a reader locating the part wants the run. */
+        widthIn: (g) => g.lengthIn,
+        heightIn: (g) => g.heightIn,
+        /* Same answer as its level sibling, and for his same reason: a plate
+           is fabricated, shipped and claimable, and has never been a panel. */
+        countsAsPanel: () => false,
+      }),
+      ...toExportableAssemblies({
         panelType: "Mid-wall beam",
         groups: midWallBondBeamFabricationGroups,
         typeName: () => "Mid-Wall Beam",
@@ -13416,6 +13676,15 @@ export default function LayoutEditor() {
       deckSafetyGapFabricationGroups,
       panelFabricationGroups,
       roofBearingFabricationGroups,
+      /* ⚠ **REQUIRED, and its absence was a live staleness bug the lint gate
+         caught — the one time this stride that a gate beat the browser.**
+         This memo is the app's single list of everything fabricated, and
+         `shopItemPrice`, the weight totals, the CSV, the OBJ, `panelNumbers`
+         and `installSequence` all read it. Without this dependency the list
+         would not rebuild when the raked plates changed, so a roof whose
+         pitch or form had moved would still be priced, weighed, numbered and
+         exported with the PREVIOUS roof's plates. */
+      rakedTrussPlateFabricationGroups,
       midWallBondBeamFabricationGroups,
       spanningHeaderFabricationGroups,
       floorRoofPanelFabricationGroups,
@@ -13532,6 +13801,17 @@ export default function LayoutEditor() {
     for (const group of roofBearingFabricationGroups) {
       for (const inst of group.instances) roofBearingWallIdByName.set(inst.name, inst.wallId);
     }
+    /* ⚠ **The raked plate is in the same install family and needs the same
+       map entry, or it has no place in the ring.** It exports under
+       `panelType: "Roof bearing"` — deliberately, because it IS the roof
+       bearing on a mitred wall — and `buildInstallSequenceItems` looks that
+       family up HERE. Left out, every raked plate would fall to the family's
+       default position and the packet would number eight of them in group
+       order rather than clockwise around the building, which is exactly the
+       fault B35 was written to fix. */
+    for (const group of rakedTrussPlateFabricationGroups) {
+      for (const inst of group.instances) roofBearingWallIdByName.set(inst.name, inst.wallId);
+    }
 
     /**
      * ⚠ **The deck and tilted-gable rows carry `atIn`** — where the piece
@@ -13603,6 +13883,7 @@ export default function LayoutEditor() {
     exportableAssemblies,
     floorRoofPanelFabricationGroups,
     roofBearingFabricationGroups,
+    rakedTrussPlateFabricationGroups,
     crossTiltFabricationGroups,
     ringRoofFabricationGroups,
   ]);
@@ -14054,6 +14335,17 @@ export default function LayoutEditor() {
             label: `Panel Fabrication: ${group.kindLabel} ${group.lengthIn.toFixed(1)}in (${group.instances.length} walls)`,
           });
         }
+        /* ⚠ The raked plate sits with its level sibling, by his same 2026-11-04
+           rule — *"Truss plate should be after all panel fab sheets and panel
+           install pieces"* — and after it, because a building that has both
+           has the level one under its box walls and the raked one over its
+           gable rows. */
+        for (const group of rakedTrussPlateFabricationGroups) {
+          pages.push({
+            id: `shop-fab-${group.uniqueKey}`,
+            label: `Panel Fabrication: ${rakedTrussPlateShapeName(group, unitSystem)} (${group.instances.length})`,
+          });
+        }
       }
     }
     return pages;
@@ -14076,6 +14368,13 @@ export default function LayoutEditor() {
     shopDrawings,
     panelFabricationGroups,
     roofBearingFabricationGroups,
+    rakedTrussPlateFabricationGroups,
+    /* ⚠ REQUIRED, not cosmetic: the raked plate's page-index entry reads
+       `rakedTrussPlateShapeName`, which formats its lengths in the current
+       units. Without this the index would keep a stale imperial name after
+       the unit toggle while the sheet beside it re-rendered — and leaving it
+       out raises `exhaustive-deps`, which this repo's gate forbids. */
+    unitSystem,
     role,
     canPreviewAllDetailPages,
     allInstances,
@@ -15766,6 +16065,127 @@ export default function LayoutEditor() {
    * see `SAFETY_GAP_NO_ENGINEERING_NOTE`, whose wording this entry quotes so
    * there is exactly one statement of the reason in the app.
    */
+  /**
+   * ⚠⚠ **THE RAKED TRUSS PLATE — what got built, what the corner cost, and
+   * which gable tiles stopped being panels to make room for it.**
+   *
+   * ⚠ **It is conditioned on the plate EXISTING**, which is this repo's own
+   * 2026-12-02 rule: a ring roof's refusal once left the log describing four
+   * facets as though they were built. No plate, no entry.
+   *
+   * ⚠ **The identifying facts are in the NOTE, not the label** — the Review
+   * Log dedupes on the note, so two buildings with the same plate count and
+   * different geometry have to differ somewhere in this string or one of
+   * them silently disappears.
+   */
+  const rakedTrussPlateReviewEntries = useMemo(() => {
+    const groups = rakedTrussPlateFabricationGroups;
+    if (groups.length === 0) return [];
+    const pieces = groups.reduce((n, g) => n + g.instances.length, 0);
+    const facets = new Set(groups.flatMap((g) => g.instances.map((i) => i.wallId))).size;
+    const split = groups.filter((g) => g.instances.some((i) => / run \d+ of /.test(i.name)));
+    const splitPieces = split.reduce((n, g) => n + g.instances.filter((i) => / run \d+ of /.test(i.name)).length, 0);
+    const mitred = groups.filter((g) => hasPanelPlanMitre(g.planMitre));
+    const mitredPieces = mitred.reduce((n, g) => n + g.instances.length, 0);
+    /* ⚠ **FROM THE TILES, NOT THE INSTANCES, because only the tile knows
+       WHY.** `isSafetyGap` on an instance merges a tile this row's top
+       demoted with one the tiler made a filler to begin with, and the first
+       version of this sentence read the merged flag and announced 8 on the
+       16ft Octagon — six of which had been plywood since before the plate
+       was designed. */
+    const allTiles = Object.values(gableTilesByWallId).flat();
+    const demotedCount = allTiles.filter((t) => t.isTooShortToBuild === true).length;
+    const alreadyFillerCount = allTiles.filter(
+      (t) => t.isSafetyGap === true && t.isTooShortToBuild !== true,
+    ).length;
+    const totalWeightLb = groups.reduce(
+      (lb, g) => lb + g.weightBreakdown.totalModeledWeightLb * g.instances.length,
+      0,
+    );
+    const hpFt3 = groups.reduce((v, g) => v + g.timberHpVolumeFt3 * g.instances.length, 0);
+    const cornerIn2 = thicknessIn * thicknessIn * Math.tan(Math.PI / 8);
+    /* ⚠ **THE PLUMB COST IS READ OFF EACH PLATE'S OWN PLANE, not off a
+       building-wide pitch.** The pitch is optional on the takeoff input and
+       a fallback here would be an invented number in a sentence somebody
+       reads. Every facet recombines its rake and its cross rise into the
+       roof's own dip, so these agree across a building by construction —
+       and if one ever does not, the range says so instead of hiding it. */
+    const plumbIns = groups.map((g) =>
+      rakedTrussPlatePlumbHeightIn(
+        slopedPlaneDipRad(g.lengthIn > 0 ? g.riseIn / g.lengthIn : 0, thicknessIn > 0 ? g.crossRiseIn / thicknessIn : 0),
+      ),
+    );
+    const plumbLoIn = Math.min(...plumbIns);
+    const plumbHiIn = Math.max(...plumbIns);
+    const plumbText =
+      plumbHiIn - plumbLoIn < 1e-6
+        ? formatLengthIn(plumbLoIn, unitSystem)
+        : `${formatLengthIn(plumbLoIn, unitSystem)} to ${formatLengthIn(plumbHiIn, unitSystem)}`;
+    return [
+      {
+        label:
+          `${pieces} raked truss plate${pieces === 1 ? "" : "s"} across ${facets} gable facet` +
+          `${facets === 1 ? "" : "s"}, in ${groups.length} shape${groups.length === 1 ? "" : "s"}`,
+        status: "pending-BI-confirmation" as const,
+        note:
+          `⚠ WHAT IS BUILT: his own spec, member for member — "a 2x4 above the outer wythe and a 2x4 above the ` +
+          `interior wythe both laying flat with a 3/4-in piece of plywood on top. No beveling or ripping ... ` +
+          `they just simply are slanted lined up flush where they meet the panel and then run wild wherever ` +
+          `they go. At the top of the 3/4 in member of the truss plate may lie the roof panels." The assembly is ` +
+          `${formatLengthIn(RAKED_TRUSS_PLATE_PERPENDICULAR_HEIGHT_IN, unitSystem)} measured PERPENDICULAR to ` +
+          `the roof plane, which is his own correction and not the plumb height — plumb it costs ` +
+          `${plumbText}, and ` +
+          `that is exactly what the gable row below it drops by, so the junction is flush by construction rather ` +
+          `than by two pieces of trigonometry agreeing. ` +
+          `It weighs about ${totalWeightLb.toFixed(1)}lb in total and leaves ${hpFt3.toFixed(2)}ft³ of Timber HP ` +
+          `cavity, measured along the RAKE rather than the plan length. ` +
+          (splitPieces > 0
+            ? `⚠ A FACET THE RIDGE CROSSES IS TWO PLATES, NOT ONE — ${splitPieces} here. A single board between ` +
+              `that facet's two corners would run dead level under a peak and dive below the roof it carries. ` +
+              `The runs are planned off the ROOFLINE rather than off the gable tiles, because a column tile's top ` +
+              `is deliberately flat and dropped below the roofline and a column tile is exactly what sits at a ` +
+              `ridge crossing. `
+            : "") +
+          (mitredPieces > 0
+            ? `⚠⚠ THE CORNER WAS CUT, AND IT HAD TO BE: ${mitredPieces} of these plates take a 22.5° plan mitre ` +
+              `at a facet end. Two facets' plates each run to the same corner point — the wall axes meet there ` +
+              `exactly — so uncut they would share ${cornerIn2.toFixed(2)} sq in of plan area at every such ` +
+              `corner, which is the identical figure the gable row below them was already cutting away. His own ` +
+              `rule decided which pieces follow the angle: "sheets and plates follow it; the sticks stay square ` +
+              `and slide inboard until they clear." This assembly is nothing but a sheet and two plates, so all ` +
+              `three take the cut and none has to slide. A ridge seam is NOT a corner and stays square. `
+            : "") +
+          (demotedCount > 0
+            ? `⚠ ${demotedCount} GABLE TILE${demotedCount === 1 ? "" : "S"} STOPPED BEING PANEL` +
+              `${demotedCount === 1 ? "" : "S"} to make room for it. Dropping the row by the plate's plumb ` +
+              `height leaves ${demotedCount === 1 ? "it" : "them"} shorter than ` +
+              `${demotedCount === 1 ? "its" : "their"} own two plywood skins, so each is built as the plywood ` +
+              `filler a safety gap is — one sheet, no straw, no framing, no bearing or shear value — and its ` +
+              `sheet says so by name. They are still fabricated, shipped and claimable; they are not panels. `
+            : "") +
+          (alreadyFillerCount > 0
+            ? `⚠ SEPARATELY, ${alreadyFillerCount} tile${alreadyFillerCount === 1 ? "" : "s"} in this row ` +
+              `${alreadyFillerCount === 1 ? "was" : "were"} ALREADY a plywood filler before the plate existed — ` +
+              `the row's own horizontal gap tiles and its 1/2in vertical gap fillers. ` +
+              `${alreadyFillerCount === 1 ? "It is" : "They are"} counted here only so the count above is not ` +
+              `read as covering ${alreadyFillerCount === 1 ? "it" : "them"}: this change did not cause ` +
+              `${alreadyFillerCount === 1 ? "it" : "them"}. `
+            : "") +
+          `⚠ NO ENGINEERING VALUES ON THE PLATE ITSELF, the same answer its level sibling gives. It is a ` +
+          `fabricated bearing member, not a panel, so it is in no bearing total, no shear total and no panel ` +
+          `count — while being priced, weighed, drawn and exported like every other shop item. ` +
+          `⚠ FOR BI TO CONFIRM: that two flat unripped 2x4s and a 3/4in cap are the right section to carry the ` +
+          `roof reaction over a gable row at this pitch, and that running the board wild and cutting it in place ` +
+          `at a mitred corner is how the crew wants to build it.`,
+      },
+    ];
+  }, [
+    rakedTrussPlateFabricationGroups,
+    gableTilesByWallId,
+    thicknessIn,
+    unitSystem,
+  ]);
+
   const deckSafetyGapReviewEntries = useMemo(() => {
     const gaps = deckPanelTakeoff.safetyGaps;
     const notes = deckPanelTakeoff.safetyGapNotes;
@@ -16853,6 +17273,9 @@ export default function LayoutEditor() {
       ...jogRoofReviewEntries,
       ...openingBearingReviewEntries,
       ...deckSafetyGapReviewEntries,
+      /* Beside it: the other part this app builds that is fabricated,
+         claimable and deliberately carries no engineering value. */
+      ...rakedTrussPlateReviewEntries,
       ...seamStudReviewEntries,
       ...girtBraceDodgeReviewEntries,
       ...crossTiltRefusedReviewEntries,
@@ -17148,6 +17571,7 @@ export default function LayoutEditor() {
     jogRoofReviewEntries,
     openingBearingReviewEntries,
     deckSafetyGapReviewEntries,
+    rakedTrussPlateReviewEntries,
     seamStudReviewEntries,
     girtBraceDodgeReviewEntries,
     crossTiltRefusedReviewEntries,
@@ -18189,6 +18613,12 @@ export default function LayoutEditor() {
   const roofMaterialNote = [
     trussPlateWallLengthTotalIn > 0
       ? `Timber HP: ${timberHpTotal.volumeFt3.toFixed(2)} ft3, ~${timberHpWeight.weightLb.toFixed(1)} lb (truss plate)`
+      : null,
+    /* ⚠ Its own line — see `rakedTrussPlateTimberHpTotal`. Gated on the
+       VOLUME rather than on a wall length, because a mitred building can have
+       gable facets with no plate on them at all. */
+    rakedTrussPlateTimberHpTotal.volumeFt3 > 0
+      ? `Timber HP: ${rakedTrussPlateTimberHpTotal.volumeFt3.toFixed(2)} ft3, ~${rakedTrussPlateTimberHpTotal.weight.weightLb.toFixed(1)} lb (raked truss plate)`
       : null,
     boxBeamWallLengthTotalIn > 0
       ? `Dense-pack cellulose: ${denseCelluloseTotal.volumeFt3.toFixed(2)} ft3, ~${denseCelluloseWeight.weightLb.toFixed(1)} lb (box beam)`
@@ -21890,7 +22320,7 @@ export default function LayoutEditor() {
              products."* */
           priceNote={`Panels: ${price.areaSqFt.toLocaleString()} sq ft of coverage × $${effectivePricePerSqFt.toFixed(2)}/sq ft = $${price.panelsTotal.toFixed(2)}. Wall panels and the gable row by their standing face, floor and roof panels by what they cover (a roof up its real slope).${
             price.shopItemsTotal > 0
-              ? ` Shop items (safety gaps, plywood jack studs, the beams and the columns): $${price.shopItemsMaterialCost.toFixed(2)} of lumber, sheet goods and fasteners × ${shopItemMaterialsMarkup.value} = $${price.shopItemsTotal.toFixed(2)}. Priced by what each piece is made of rather than by area, because stock is sold by volume.`
+              ? ` Shop items (safety gaps, plywood jack studs, the beams, the columns and the roof-bearing plates): $${price.shopItemsMaterialCost.toFixed(2)} of lumber, sheet goods and fasteners × ${shopItemMaterialsMarkup.value} = $${price.shopItemsTotal.toFixed(2)}. Priced by what each piece is made of rather than by area, because stock is sold by volume.`
               : ""
           }${
             Math.abs(price.total - price.listTotal) >= 0.01
@@ -22043,7 +22473,8 @@ export default function LayoutEditor() {
                           panel, beam and truss plate" came to be false. */}
                       {price.shopItemsTotal > 0 && (
                         <div className={styles.note} data-price-shop-items="">
-                          Plus shop items — safety gaps, plywood jack studs, the beams and the columns — $
+                          Plus shop items — safety gaps, plywood jack studs, the beams, the columns and the
+                          roof-bearing plates — $
                           {price.shopItemsMaterialCost.toFixed(2)} of lumber, sheet goods and fasteners ×{" "}
                           {shopItemMaterialsMarkup.value} = ${price.shopItemsTotal.toFixed(2)}. Priced by what each
                           piece is made of rather than by area, because stock is sold by volume. Stock prices are
@@ -23223,8 +23654,8 @@ export default function LayoutEditor() {
               }
               fastenerSchedule={[]}
               notes={[
-                "3D model above is an illustrative 10ft segment, not full building length. 2x4 along the interior wythe, 2x6 along the exterior wythe (its own 5.5in width doubles as the Roof tab's truss plate inset), both capped by one continuous 3/4in plywood top skin.",
-                `Timber HP fills the open cavity under the plywood cap, between the 2x4 and 2x6 (${timberHpTotal.gapWidthIn.toFixed(2)}in wide x 1.5in tall) — across every Truss Plate wall's own real length (${(trussPlateWallLengthTotalIn / 12).toFixed(1)}ft total): ${timberHpTotal.volumeFt3.toFixed(2)} ft3, ~${timberHpWeight.weightLb.toFixed(1)} lb (${timberHpWeight.weightKg.toFixed(1)} kg) at ${timberHpDensityLbFt3.value} lb/ft3.`,
+                "3D model above is an illustrative 10ft segment, not full building length. Two 2x4s laid flat, one on each wythe edge, both capped by one continuous 3/4in plywood top skin. (The Roof tab's truss plate inset defaults to 5.5in by Tommy's own choice — see trussPlateInsetDefaultIn — not because any member here is 5.5in wide.)",
+                `Timber HP fills the open cavity under the plywood cap, between the two 2x4s (${timberHpTotal.gapWidthIn.toFixed(2)}in wide x 1.5in tall) — across every Truss Plate wall's own real length (${(trussPlateWallLengthTotalIn / 12).toFixed(1)}ft total): ${timberHpTotal.volumeFt3.toFixed(2)} ft3, ~${timberHpWeight.weightLb.toFixed(1)} lb (${timberHpWeight.weightKg.toFixed(1)} kg) at ${timberHpDensityLbFt3.value} lb/ft3.`,
                 timberHpDensityLbFt3.note,
                 "Real per-wall segments, sized to each wall's own actual length, are on their own \"Panel Fabrication: Truss Plate\" pages below (grouped by unique length) — with a real cut list and weight checker per segment.",
               ]}
@@ -24610,7 +25041,16 @@ export default function LayoutEditor() {
               const noteId = `shop-fab-${group.uniqueKey}`;
               const panelDescription =
                 group.kind === "truss-plate"
-                  ? "2x4 along the interior wythe edge, 2x6 along the exterior wythe edge, both capped by one continuous 3/4in plywood top skin — sized to this wall's own real length, not an illustrative segment."
+                  ? /* ⚠ **THIS SAID 2x6 ON THE EXTERIOR EDGE UNTIL 2026-12-07, AND
+                       THE BUILDER HAS EMITTED TWO 2x4s SINCE 2026-11-01.**
+                       `buildTrussPlateMembers` makes `truss_plate_2x4_interior`
+                       and `truss_plate_2x4_exterior`, both `nominalSize: "2x4"`;
+                       the supersession that made the pair equal never reached
+                       the sentence describing them, so this sheet told a shop
+                       to buy a board the cut list beneath it never lists.
+                       Found while giving the RAKED plate its own sheet — the
+                       same family, one line apart. */
+                    "Two 2x4s laid flat, one on each wythe edge, both capped by one continuous 3/4in plywood top skin — sized to this wall's own real length, not an illustrative segment."
                   : `Two ${BOX_BEAM_SIZE_OPTIONS.find((s) => s.id === boxBeamSizeId)!.label} webs (exterior + interior wythe edges) capped top and bottom by 3/4in plywood — sized to this wall's own real length, not an illustrative segment.`;
               return (
                 <StickyNote
@@ -24640,6 +25080,58 @@ export default function LayoutEditor() {
                     typeLabel={group.kindLabel}
                     accentColor={panelSheetAccentColor(group.kind)}
                     title={`Panel Fabrication — ${group.kindLabel}`}
+                    panelDescription={panelDescription}
+                    widthIn={group.lengthIn}
+                    heightIn={group.heightIn}
+                    members={group.members}
+                    instances={withPanelTags("Roof bearing", group.instances)}
+                    weightBreakdown={group.weightBreakdown}
+                    loadBearingCapacity={ROOF_BEARING_STRUCTURAL_STATUS}
+                    shearValue={ROOF_BEARING_STRUCTURAL_STATUS}
+                    role={role}
+                  />
+                </StickyNote>
+              );
+            })}
+            {/* ⚠ **THE RAKED TRUSS PLATE'S OWN SHEETS**, after its level
+                sibling for the reason above: a building with both has the
+                level plate under its box walls and the raked one over its
+                gable rows, and the raked one installs last. */}
+            {rakedTrussPlateFabricationGroups.map((group) => {
+              const noteId = `shop-fab-${group.uniqueKey}`;
+              const rakeDeg = (Math.atan2(group.riseIn, group.lengthIn) * 180) / Math.PI;
+              const crossDeg =
+                thicknessIn > 0 ? (Math.atan(Math.abs(group.crossRiseIn) / thicknessIn) * 180) / Math.PI : 0;
+              const panelDescription =
+                `Two 2x4s laid FLAT, one on each wythe edge, capped by one continuous 3/4in plywood top skin — ` +
+                `the roof panels land on that cap. Neither 2x4 nor the plywood is ripped or bevelled: the whole ` +
+                `assembly is laid on the roof's own plane, raked ${Math.abs(rakeDeg).toFixed(2)}deg along the wall` +
+                (group.crossRiseIn === 0 ? "" : ` and tilted ${crossDeg.toFixed(2)}deg across the ${thicknessIn}in depth`) +
+                `. Cut lengths are LONG POINTS measured up the rake (${group.rakeLengthIn.toFixed(2)}in over a ` +
+                `${group.lengthIn.toFixed(2)}in run), not plan lengths. Ends are drawn plumb and run wild to the ` +
+                `facet's end, except where a plan mitre is cut — see the cut list.`;
+              return (
+                <StickyNote
+                  key={group.uniqueKey}
+                  id={noteId}
+                  label={`Panel Fabrication: ${rakedTrussPlateShapeName(group, unitSystem)} (${group.instances.length})`}
+                  isOpen={openNoteIds.has(noteId)}
+                  isFullscreen={fullscreenNoteId === noteId}
+                  cascadeIndex={noteOpenOrder.indexOf(noteId)}
+                  onClose={() => handleToggleNote(noteId)}
+                  onToggleFullscreen={() => handleToggleNoteFullscreen(noteId)}
+                  onPrint={() => handlePrintNote(noteId)}
+                >
+                  <p className={`${styles.note} print-hidden-chrome`}>
+                    Fabricator/detailer document — one sheet per unique plate SHAPE (run length, rake and bevel),
+                    with a to-scale lettered elevation, a materials cut list, which facets it is used on, and a
+                    weight checker with a blank line for the shop&apos;s own measured weight.
+                  </p>
+                  <PanelFabricationPage
+                    panelNumbers={panelNumberContext}
+                    typeLabel="Raked Truss Plate"
+                    accentColor={panelSheetAccentColor("truss-plate")}
+                    title="Panel Fabrication — Raked Truss Plate"
                     panelDescription={panelDescription}
                     widthIn={group.lengthIn}
                     heightIn={group.heightIn}

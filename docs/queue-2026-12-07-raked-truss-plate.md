@@ -303,8 +303,150 @@ a missing one — the direction this gate usually fires in is the other one.**
 | **1** | **The plate as a part.** `buildRakedTrussPlateMembers` in `panel-catalog` — two flat unripped 2x4s on the two wythes, 3/4in ply, Timber HP between, carrying the dual bevel from `gableCrossRiseInByWallId`. Tests: assembly is 2 1/4in PERPENDICULAR (`2.25 * hypot/12` plumb), overlap audit clean, long points and run-wild ends on the sheet. | A part with its own tests before any wiring. Mirrors `trussPlateMembers.ts`, which is the level version of the same assembly. |
 | ~~**2**~~ | ✅ **DONE 2026-12-07.** **The gable row stops under the plate, on a MITRED shape.** One `GableRowTopMode` replaces a boolean that had grown a third case; the misleading `gableEndsFullHeight` prop is renamed; the FOURTH reader (`gablePeakRooflineBelowTopIn`) is fixed with it. ✅ **MEASURED FIRST: 6 tiles of 160, all octagon, 3.65in -> 1.28in against a 1.5in minimum.** The demotion needed no new code — `tooShortToBuild` already reads the applied lift. Chip 2's Review Log entry rode along in the same pass, so `page.tsx`'s 14-minute lint gate was paid once. | This is the behaviour change. Its blast radius got measured, not discovered — and the measurement overturned stride 0's headline. |
 | ~~**3**~~ | ✅ **DONE 2026-12-07.** **The plate bears, and the roof bears on it.** Placed per FACET on the gable row, split at a ridge crossing, roof anchor untouched. ⚠ **The audit found a real one that nothing in this app could have reported: two facets' plates shared 99.51in² of plan area at every octagon corner** — the plate reaches its facet's end and so does its neighbour's. Fixed with the mitre the row below it already takes. | The join, which is where both of this repo's last two roof defects lived — and it was again. |
-| **4** | **Price, weight, sheets, install order, Review Log.** New shop item and fabrication sheet, a price bucket, install position (after the gable row, before the roof), and a Review Log entry naming the tiles that stopped being panels. ⚠ **PLUS THE STRAW ON A DEMOTED TILE** — a gable filler bills straw by its tile volume and should bill none; measured at 1.2lb and 1.3lb on the 16ft Octagon, see the section above. | A part with no price bucket is the `big_header` defect again — and a filler that bills straw is a wrong number on a sheet a shop reads. |
+| ~~**4**~~ | ✅ **DONE 2026-12-07.** **Price, weight, sheets, install order, Review Log** — plus **four defects the browser found that no number moves.** See the section below. The original scope: New shop item and fabrication sheet, a price bucket, install position (after the gable row, before the roof), and a Review Log entry naming the tiles that stopped being panels. ⚠ **PLUS THE STRAW ON A DEMOTED TILE** — a gable filler bills straw by its tile volume and should bill none; measured at 1.2lb and 1.3lb on the 16ft Octagon, see the section above. | A part with no price bucket is the `big_header` defect again — and a filler that bills straw is a wrong number on a sheet a shop reads. |
 | **5** | **Re-measure the 225 against the new geometry.** If the PLATE carries the dual bevel, the gable panel's own top plate may not need it — which would retire the dive gate and give him the dual bevel back on the two small panels. | His *"I like this dual bevel with the addition of truss plate"* may be satisfiable rather than traded away. Worth checking, not worth assuming. |
+
+## ✅ AND STRIDE 4's BROWSER CHECK FOUND FOUR THINGS, none of which moves a number
+
+Every one was found by reading the rendered shop packet and Price page, and
+not one of them fails `tsc`, `vitest` or lint. That is the ninth or tenth time
+this repo has recorded that shape, and the two serious ones are both about
+**identity**, which no geometry test can see.
+
+### ⚠⚠ 1. Two different plates wore ONE panel number
+
+`panelKey` is `family|leaf` and nothing else — the index it takes is only a
+fallback for an unnamed instance. The raked plate exports under
+`panelType: "Roof bearing"` on purpose, and `roofBearingFabricationGroups`
+names its own instances exactly `Wall 34 (SE)`. So a wall carrying both a
+LEVEL plate at the eave and a RAKED plate under the roof produced the same key
+twice.
+
+Measured off the rendered packet on the 16ft Octagon:
+
+| wall | before | after |
+|---|---|---|
+| 12 (NE) | `0080` on BOTH | `0080` level, `0081` raked |
+| 34 (SE) | `0084` on BOTH | `0084` level, `0085` raked |
+| 56 (SW) | `0087` on BOTH | `0087` level, `0088` raked |
+| 70 (NW) | `0091` on BOTH | `0091` level, `0092` raked |
+
+`panelKey`'s own doc comment names the consequence — *"a crew would be paid
+once for two panels"* — and `panelNumberKeys`' claim that *"the key count is
+the panel count by construction"* was false by four. Fixed by
+`rakedTrussPlateInstanceName`, which lives in `rakedTrussPlatePlan.ts` so the
+two namings cannot drift apart, with a test pinning that it can never equal
+the level plate's form.
+
+### ⚠⚠ 2. Seven shapes, one sheet name
+
+`panelSheetIdentity`'s own doc comment states the invariant: a sheet's name
+reads *"exactly the fields `groupKeyFor` already splits sheets on, so two
+sheets can never share a name."* This part's key splits on seven numbers and
+its name read ONE of them, rounded to an eighth — so all six sheets of the
+live 16ft Octagon were called `Raked Truss Plate 79.5in`.
+
+**The run length alone cannot separate them, and that is measured.** The
+octagon's shed roof has two runs of 79.50in and four of 79.55in — both print
+`79½"` — and the four differ only in the SIGN of the rake and of the cross
+tilt. So the name carries both signs as words, read off the builder rather
+than invented (`yIn` is measured from the EXTERIOR face, so a positive cross
+rise climbs toward the interior):
+
+```
+Raked Truss Plate 79½" run, falls 18¾", tilts 3⅝" exterior
+Raked Truss Plate 79½" run, falls 18¾", tilts 3⅝" interior
+Raked Truss Plate 79½" run, rises 18¾", tilts 3⅝" interior
+Raked Truss Plate 79½" run, rises 18¾", tilts 3⅝" exterior
+Raked Truss Plate 79½" run, falls 26½"
+Raked Truss Plate 79½" run, rises 26½"
+```
+
+⚠ **The test sweeps the group KEY over both octagon widths and both roof
+forms**, so a future shape the name cannot separate fails the gate instead of
+shipping. Mutation-checked: reverting the name to length-only fails with
+*"shapes: 7, distinct names: 1"* on a 16ft shed.
+
+### ⚠ 3. The building's Timber HP was 44% short
+
+`timberHpTotal` is `computeTimberHpVolume(trussPlateWallLengthTotalIn, …)` —
+the LEVEL plate's cavity, derived from the walls the level plate covers. A
+raked plate leaves the identical 8½in cavity one board higher, along the RAKE,
+and nothing counted it. The Project Summary read **4.69 ft³** where the 16ft
+Octagon actually holds **4.69 + 3.65 = 8.34 ft³** of a material somebody
+orders.
+
+Reported as its own line rather than folded in, which is how
+`roofMaterialNote` already treats the box beam's dense-pack: a figure labelled
+*"(truss plate)"* must not silently include another assembly's fill. It reads
+the FABRICATION GROUPS, one copy per installed plate — a figure derived from a
+wall length cannot know about a facet whose plate was never built.
+
+### ⚠ 4. THREE more stale "2x6" references on the LEVEL plate — and a Review Log entry had been contradicting them since 2026-11-01
+
+The truss plate's exterior member stopped being a 2x6 on 2026-11-01 and
+`buildTrussPlateMembers` has emitted two `2x4`s ever since. The Review Log has
+carried an entry titled *"Truss plate: the exterior wythe member is a 2x4, not
+a 2x6 (Tommy, 2026-11-01)"* the whole time, while three other places went on
+describing the old part:
+
+| where | said |
+|---|---|
+| the weight breakdown on its own fabrication sheet | `Wood (2x4/2x6 + plywood cap)` |
+| the Detail Guide's description | *"2x4 along the interior wythe, 2x6 along the exterior wythe (its own 5.5in width doubles as the Roof tab's truss plate inset)"* |
+| the Timber HP sentence | *"between the 2x4 and 2x6"* |
+
+⚠ **The parenthetical was the worst of them, because it justified a SETTING
+with a member that does not exist.** `trussPlateInsetDefaultIn` is 5.5in
+because Tommy said so — *"default 5.5in inset from flush with the wall's
+exterior/floor-plan line. User-editable per project."* — not because anything
+in the assembly is 5.5in wide. A reader following that reasoning would have
+changed the inset when the member changed. The sheet now says so explicitly.
+
+A fourth was fixed earlier in the same stride (the level plate's own
+fabrication-sheet description). **When a supersession is recorded in the
+Review Log, grep the prose for the superseded part** — the entry does not fix
+the sentences.
+
+### ⚠⚠ 5. AND THE LINT GATE CAUGHT ONE THE BROWSER NEVER WOULD — the first time in this whole queue
+
+`exhaustive-deps` **11 → 12**, which this repo's gate forbids outright. The
+finding:
+
+```
+React Hook useMemo has a missing dependency: 'rakedTrussPlateFabricationGroups'.
+```
+
+It is `exportableAssemblies` — **the app's single list of everything
+fabricated.** The descriptor block was added to the memo's BODY and the
+dependency was never added to its array, so the list would not rebuild when
+the raked plates changed. `shopItemPrice`, the weight totals, the CSV, the
+OBJ, `panelNumbers` and `installSequence` all read that memo, so a roof whose
+pitch or form had moved would go on being priced, weighed, numbered and
+exported **with the previous roof's plates**.
+
+⚠ **No browser check could have found it**, because every reading taken this
+stride was of a freshly drawn building, where a stale memo and a correct one
+agree exactly. It needs a roof EDIT after the first render to diverge. That is
+the precise case AGENTS.md says this gate exists for — *"a warning that cut
+real parts wrong"* — and it is the first time in five strides that a gate beat
+the browser rather than the other way round.
+
+**The lesson is narrow and mechanical: adding a descriptor to
+`toExportableAssemblies` is two edits, and `tsc` only checks one of them.**
+
+### ⚠ And one thing that looked like a defect and was not
+
+`planRakedTrussPlateRuns` on the test's **peaked** 16ft Octagon gives 8 runs in
+4 shapes, with facets `23` and `67` split at the ridge. The live template gives
+6 runs in 6 shapes and splits nothing. That read as a disagreement between the
+app and the module for half an hour. **The template's roof is a SHED**, whose
+seven roofed facets are all distinct and none of which the ridge crosses — and
+the shed's seventh facet correctly gets no plate at all, because its rise above
+the eave is 0 and it has no gable row to stand on. Re-running the probe with
+`form: "shed"` matched the rendered packet facet for facet.
+
+**Reproduce the building before concluding the code is wrong about it.**
 
 ## Order against the existing queue
 

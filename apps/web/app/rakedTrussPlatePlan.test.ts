@@ -21,8 +21,10 @@ import { STARTER_TEMPLATES, footprintForPlan } from "./starterTemplates";
 import {
   MIN_RAKED_TRUSS_PLATE_RUN_IN,
   planRakedTrussPlateRuns,
+  rakedTrussPlateInstanceName,
   rakedTrussPlateMembersFor,
   rakedTrussPlateOptionsFor,
+  rakedTrussPlateShapeName,
   type GableFacetRoofline,
 } from "./rakedTrussPlatePlan";
 
@@ -405,5 +407,105 @@ describe("⚠ a BOX building's plate is untouched — the mitre is all zeros and
     for (const m of members) {
       expect(m.position.trapezoidFarCornersIn, m.memberId).toBeUndefined();
     }
+  });
+});
+
+/**
+ * ⚠⚠ **THE TWO THINGS A SHOP PACKET NEEDS THAT GEOMETRY TESTS CANNOT SEE: a
+ * part's NAME and its IDENTITY.** Both were wrong when stride 4 was first
+ * built, both were found by reading the rendered packet in a browser, and
+ * neither moves a single number — which is why they are pinned here rather
+ * than left to the next reader.
+ */
+describe("a raked plate's name and identity", () => {
+  /**
+   * ⚠ `panelKey` is `family|leaf`. The raked plate exports under
+   * `panelType: "Roof bearing"` — the same family as the LEVEL truss plate —
+   * and `roofBearingFabricationGroups` names its own instances exactly
+   * `Wall 34 (SE)`. Measured 2026-12-07 on the 16ft Octagon: walls 34, 56 and
+   * 70 carry both plates, and `0082`, `0084` and `0086` were each stamped on
+   * two different boards.
+   */
+  it("never names an instance what the LEVEL truss plate names its own", () => {
+    for (const [wallId, direction] of [
+      ["34", "SE"],
+      ["01", "N"],
+      ["70", "NW"],
+    ] as const) {
+      /* The level plate's form, from `roofBearingFabricationGroups`. If that
+         call site ever changes shape this literal is what has to be updated,
+         and a reader meeting a failure here is being told to go look at it. */
+      const levelPlateName = `Wall ${wallId} (${direction})`;
+      expect(rakedTrussPlateInstanceName(wallId, direction, 0, 1)).not.toBe(levelPlateName);
+      expect(rakedTrussPlateInstanceName(wallId, direction, 0, 2)).not.toBe(levelPlateName);
+      expect(rakedTrussPlateInstanceName(wallId, direction, 1, 2)).not.toBe(levelPlateName);
+    }
+  });
+
+  it("gives a split facet's two runs different names", () => {
+    expect(rakedTrussPlateInstanceName("23", "E", 0, 2)).not.toBe(
+      rakedTrussPlateInstanceName("23", "E", 1, 2),
+    );
+  });
+
+  /**
+   * ⚠⚠ **DISTINCT SHAPES MUST GET DISTINCT NAMES — `panelSheetIdentity`'s
+   * own stated invariant, which this part broke six ways.** A sheet's name
+   * has to read the fields its group key splits on; this one read the run
+   * length alone, rounded to an eighth, and the 16ft Octagon's shed roof has
+   * two runs of 79.50in and four of 79.55in.
+   *
+   * The sweep is over the group KEY the app builds, so it fails if a future
+   * shape slips past the name rather than waiting to be noticed on paper.
+   */
+  for (const widthFt of [16, 32]) {
+    for (const form of ["peaked", "shed"] as const) {
+      it(`Octagon ${widthFt}ft, ${form} — one name per distinct plate shape`, () => {
+        const nameByKey = new Map<string, string>();
+        for (const facet of octagonFacets(widthFt, form)) {
+          for (const run of planRakedTrussPlateRuns(facet)) {
+            const shape = {
+              lengthIn: run.toXIn - run.fromXIn,
+              riseIn: run.rightTopIn - run.leftTopIn,
+              crossRiseIn: run.crossRiseIn,
+            };
+            const m = run.planMitre;
+            /* The same key `rakedTrussPlateFabricationGroups` splits sheets
+               on — length, signed rise, cross rise and all four mitre
+               pull-backs. */
+            const key = [
+              shape.lengthIn.toFixed(3),
+              shape.riseIn.toFixed(3),
+              shape.crossRiseIn.toFixed(3),
+              m.startExtIn.toFixed(3),
+              m.startIntIn.toFixed(3),
+              m.endExtIn.toFixed(3),
+              m.endIntIn.toFixed(3),
+            ].join("|");
+            nameByKey.set(key, rakedTrussPlateShapeName(shape, "imperial"));
+          }
+        }
+        expect(nameByKey.size).toBeGreaterThan(0);
+        const names = [...nameByKey.values()];
+        /* ⚠ Asserted as the SET size against the KEY count, so the failure
+           message names how many shapes are sharing a sheet name rather than
+           just saying two strings matched. */
+        expect(new Set(names).size, `shapes: ${nameByKey.size}, distinct names: ${new Set(names).size}\n${names.join("\n")}`).toBe(
+          nameByKey.size,
+        );
+      });
+    }
+  }
+
+  it("says which way the rake and the cross tilt go, in words", () => {
+    const base = { lengthIn: 79.55, riseIn: 18.75, crossRiseIn: 3.653 };
+    expect(rakedTrussPlateShapeName(base, "imperial")).toContain("rises");
+    expect(rakedTrussPlateShapeName(base, "imperial")).toContain("interior");
+    expect(rakedTrussPlateShapeName({ ...base, riseIn: -18.75 }, "imperial")).toContain("falls");
+    /* ⚠ A POSITIVE cross rise climbs toward the interior because `yIn` is
+       measured from the EXTERIOR face — see `rakedTrussPlateShapeName`. */
+    expect(rakedTrussPlateShapeName({ ...base, crossRiseIn: -3.653 }, "imperial")).toContain("exterior");
+    expect(rakedTrussPlateShapeName({ ...base, crossRiseIn: 0 }, "imperial")).not.toContain("tilts");
+    expect(rakedTrussPlateShapeName({ ...base, riseIn: 0 }, "imperial")).toContain("level");
   });
 });

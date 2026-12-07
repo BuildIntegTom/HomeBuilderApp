@@ -2233,3 +2233,56 @@ standard width returns `["stud_centre_1_exterior x nailer"]`, and every width
 returns `[]` with the toggle off, which is the app's default. No test swept
 that toggle. Filed as its own task; the toggle being off by default is the
 only reason no shipped building has it.
+
+## ⚠⚠ THE GATE CAUGHT A REAL ONE, and the browser could not have (2026-12-07)
+
+**The raked truss plate's stride 4 (price, weight, sheets, install order,
+Review Log): ZERO delta after a +1 on a BANNED rule that was diagnosed and
+FIXED rather than recorded.** Final: **123 problems**, every rule
+byte-identical to the stride-3 run (`preserve-manual-memoization` 91,
+`exhaustive-deps` 11, `refs` 2, `set-state-in-effect` 4,
+`no-unescaped-entities` 15), stderr the one benign Babel note.
+
+⚠ **The first run read `exhaustive-deps` 11 → 12**, and this file forbids that
+rule rising at all. The finding:
+
+```
+React Hook useMemo has a missing dependency: 'rakedTrussPlateFabricationGroups'.
+```
+
+It is **`exportableAssemblies`** — the app's single list of everything
+fabricated. A `toExportableAssemblies({...})` block had been added to the
+memo's BODY and its groups never added to the memo's DEPENDENCY ARRAY.
+
+⚠⚠ **THAT IS A LIVE STALENESS BUG, not a lint nit, and this is the gate's
+own stated reason for existing** — *"a warning that cut real parts wrong."*
+`shopItemPrice`, the weight totals, the CSV, the OBJ, `panelNumbers` and
+`installSequence` all read that one memo, so a roof whose pitch or form had
+moved would still be priced, weighed, **numbered** and exported with the
+PREVIOUS roof's plates.
+
+⚠ **No browser check could have found it, and five were run.** Every reading
+that stride was of a freshly drawn building, where a stale memo and a correct
+one agree exactly — it takes a roof EDIT after the first render to diverge.
+This file's running tally is of the gate MISSING what the browser found; this
+is the other direction, and the two failure modes are complementary rather
+than redundant. **A fresh draw cannot test a dependency array.**
+
+⚠ **The transferable rule is mechanical: adding a pipeline to the export seam
+is TWO edits and `tsc` only checks one.** The descriptor goes in the body, the
+groups go in the array. Grep the memo's dep list whenever you add to its body.
+
+⚠ **THREE NEW `useMemo`s IN THIS STRIDE COST ZERO** —
+`rakedTrussPlateFabricationGroups` (deps `[footprint, roofEnabled,
+gableRowTopMode, gableRooflineByWallId, gableTilesByWallId, thicknessIn]`),
+`rakedTrussPlateTimberHpTotal` (one dep) and the Review Log entries memo. The
+2026-11-15 rule holding yet again: **the cost is one per ALREADY-FLAGGED value
+a dep array touches, and nothing for the memo itself.** Adding `unitSystem` to
+the document-page memo's array was likewise free, and it was REQUIRED — the
+page index now reads a unit-formatted name, so leaving it out would have raised
+`exhaustive-deps` a second time.
+
+⚠ **And the message-level diff again reported +1/−1 on a verified zero
+delta**, both rows the same `preserve-manual-memoization` text one column
+apart — the code-frame gutter re-padding this file already documents. **Per-rule
+counts first; the message diff only to attribute a count that actually moved.**
