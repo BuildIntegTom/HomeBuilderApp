@@ -662,6 +662,7 @@ import { NAMED_PANEL_TYPE_COLORS, PANEL_TYPE_LABELS } from "./panelColors";
    and the band colour, all from `panelColors.ts`. See that module's own doc
    comment for why the name is never stored and why the type blocks are gone. */
 import { comparePanelSheets, distinctPanelName, panelSheetAccentColor, type PanelSheetIdentity } from "./panelSheetIdentity";
+import type { GableFacetRoofline } from "./rakedTrussPlatePlan";
 import ProjectSummaryPage from "./ProjectSummaryPage";
 import { SectionSurfaceProvider, type SectionSurfaceValue } from "./SectionSurfaceContext";
 import { hostSurfaceForSection, unreachableSections, type EditorSurface } from "./sectionSurfaces";
@@ -8716,6 +8717,47 @@ export default function LayoutEditor() {
    */
   const gableWallRoofTops = gableRoofTops.tops;
   const gableCrossRiseInByWallId = gableRoofTops.crossRiseInByWallId;
+
+  /**
+   * ⚠⚠ **THE ROOFLINE THE RAKED TRUSS PLATE LIES ON — one record per
+   * mitred gable facet, and the RIDGE CROSSING is why it is not two numbers.**
+   *
+   * The plate is his spine over the gable row (*"run wild wherever they
+   * go"*), and it lies on the roof's underside. On a facet the roof falls
+   * straight across, that is a line between the wall's two corners. On a
+   * facet the RIDGE crosses it is not: measured 2026-12-07 on the peaked
+   * 16ft Octagon, facets `23` and `67` have both corners **18.75in** above
+   * the eave and their ridge **32.00in** over the middle, so a plate drawn
+   * corner to corner is dead level and dives **13.25in** below the roof.
+   * `planRakedTrussPlateRuns` splits it; this record is what it reads.
+   *
+   * ⚠ **It is the ROOFLINE, not the gable tiles.** A tile's stored edges are
+   * the roof's underside everywhere except on a COLUMN tile, whose top is
+   * flat and dropped below the roofline on purpose — and a column tile is
+   * exactly what sits at a ridge crossing, i.e. on the only facets that need
+   * splitting.
+   */
+  const gableRooflineByWallId = useMemo(() => {
+    const out: Record<string, GableFacetRoofline> = {};
+    if (!footprint || !gableRoofTops.tops) return out;
+    for (const [wallId, top] of gableRoofTops.tops) {
+      const wall = footprint.walls.find((w) => w.id === wallId);
+      if (!wall) continue;
+      out[wallId] = {
+        lengthIn: wall.lengthFt * 12,
+        startAboveEaveIn: top.startAboveEaveIn,
+        endAboveEaveIn: top.endAboveEaveIn,
+        ridge: top.ridgeCrossing,
+        crossRiseIn: top.crossRiseIn,
+        /* ⚠ The SAME call `gablePlanMitreByTile` makes for the tile below
+           this plate. Both read the wall's mitre and take their own span's
+           share of it, so the plate and the row cannot disagree about a
+           corner — see `RakedTrussPlateRun.planMitre`. */
+        planMitre: wallPlanMitreForPanelsIn(footprint, wall, thicknessIn),
+      };
+    }
+    return out;
+  }, [footprint, gableRoofTops, thicknessIn]);
 
   const gableProfilePointsFor = (wall: Wall): RoofProfilePoint[] => {
     const wallLengthIn = wall.lengthFt * 12;
@@ -21555,6 +21597,7 @@ export default function LayoutEditor() {
                      so it gets the "closes over the roof" answer rather than
                      the raw setting — a mitered row bears the roof instead. */
                   gableRowTopMode={gableRowTopMode}
+                  gableRooflineByWallId={gableRooflineByWallId}
                   roofGableEndInsetIn={deckPanelTakeoffInput.roofGableEndInsetIn}
                   roofForm={deckPanelTakeoffInput.roofForm}
                   roofDeckSolid={showRoofDeck3DSolid}
@@ -21676,6 +21719,7 @@ export default function LayoutEditor() {
               roofForm={deckPanelTakeoffInput.roofForm}
               roofGableEndInsetIn={deckPanelTakeoffInput.roofGableEndInsetIn}
               gableRowTopMode={gableRowTopMode}
+                  gableRooflineByWallId={gableRooflineByWallId}
               crossTiltWallIds={crossTiltWallIds}
               /* ⚠ The Bale Foundation's framing — the same omission as the
                  decks above, and the live view's own values verbatim. */

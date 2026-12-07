@@ -243,6 +243,58 @@ task and left to stride 4**, which already owns price and weight: fixing it
 means touching the weight pipeline, and that moves totals on every building
 and wants its own measurement rather than riding along here.
 
+## ✅ AND STRIDE 3's AUDIT FOUND THE CORNER — 99.51in² per corner, which is the row's own number
+
+The plate is the first part this app places per **FACET** rather than per
+panel, and on a mitred shape that is a new way to be wrong.
+`overlappingMemberPairs` asks whether two members of ONE panel share a volume;
+it has never been able to ask it of two PANELS. `panelPlanMitre`'s own doc
+comment says so outright about the gable row and leaves the note behind.
+
+**Measured on the peaked 16ft Octagon:** consecutive wall axes meet at a
+shared corner point — `gap=0.000in`, turn 45° — and every wall's run spans its
+full axis length. So a plate that runs to its own facet's end runs to the
+point its neighbour's plate also runs to.
+
+| | overlapping pairs | shared plan area |
+|---|---|---|
+| plate without the mitre | 4 | **398.06in²** (99.51 each) |
+| plate with the mitre | **0** | **0.00in²** |
+
+⚠ **99.51in² is not a new number — it is `t² × tan(22.5°)`, the figure
+`panelPlanMitre` recorded for the gable row in 2026-11-16.** The plate is the
+same shape one board higher, so it shares exactly the same area. That is also
+what validates the measurement: the audit runs the known answer FIRST, with
+the mitre suppressed, and a transform with the inward normal flipped or the
+depth face confused would not land on it.
+
+⚠ **His rule settled which pieces follow the angle, and the plate is the
+cleanest case it has.** *"Sheets and plates follow it; the sticks stay square
+and slide inboard until they clear."* `buildRakedTrussPlateMembers` emits one
+`skin` and two `plate` and **nothing else** — no end posts — so all three take
+the cut, nothing slides, and `mitrePanelMembersInPlan` returns zero refusals
+on every facet of both octagons at both roof forms. The `plate` branch of that
+pass was explicitly kept for a family like this one, after a gable panel's own
+plates turned out not to reach their ends.
+
+The figures match that doc comment to the digit: pull-back **6.4203in** at the
+interior face, the exterior 2x4 (0–3½in deep) cut **0 → 1.450in**, the
+interior one (12–15½in deep) cut **4.971 → 6.420in**.
+
+⚠ **A ridge seam is NOT a corner and must stay square.** On the two
+ridge-crossing facets the mitre lands only on each run's OUTER end; both runs
+read `0.0000` at the ridge, because two runs on one facet butt in plane rather
+than turning a corner. `panelPlanMitreForSpan` answers this — the same call
+the gable tile below the plate makes, on the same wall mitre, which is what
+stops the plate and the row disagreeing about one corner.
+
+⚠ **One banned lint rise, and it was this stride's own doing.**
+`exhaustive-deps` 0 → 1 on `Building3DView`: hoisting `gableEaveHeightIn` to
+component scope left `roofBaseHeightIn`, `roofEnabled` and
+`sharedRoofBearingHeightIn` in `gableRenderData`'s dep array with the body no
+longer reading any of them. Dropped. **The rule caught a stale dep array, not
+a missing one — the direction this gate usually fires in is the other one.**
+
 ## Strides
 
 | # | what | why it is first |
@@ -250,7 +302,7 @@ and wants its own measurement rather than riding along here.
 | ~~**0**~~ | ✅ **DONE 2026-12-07 — measured, and it found a third reader of the flag.** 67 of 102 members at 4:12, on 7 of 8 walls, deepest exactly the lift. See the section above. | A plan built on an unmeasured claim is the fault this repo keeps recording. It paid for itself: the reading was right AND there was a live defect under it. |
 | **1** | **The plate as a part.** `buildRakedTrussPlateMembers` in `panel-catalog` — two flat unripped 2x4s on the two wythes, 3/4in ply, Timber HP between, carrying the dual bevel from `gableCrossRiseInByWallId`. Tests: assembly is 2 1/4in PERPENDICULAR (`2.25 * hypot/12` plumb), overlap audit clean, long points and run-wild ends on the sheet. | A part with its own tests before any wiring. Mirrors `trussPlateMembers.ts`, which is the level version of the same assembly. |
 | ~~**2**~~ | ✅ **DONE 2026-12-07.** **The gable row stops under the plate, on a MITRED shape.** One `GableRowTopMode` replaces a boolean that had grown a third case; the misleading `gableEndsFullHeight` prop is renamed; the FOURTH reader (`gablePeakRooflineBelowTopIn`) is fixed with it. ✅ **MEASURED FIRST: 6 tiles of 160, all octagon, 3.65in -> 1.28in against a 1.5in minimum.** The demotion needed no new code — `tooShortToBuild` already reads the applied lift. Chip 2's Review Log entry rode along in the same pass, so `page.tsx`'s 14-minute lint gate was paid once. | This is the behaviour change. Its blast radius got measured, not discovered — and the measurement overturned stride 0's headline. |
-| **3** | **The plate bears, and the roof bears on it.** Place the plate on the gable row; roof anchor untouched. Full-building overlap audit. | The join, which is where both of this repo's last two roof defects lived. |
+| ~~**3**~~ | ✅ **DONE 2026-12-07.** **The plate bears, and the roof bears on it.** Placed per FACET on the gable row, split at a ridge crossing, roof anchor untouched. ⚠ **The audit found a real one that nothing in this app could have reported: two facets' plates shared 99.51in² of plan area at every octagon corner** — the plate reaches its facet's end and so does its neighbour's. Fixed with the mitre the row below it already takes. | The join, which is where both of this repo's last two roof defects lived — and it was again. |
 | **4** | **Price, weight, sheets, install order, Review Log.** New shop item and fabrication sheet, a price bucket, install position (after the gable row, before the roof), and a Review Log entry naming the tiles that stopped being panels. ⚠ **PLUS THE STRAW ON A DEMOTED TILE** — a gable filler bills straw by its tile volume and should bill none; measured at 1.2lb and 1.3lb on the 16ft Octagon, see the section above. | A part with no price bucket is the `big_header` defect again — and a filler that bills straw is a wrong number on a sheet a shop reads. |
 | **5** | **Re-measure the 225 against the new geometry.** If the PLATE carries the dual bevel, the gable panel's own top plate may not need it — which would retire the dive gate and give him the dual bevel back on the two small panels. | His *"I like this dual bevel with the addition of truss plate"* may be satisfiable rather than traded away. Worth checking, not worth assuming. |
 

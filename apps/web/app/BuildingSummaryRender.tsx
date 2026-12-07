@@ -11,6 +11,7 @@ import type {
 } from "@building-integrity/panel-catalog";
 import Building3DView, { type InteriorBearingWallsByWallId } from "./Building3DView";
 import type { GableRowTopMode } from "./gableProfilePoints";
+import type { GableFacetRoofline } from "./rakedTrussPlatePlan";
 import type { MidWallBeam } from "./midWallBeam";
 import type { SpanningHeader } from "./spanningHeader";
 
@@ -85,6 +86,13 @@ export interface BuildingSummaryRenderProps {
   /** Where a gable row's top stops — forwarded so the rows the summary
    *  already drew still meet the deck it now draws above them. */
   gableRowTopMode?: GableRowTopMode;
+  /** The roofline each mitred gable facet's raked truss plate lies on —
+   *  forwarded for the same reason as everything else in this interface:
+   *  this component spreads `{...props}` into `Building3DView`, so a prop
+   *  missing here is a part the printed proposal's picture never draws.
+   *  See this file's own note on the decks, which went unforwarded for
+   *  months exactly that way. */
+  gableRooflineByWallId?: Record<string, GableFacetRoofline>;
   crossTiltWallIds?: Set<string>;
   /* ⚠ **THE BALE FOUNDATION — THE SAME OMISSION, FOUND BY DIFFING THE TWO
      CALL SITES.** The live view takes six props that draw the Bale

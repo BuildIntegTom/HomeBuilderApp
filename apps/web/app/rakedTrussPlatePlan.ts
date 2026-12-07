@@ -1,0 +1,169 @@
+import {
+  type PanelMember,
+  type PanelPlanMitre,
+  type PlanMitreRefusal,
+  type RakedTrussPlateOptions,
+  buildRakedTrussPlateMembers,
+  mitrePanelMembersInPlan,
+  panelPlanMitreForSpan,
+} from "@building-integrity/panel-catalog";
+
+/**
+ * ⚠⚠ **A FACET'S ROOFLINE IS NOT ALWAYS ONE STRAIGHT LINE, so the raked
+ * truss plate is not always one board run.**
+ *
+ * The plate lies on the roof's underside along a gable facet — his
+ * *"run wild wherever they go"* — and `buildRakedTrussPlateMembers` lays ONE
+ * plane per call, from a left top to a right top. That is right for a facet
+ * the roof falls straight across, and wrong for a facet the RIDGE crosses:
+ * measured 2026-12-07 on the peaked 16ft Octagon, facets `23` and `67` have
+ * both corners at **18.75in** above the eave and their ridge at **32.00in**
+ * over the middle. A single run between the corners would be dead level and
+ * would dive **13.25in** below the roof it is supposed to carry.
+ *
+ * So the roofline is walked as a POLYLINE and a run is emitted per straight
+ * stretch of it.
+ *
+ * ⚠ **The dip is the ROOF'S, so one number covers the whole building.** Each
+ * half of a ridge-crossing facet measured exactly **4.00/12** with no cross
+ * rise, and every chamfer facet measured rake 0.2357 plus a 3.653in cross
+ * rise over the 15.5in depth — which recombine, through
+ * `slopedPlaneDipRad`, to that same 4:12. The plate therefore costs
+ * **2.3717in of plumb height on every facet and every half** of both
+ * octagons, which is exactly what `gableRowTopOffsetIn` drops the row by.
+ * The junction is flush by construction rather than by two pieces of
+ * trigonometry agreeing, which is this repo's own rule for it.
+ */
+export interface RakedTrussPlateRun {
+  /** Along the wall, in the gable row's own frame — `x = 0` is the wall's
+   *  START corner, the same origin `computeGableTiledRow` tiles from. */
+  fromXIn: number;
+  toXIn: number;
+  /** The roof's UNDERSIDE above the eave at each end, at the exterior depth
+   *  face. This is the plate's TOP, which is what the roof panels land on. */
+  leftTopIn: number;
+  rightTopIn: number;
+  /** The facet's second bevel, forwarded unchanged — see
+   *  `gableCrossRiseInByWallId`. Zero on a facet that runs straight down the
+   *  roof's fall, and zero on a ridge-crossing one, where the roofline turns
+   *  in PLAN rather than across the depth. */
+  crossRiseIn: number;
+  /**
+   * ⚠⚠ **THIS RUN'S SHARE OF ITS FACET'S PLAN MITRE — and without it two
+   * octagon facets' plates occupy the same wood.**
+   *
+   * Measured 2026-12-07 on the peaked 16ft Octagon: consecutive wall axes
+   * meet at a shared corner point (gap 0.000in) and every wall's run spans
+   * its full axis length, so a plate that reaches its own facet's end
+   * reaches the point its neighbour's plate also reaches. `panelPlanMitre`'s
+   * own doc comment already measured what that costs on the row below —
+   * the two runs **share t² × tan(22.5°) = 99.51 in² of plan area at every
+   * one of the eight corners** — and the plate is the same shape one board
+   * higher.
+   *
+   * ⚠ **Every member the plate emits takes the cut, which makes this the
+   * cleanest case the mitre pass has.** `roleTakesTheCut` passes `skin` and
+   * `plate`, and `buildRakedTrussPlateMembers` emits exactly one skin and
+   * two plates — no end posts, so nothing has to slide and nothing can be
+   * refused for want of room. That is the family the `plate` branch was
+   * explicitly kept for when a gable panel's own plates turned out not to
+   * reach their ends.
+   *
+   * ⚠ **It is the SAME wall mitre the gable tile below it reads, through the
+   * same `panelPlanMitreForSpan`.** Deriving it twice is what would let the
+   * plate and the row disagree about one corner.
+   */
+  planMitre: PanelPlanMitre;
+}
+
+export interface GableFacetRoofline {
+  /** The wall's own run, which is the row's tiling length. */
+  lengthIn: number;
+  startAboveEaveIn: number;
+  endAboveEaveIn: number;
+  /** Where the ridge crosses this facet, from its start corner — see
+   *  `WallRoofTop.ridgeCrossing`. Null on a shed and on any facet the ridge
+   *  does not reach. */
+  ridge: { atIn: number; aboveEaveIn: number } | null;
+  crossRiseIn: number;
+  /** The WALL's plan mitre, from `wallPlanMitreForPanelsIn` — all zeros on
+   *  every right-angled building. Each run takes only its own share of it;
+   *  see `RakedTrussPlateRun.planMitre`. */
+  planMitre: PanelPlanMitre;
+}
+
+/** Below this a run is a sliver nobody can cut, and emitting it would put two
+ *  plate ends inside each other at the ridge. The ridge of every shape this
+ *  app can draw lands near the middle of its facet, so this is a guard. */
+export const MIN_RAKED_TRUSS_PLATE_RUN_IN = 1;
+
+/**
+ * One run per straight stretch of a facet's roofline, start to end.
+ *
+ * ⚠ **It reads the ROOFLINE, not the gable tiles.** A tile's stored edge
+ * heights are the roof's underside everywhere EXCEPT on a column tile, whose
+ * top is deliberately flat and dropped below the roofline by
+ * `COLUMN_TOP_DROP_IN` with the ridge carried separately in `apexHeightIn`.
+ * Walking the tiles would therefore lay the plate on the column's dropped
+ * top on exactly the facets that need splitting — the ridge-crossing ones,
+ * which are where a column tile is.
+ */
+export function planRakedTrussPlateRuns(facet: GableFacetRoofline): RakedTrussPlateRun[] {
+  const { lengthIn, startAboveEaveIn, endAboveEaveIn, ridge, crossRiseIn, planMitre } = facet;
+  if (!(lengthIn > 0)) return [];
+  const stations: { atIn: number; aboveEaveIn: number }[] = [{ atIn: 0, aboveEaveIn: startAboveEaveIn }];
+  if (ridge !== null && ridge.atIn > 0 && ridge.atIn < lengthIn) {
+    stations.push({ atIn: ridge.atIn, aboveEaveIn: ridge.aboveEaveIn });
+  }
+  stations.push({ atIn: lengthIn, aboveEaveIn: endAboveEaveIn });
+  const runs: RakedTrussPlateRun[] = [];
+  for (let i = 0; i + 1 < stations.length; i += 1) {
+    const a = stations[i]!;
+    const b = stations[i + 1]!;
+    if (b.atIn - a.atIn < MIN_RAKED_TRUSS_PLATE_RUN_IN) continue;
+    runs.push({
+      fromXIn: a.atIn,
+      toXIn: b.atIn,
+      leftTopIn: a.aboveEaveIn,
+      rightTopIn: b.aboveEaveIn,
+      crossRiseIn,
+      planMitre: panelPlanMitreForSpan(planMitre, a.atIn, b.atIn, lengthIn),
+    });
+  }
+  return runs;
+}
+
+/** A run turned into the builder's own options. Separate so a caller that
+ *  only wants the geometry (the overlap audit, a takeoff) does not have to
+ *  know the builder's argument names. */
+export function rakedTrussPlateOptionsFor(run: RakedTrussPlateRun, depthIn: number): RakedTrussPlateOptions {
+  return {
+    lengthIn: run.toXIn - run.fromXIn,
+    depthIn,
+    leftTopIn: run.leftTopIn,
+    rightTopIn: run.rightTopIn,
+    crossRiseIn: run.crossRiseIn,
+  };
+}
+
+/**
+ * ⚠ **A RUN'S FINISHED MEMBERS — build, then cut to the mitre, in one
+ * place.** Every consumer goes through here (the 3D views today, the takeoff
+ * and the fabrication sheet next) so none of them can draw, price or cut a
+ * plate that still overlaps its neighbour at a corner. A caller that built
+ * the members itself and forgot the second half is the failure this function
+ * exists to make impossible.
+ *
+ * Refusals are returned rather than thrown. They are empty on every shape
+ * this app can draw — all three members take the cut — and a caller that
+ * ignores them would be hiding wood in two places, which is why they are in
+ * the signature at all.
+ */
+export function rakedTrussPlateMembersFor(
+  run: RakedTrussPlateRun,
+  depthIn: number,
+): { members: PanelMember[]; refusals: PlanMitreRefusal[] } {
+  const options = rakedTrussPlateOptionsFor(run, depthIn);
+  const whole = buildRakedTrussPlateMembers(options);
+  return mitrePanelMembersInPlan(whole, options.lengthIn, depthIn, run.planMitre);
+}

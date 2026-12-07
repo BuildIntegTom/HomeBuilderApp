@@ -33,6 +33,7 @@ import { resolveSpanningHeaderHeightIn, spanningHeadersToGeometry, wallBandGeome
 import { NAMED_PANEL_TYPE_COLORS } from "./panelColors";
 import { resolveBracedStyle } from "./bracedStyle";
 import { gableTileRoofTopLiftIn, gableWindowCapHeightsIn, gableWindowFit, type GableRowTopMode } from "./gableProfilePoints";
+import { planRakedTrussPlateRuns, rakedTrussPlateMembersFor, type GableFacetRoofline } from "./rakedTrussPlatePlan";
 import { computeCrossTiltTakeoff } from "./crossTiltTakeoff";
 import { computeRingRoofTakeoff } from "./ringRoofTakeoff";
 import { standardPanelMembersFor, withSeamStuds } from "./standardPanelMembers";
@@ -138,6 +139,9 @@ const EMPTY_ID_SET: Set<string> = new Set();
  *  literal in the parameter list changes identity on every render and would
  *  invalidate the gable memo each time. */
 const EMPTY_GABLE_CROSS_RISE_BY_WALL_ID: Record<string, number> = {};
+/** Same reason as the record above it: a fresh `{}` in a default argument is
+  * a new identity every render, and would re-place every truss plate. */
+const EMPTY_GABLE_ROOFLINE_BY_WALL_ID: Record<string, GableFacetRoofline> = {};
 const EMPTY_GABLE_PLAN_MITRE_BY_TILE: Record<string, PanelPlanMitre> = {};
 const EMPTY_WALL_PLAN_MITRE_BY_WALL_ID: Record<string, PanelPlanMitre> = {};
 const EMPTY_SEAM_STUD_XS_BY_WALL_ID: Record<string, number[][]> = {};
@@ -974,6 +978,18 @@ interface Building3DViewProps {
    */
   gableRowTopMode?: GableRowTopMode;
   /**
+   * ⚠⚠ **The roofline each mitred gable facet's RAKED TRUSS PLATE lies
+   * on** — his spine over the gable row, 2026-12-07. Keyed by wall id, and
+   * only non-empty on a mitred shape, which is the only place
+   * `gableRowTopMode` is `under-truss-plate` and so the only place the row
+   * leaves a band for the plate to sit in.
+   *
+   * ⚠ A facet the RIDGE crosses needs TWO plate runs — see
+   * `planRakedTrussPlateRuns` — which is why this carries the crossing
+   * rather than only the two corner heights.
+   */
+  gableRooflineByWallId?: Record<string, GableFacetRoofline>;
+  /**
    * ⚠ How far each roof plane pulls BACK from the plan's edge at the two
    * gable ends — the gable walls' own depth, or 0.
    *
@@ -1595,6 +1611,7 @@ export default function Building3DView({
   maxPanelHeightIn,
   thicknessIn,
   gableRowTopMode = "at-roofline",
+  gableRooflineByWallId = EMPTY_GABLE_ROOFLINE_BY_WALL_ID,
   roofGableEndInsetIn = 0,
   girtStyle = LEGACY_GIRT_STYLE,
   includeNailer,
@@ -1991,6 +2008,12 @@ export default function Building3DView({
   // `roofEnabled`.
   const sharedRoofBearingHeightIn = computeSharedRooflineBearingHeightIn();
 
+  /** The gable row's own base — hoisted out of `gableRenderData` on
+   *  2026-12-07 so the RAKED TRUSS PLATE anchors at exactly the height the
+   *  row it sits on does. Two copies of this expression would be two
+   *  anchors that agree until one of them is edited. */
+  const gableEaveHeightIn = roofBaseHeightIn + (roofEnabled ? sharedRoofBearingHeightIn : 0);
+
   // Real per-wall Gable End Panel tiles (page.tsx's own `gableTilesByWallId`
   // — the same data the Panel Fabrication pages use). Each tile sits on TOP
   // of the roof-bearing member (when one exists), not at the raw eave line,
@@ -2006,7 +2029,6 @@ export default function Building3DView({
     // would offset every gable panel's own LOCAL geometry by the roof-
     // bearing member's thickness, even though gableBaseYFt (the group's
     // own world-space anchor) already accounts for it correctly.
-    const gableEaveHeightIn = roofBaseHeightIn + (roofEnabled ? sharedRoofBearingHeightIn : 0);
     const gableBaseYFt = gableEaveHeightIn / IN_PER_FT;
     const result: {
       wallId: string;
@@ -2350,7 +2372,72 @@ export default function Building3DView({
       });
     }
     return result.map((r) => ({ ...r, anchorYFt: gableBaseYFt }));
-  }, [footprint, gableRowTopMode, gableCrossRiseInByWallId, gablePlanMitreByTile, gableTilesByWallId, roofBaseHeightIn, roofEnabled, roofPitchIn12, sharedRoofBearingHeightIn, thicknessIn, includeNailer, girtStyle, jackStudConfig]);
+  }, [footprint, gableEaveHeightIn, gableRowTopMode, gableCrossRiseInByWallId, gablePlanMitreByTile, gableTilesByWallId, roofPitchIn12, thicknessIn, includeNailer, girtStyle, jackStudConfig]);
+
+  /**
+   * ⚠⚠ **THE RAKED TRUSS PLATE, PLACED — his spine over the gable row.**
+   *
+   * > *"a 2x4 above the outer wythe and a 2x4 above the interior wythe both
+   * > laying flat with a 3/4-in piece of plywood on top ... they just simply
+   * > are slanted lined up flush where they meet the panel and then run wild
+   * > wherever they go. At the top of the 3/4 in member of the truss plate
+   * > may lie the roof panels."* — Tommy, 2026-12-07
+   *
+   * Per FACET, not per panel, which is `rakedTrussPlateMembers`' own
+   * convention and the level plate's: *"run wild wherever they go"* plus
+   * *"a spine holding all of the panels together"* means the plate's length
+   * is the wall's run.
+   *
+   * ⚠ **THE ROOF DOES NOT MOVE.** The plate occupies the band the gable row
+   * gave up in `gableRowTopMode === "under-truss-plate"`, and its TOP face is
+   * the roof's underside. Both sides read `rakedTrussPlatePlumbHeight*` for
+   * the same plane, so the junction is flush by construction rather than by
+   * two pieces of trigonometry agreeing — measured 2026-12-07 at **2.3717in
+   * on every facet and every ridge half of both octagons**, because the plane
+   * is the roof and the roof is one pitch.
+   *
+   * ⚠ **Anchored at the EAVE**, like every gable tile, because the run's
+   * `leftTopIn`/`rightTopIn` are heights above it.
+   *
+   * ⚠ **Drawn as real boards in BOTH views on purpose.** A simplified box
+   * is drawn from a flat bottom and a sloped top; this assembly's bottom
+   * rakes too, so a box would misreport the one face that matters — the
+   * gable row's top, which is what it lands on. Three boards per run is not
+   * what the simplified view exists to avoid.
+   */
+  const rakedTrussPlateRenderData = useMemo(() => {
+    const out: {
+      wallId: string;
+      runIndex: number;
+      anchorX: number;
+      anchorZ: number;
+      rotationRad: number;
+      members: PanelMember[];
+    }[] = [];
+    if (!footprint || !roofEnabled || gableRowTopMode !== "under-truss-plate") return out;
+    for (const [wallId, facet] of Object.entries(gableRooflineByWallId)) {
+      /* ⚠ No row, no plate. A facet whose roofline is shorter than a
+         buildable tile gets no gable row at all (`tallerAboveEaveIn >
+         GABLE_PANEL_MIN_HEIGHT_IN`), and a plate spanning thin air above a
+         plain wall is worse than none. */
+      if (!(gableTilesByWallId[wallId]?.length ?? 0)) continue;
+      const wall = footprint.walls.find((w) => w.id === wallId);
+      if (!wall) continue;
+      const axis = wallAxis(footprint, wall);
+      planRakedTrussPlateRuns(facet).forEach((run, runIndex) => {
+        const offsetFt = run.fromXIn / IN_PER_FT;
+        out.push({
+          wallId,
+          runIndex,
+          anchorX: axis.startXFt + axis.dirX * offsetFt,
+          anchorZ: axis.startZFt + axis.dirZ * offsetFt,
+          rotationRad: axis.rotationRad,
+          members: rakedTrussPlateMembersFor(run, thicknessIn).members,
+        });
+      });
+    }
+    return out;
+  }, [footprint, roofEnabled, gableRowTopMode, gableRooflineByWallId, gableTilesByWallId, thicknessIn]);
   /* ⚠ `standardWidthIn` left this dep list on 2026-11-15: it was read only
      by the `computeOpeningGeometry` call a gable window used to make to
      find its sill run, and a gable window has no sill. */
@@ -3950,6 +4037,15 @@ export default function Building3DView({
               </group>
             ),
           )}
+          {rakedTrussPlateRenderData.map(({ wallId, runIndex, anchorX, anchorZ, rotationRad, members }) => (
+            <group
+              key={`rakedplate-${wallId}-${runIndex}`}
+              position={[anchorX, gableEaveHeightIn / IN_PER_FT, anchorZ]}
+              rotation={[0, -rotationRad, 0]}
+            >
+              <PanelMembersGroup members={members} />
+            </group>
+          ))}
           {roofBearingRenderData.map(({ wallId, segmentIndex, anchorX, anchorZ, anchorYIn, rotationRad, members, widthFt, heightFt, depthFt }) => (
             <group
               key={`roofbearing-${wallId}-${segmentIndex}`}
