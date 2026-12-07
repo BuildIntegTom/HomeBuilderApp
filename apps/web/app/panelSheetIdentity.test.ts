@@ -81,6 +81,43 @@ describe("panelSheetFigureLabel", () => {
     expect(panelSheetFigureLabel(id({ panelTypeId: "column", panelTypeLabel: "Column Panel" }))).toBe("Column");
     expect(panelSheetFigureLabel(id({ panelTypeId: "gable", panelTypeLabel: "Gable End Panel" }))).toBe("Gable End");
   });
+
+  it("⚠⚠ a DEMOTED tile is named for what is in it, not for the type id it kept", () => {
+    /* A gable tile shorter than its own two skins becomes the same plywood
+       filler a 3/4in gap gets, and the demotion only sets a FLAG — the
+       instance stays `panelType: "gable"`. Measured in the browser on the
+       16ft Octagon, 2026-12-07: two sheets read `1¼" Gable End 15½"` and
+       carried the Gable End description — trapezoidal envelope, two edge-stud
+       heights, mitred top plates, a rip angle — above a cut list holding one
+       plywood rectangle. Six MORE on the same building were already wrong:
+       the ½ in vertical gaps in the gable row have always been fillers. */
+    const filler = id({ panelTypeId: "gable", panelTypeLabel: "Gable End Panel", isSafetyGapFiller: true });
+    expect(panelSheetFigureLabel(filler)).toBe("Gable End Safety Gap");
+    expect(distinctPanelName({ ...filler, heightIn: 1.28, widthIn: 15.5 }, "imperial")).toBe(
+      "1¼\" Gable End Safety Gap 15½\"",
+    );
+  });
+
+  it("⚠ the type's own name is KEPT and qualified, so the shop still knows which row it belongs to", () => {
+    /* Replacing it with a bare "Safety / Gap" would collide with the wall
+       run's own gap panel, which is a different part in a different place. */
+    expect(panelSheetFigureLabel(id({ panelTypeId: "gable", panelTypeLabel: "Gable End Panel", isSafetyGapFiller: true }))).toContain(
+      "Gable End",
+    );
+    /* A group whose type ALREADY is `safety-gap` never gets the flag, so its
+       own label is untouched and does not read "Safety / Gap Safety Gap". */
+    expect(panelSheetFigureLabel(id({ panelTypeId: "safety-gap", panelTypeLabel: "Safety / Gap Panel" }))).toBe("Safety / Gap");
+  });
+
+  it("⚠ a Gable Peak outranks the filler flag, because a peak is never one", () => {
+    /* Order matters in `panelSheetFigureLabel` and both branches sit before
+       the type label. A column tile straddling the ridge is exempt from
+       `tooShortToBuild` by `!t.isColumn`, so the two cannot both be true on a
+       real building — this pins the precedence anyway, because the day they
+       can, "Gable Peak" is the more specific answer. */
+    const both = id({ panelTypeId: "column", panelTypeLabel: "Column Panel", isGablePeak: true, isSafetyGapFiller: true });
+    expect(panelSheetFigureLabel(both)).toBe("Gable Peak");
+  });
 });
 
 describe("distinctPanelName", () => {

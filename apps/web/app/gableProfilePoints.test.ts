@@ -228,7 +228,7 @@ describe("⚠ gableTileRoofTopLiftIn — the gable's own top, as fabricated", ()
     /* 16 3/8in through a 15 1/2in panel at 4:12, not 15 1/2in. Read from the
        one function, so flush is true by construction. */
     for (const pitchIn12 of [0, 2, 4, 6, 9, 12]) {
-      const liftIn = gableTileRoofTopLiftIn(tile(48, 0, 16), true, DEPTH_IN, pitchIn12, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
+      const liftIn = gableTileRoofTopLiftIn(tile(48, 0, 16), "roof-top", DEPTH_IN, pitchIn12, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
       expect({ pitchIn12, liftIn }).toEqual({ pitchIn12, liftIn: roofTopAboveRooflineIn(DEPTH_IN, pitchIn12) });
     }
   });
@@ -237,7 +237,7 @@ describe("⚠ gableTileRoofTopLiftIn — the gable's own top, as fabricated", ()
     /* A missing pitch used to make the lift zero, which read on screen as
        "still not tall enough". roofTrussLayoutContext withholds itself on
        several shapes; the rake the tile is already cut to IS the pitch. */
-    const liftIn = gableTileRoofTopLiftIn(tile(48, 0, 16), true, DEPTH_IN, undefined, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
+    const liftIn = gableTileRoofTopLiftIn(tile(48, 0, 16), "roof-top", DEPTH_IN, undefined, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
     expect(liftIn).toBeCloseTo(roofTopAboveRooflineIn(DEPTH_IN, 4), 9);
     expect(liftIn).toBeGreaterThan(DEPTH_IN);
   });
@@ -248,7 +248,7 @@ describe("⚠ gableTileRoofTopLiftIn — the gable's own top, as fabricated", ()
        there asked for a panel shorter than its own two skins, which
        buildGablePanelMembers answers with negative studs' worth of refusal. */
     const corner = tile(48, 0, 4);
-    const liftIn = gableTileRoofTopLiftIn(corner, true, DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
+    const liftIn = gableTileRoofTopLiftIn(corner, "roof-top", DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
     const leftLocalIn = corner.leftEdgeHeightIn + liftIn - EAVE_IN;
     const rightLocalIn = corner.rightEdgeHeightIn + liftIn - EAVE_IN;
     expect(leftLocalIn).toBeGreaterThanOrEqual(GABLE_PANEL_MIN_HEIGHT_IN);
@@ -264,14 +264,14 @@ describe("⚠ gableTileRoofTopLiftIn — the gable's own top, as fabricated", ()
 
   it("leaves the tile's own RAKE untouched — both edges rise by the same amount", () => {
     const sloped = tile(48, 10, 26);
-    const liftIn = gableTileRoofTopLiftIn(sloped, true, DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
+    const liftIn = gableTileRoofTopLiftIn(sloped, "roof-top", DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
     const rakeBefore = sloped.rightEdgeHeightIn - sloped.leftEdgeHeightIn;
     const rakeAfter = sloped.rightEdgeHeightIn + liftIn - (sloped.leftEdgeHeightIn + liftIn);
     expect(rakeAfter).toBe(rakeBefore);
   });
 
-  it("lifts NOTHING when the gable stops under the roof panels instead of closing to their top", () => {
-    expect(gableTileRoofTopLiftIn(tile(48, 0, 16), false, DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(0);
+  it("lifts NOTHING when the truss heel seat holds the row at the roofline", () => {
+    expect(gableTileRoofTopLiftIn(tile(48, 0, 16), "at-roofline", DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(0);
   });
 
   it("⚠ is CLAMPED to the fabrication ceiling, because the builder enforces it by THROWING", () => {
@@ -279,9 +279,9 @@ describe("⚠ gableTileRoofTopLiftIn — the gable's own top, as fabricated", ()
        panel. A tile already at the ceiling gets no lift at all; one just
        under it gets only the room that is left. */
     const atCeiling = tile(48, GABLE_PANEL_MAX_HEIGHT_IN, GABLE_PANEL_MAX_HEIGHT_IN);
-    expect(gableTileRoofTopLiftIn(atCeiling, true, DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(0);
+    expect(gableTileRoofTopLiftIn(atCeiling, "roof-top", DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(0);
     const nearCeiling = tile(48, GABLE_PANEL_MAX_HEIGHT_IN - 2, GABLE_PANEL_MAX_HEIGHT_IN - 2);
-    expect(gableTileRoofTopLiftIn(nearCeiling, true, DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(2);
+    expect(gableTileRoofTopLiftIn(nearCeiling, "roof-top", DEPTH_IN, 4, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(2);
     /* Which is exactly the point: the clamped height still builds. */
     const localIn = nearCeiling.leftEdgeHeightIn + 2 - EAVE_IN;
     expect(() => buildGablePanelMembers(48, DEPTH_IN, localIn, localIn, false)).not.toThrow();

@@ -26,6 +26,7 @@ import {
   decideRoofForm,
   GABLE_PANEL_MAX_HEIGHT_IN,
   GABLE_PANEL_MIN_HEIGHT_IN,
+  rakedTrussPlatePlumbHeightForPitchIn,
   seedWindowWidthsIn,
   standardWindowHeightDefaultIn,
 } from "@building-integrity/panel-catalog";
@@ -37,7 +38,9 @@ import {
   capGableTileHeights,
   computeRiseFtForPitch,
   gableProfilePointsForWall,
+  gableRowTopOffsetIn,
   gableTileRoofTopLiftIn,
+  type GableRowTopMode,
   gableWindowCapHeightsIn,
   resolveHeelSeat,
 } from "./gableProfilePoints";
@@ -307,6 +310,12 @@ function seedFor(d: DrawnTemplate, wallId: string, minRiseIn: number, die: () =>
  * that. */
 const DICE = [0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 0.999].map((r) => () => r);
 
+/** ⚠ **`gableRowTopMode` in page.tsx**, which is `gableEndsFullHeight`
+ *  (true throughout this file) split by whether the shape is MITRED. A box's
+ *  row closes over the roof; a mitred row BEARS it and stops under the raked
+ *  truss plate. */
+const modeFor = (d: DrawnTemplate) => (isMiteredShape(d.fp) ? ("under-truss-plate" as const) : ("roof-top" as const));
+
 /* ⚠ **Totals across the whole sweep, asserted at the bottom.** Per template
    they would be the wrong question: a building whose gable is too shallow for
    any window legitimately checks zero ordinals and refuses instead. What must
@@ -473,11 +482,15 @@ describe("⚠ every starter template's gable row is a sound row", () => {
         for (const t of rowFor(drawn, wallId, [])) {
           if (t.isSafetyGap || t.isWindow) continue;
           /* page.tsx's own cap, then the lift the 3D view applies. */
-          const liftForCapIn = drawn.thicknessIn * Math.hypot(1, Math.abs(t.rightHeightIn - t.leftHeightIn) / Math.max(t.widthIn, 1e-9));
+          const liftForCapIn = gableRowTopOffsetIn(
+            modeFor(drawn),
+            drawn.thicknessIn,
+            (Math.abs(t.rightHeightIn - t.leftHeightIn) / Math.max(t.widthIn, 1e-9)) * 12,
+          );
           const capped = capGableTileHeights(t.leftHeightIn, t.rightHeightIn, Math.max(EAVE_IN + 1, capHeightIn - liftForCapIn));
           const appliedLiftIn = gableTileRoofTopLiftIn(
             { widthIn: t.widthIn, leftEdgeHeightIn: capped.leftEdgeHeightIn, rightEdgeHeightIn: capped.rightEdgeHeightIn },
-            true,
+            modeFor(drawn),
             drawn.thicknessIn,
             PITCH_IN12,
             EAVE_IN,
@@ -703,17 +716,33 @@ describe("⚠ an octagon's roof meets its walls", () => {
     const tallId = shedTallWallId(drawn.fp, { form: "shed", pitchIn12: PITCH_IN12, eaveHeightFt: WALL_HEIGHT_FT })!;
     const tops = new Map(wallRoofTopsFor(drawn.fp, roof, WALL_HEIGHT_FT).map((t) => [t.wallId, t]));
 
-    /* ⚠ `gableRowsCloseOverRoof` in page.tsx is `gableEndsFullHeight &&
-       !isMiteredShape(footprint)` — false here, which is the whole change. */
-    const liftFor = (tile: { widthIn: number; leftEdgeHeightIn: number; rightEdgeHeightIn: number }, closesOver: boolean) =>
-      gableTileRoofTopLiftIn(tile, closesOver, drawn.thicknessIn, PITCH_IN12, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
+    /* ⚠ **`gableRowTopMode` in page.tsx**, and this shape takes the third
+       case. A box closes over the roof; a mitred row BEARS it. Until
+       2026-12-07 the second argument was a BOOLEAN called
+       `gableEndsFullHeight` while page.tsx passed the already-qualified
+       `gableRowsCloseOverRoof` into it — right behaviour, wrong name, and a
+       plan was written claiming a defect that did not exist because of it. */
+    const liftFor = (tile: { widthIn: number; leftEdgeHeightIn: number; rightEdgeHeightIn: number }, mode: GableRowTopMode) =>
+      gableTileRoofTopLiftIn(tile, mode, drawn.thicknessIn, PITCH_IN12, EAVE_IN, GABLE_PANEL_MAX_HEIGHT_IN);
 
+    /* ⚠⚠ **IT IS NOT ZERO ANY MORE — his raked truss plate goes between.**
+       *"the truss plate goes right on that and then the roof is on top of
+       that"*, 2026-12-07. A bearing row stops one PLATE below the roofline,
+       2.372in at 4:12, and the roof does not move. Still never ABOVE it,
+       which is what he reported and what this test was written for. */
+    const plateIn = rakedTrussPlatePlumbHeightForPitchIn(PITCH_IN12);
+    expect(plateIn).toBeCloseTo(2.372, 3);
     for (const wallId of drawn.gableWallIds) {
       const wall = drawn.fp.walls.find((w) => w.id === wallId)!;
       const where = `16ft octagon, wall ${wallId} (${wallCompassDirection(wall, drawn.fp)})`;
       for (const t of rowFor(drawn, wallId, [])) {
         const tile = { widthIn: t.widthIn, leftEdgeHeightIn: t.leftHeightIn, rightEdgeHeightIn: t.rightHeightIn };
-        expect(liftFor(tile, false), `${where}: a bearing row was lifted off the roof it carries`).toBe(0);
+        expect(liftFor(tile, "under-truss-plate"), `${where}: a bearing row was lifted off the roof it carries`).toBeCloseTo(
+          -plateIn,
+          9,
+        );
+        /* And nothing here may ever be positive, at any pitch. */
+        expect(liftFor(tile, "under-truss-plate")).toBeLessThan(0);
       }
     }
 
@@ -731,7 +760,8 @@ describe("⚠ an octagon's roof meets its walls", () => {
     /* ⚠ Lifted, it was 80.34in — 16 3/8in proud of the row next to it. */
     const neTallTile = neTiles.find((t) => Math.max(t.leftHeightIn, t.rightHeightIn) - EAVE_IN > 63)!;
     expect(
-      neTallestIn + liftFor({ widthIn: neTallTile.widthIn, leftEdgeHeightIn: neTallTile.leftHeightIn, rightEdgeHeightIn: neTallTile.rightHeightIn }, true),
+      neTallestIn +
+        liftFor({ widthIn: neTallTile.widthIn, leftEdgeHeightIn: neTallTile.leftHeightIn, rightEdgeHeightIn: neTallTile.rightHeightIn }, "roof-top"),
     ).toBeCloseTo(80.34, 1);
 
     /* The SE facet has to run OUT at the eave corner, so the roof lands on the

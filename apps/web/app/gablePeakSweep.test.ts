@@ -262,7 +262,9 @@ function buildTiles(
   for (const tile of tiles) {
     const appliedLiftIn = gableTileRoofTopLiftIn(
       tile,
-      c.gableEndsFullHeight,
+      /* Every case here is a RECTANGLE, so the full-height row closes over
+         the roof — the mitred third mode cannot arise. */
+      c.gableEndsFullHeight ? "roof-top" : "at-roofline",
       THICKNESS_IN,
       pitchIn12,
       eaveHeightIn,
@@ -409,9 +411,9 @@ describe("⚠ the replication still matches the app", () => {
        reopen the crash through the back door, with the tile heights unchanged
        and this file's step 4 still agreeing with page.tsx. */
     const atTheCeiling = { widthIn: 48, leftEdgeHeightIn: 120 + GABLE_PANEL_MAX_HEIGHT_IN, rightEdgeHeightIn: 120 };
-    expect(gableTileRoofTopLiftIn(atTheCeiling, true, THICKNESS_IN, 4, 120, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(0);
+    expect(gableTileRoofTopLiftIn(atTheCeiling, "roof-top", THICKNESS_IN, 4, 120, GABLE_PANEL_MAX_HEIGHT_IN)).toBe(0);
     const roomToSpare = { widthIn: 48, leftEdgeHeightIn: 120 + 12, rightEdgeHeightIn: 120 };
-    expect(gableTileRoofTopLiftIn(roomToSpare, true, THICKNESS_IN, 4, 120, GABLE_PANEL_MAX_HEIGHT_IN)).toBeGreaterThan(
+    expect(gableTileRoofTopLiftIn(roomToSpare, "roof-top", THICKNESS_IN, 4, 120, GABLE_PANEL_MAX_HEIGHT_IN)).toBeGreaterThan(
       0,
     );
   });

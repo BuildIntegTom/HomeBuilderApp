@@ -84,44 +84,84 @@ job:**
    with the top of the roof panels"*) and
    `gableMeetsRoofOnOctagon.test.ts` asserts it end to end.
 
-## ✅ STRIDE 0 IS DONE, AND IT IS WORSE THAN AN INTERFERENCE: a THIRD reader
+## ❌ STRIDE 0's HEADLINE FINDING WAS WRONG — corrected 2026-12-07 by measurement
 
-Measured 2026-12-07 on the 16ft Octagon, shed, eave 10ft, over pitch:
+Stride 0 reported *"`gableTileRoofTopLiftIn` IS THE THIRD READER OF
+`gableEndsFullHeight`, and it is still unqualified"*, with a table of 67 of
+102 gable members standing inside the roof panel's own thickness on the 16ft
+Octagon. **That is not what the app does.** The claim came from reading the
+function in isolation:
 
-| pitch | walls with a gable row | gable members standing above the roof's UNDERSIDE | deepest | the lift |
-|---|---|---|---|---|
-| 2:12 | 7 of 8 | **73 of 99** | 15.714in | 15.714in |
-| 4:12 | 7 of 8 | **67 of 102** | 16.338in | 16.338in |
-| 6:12 | 7 of 8 | **63 of 111** | 17.330in | 17.330in |
-| 12:12 | 7 of 8 | **63 of 123** | 21.920in | 21.920in |
+```ts
+if (!gableEndsFullHeight) return 0;     // gableProfilePoints.ts
+```
 
-**The deepest penetration equals the lift exactly, at every pitch** — which is
-the signature of the cause rather than a coincidence. The majority of every
-gable tile's members stand inside the roof panel's own thickness.
+— but its **one production caller** is `Building3DView`, and `page.tsx`
+passes `gableRowsCloseOverRoof` (= `gableEndsFullHeight && !isMiteredShape`)
+into that prop. The parameter's NAME is what misleads; the value is already
+qualified. It was fixed on **2026-11-15** and
+`gableTemplateSweep.test.ts` has asserted it ever since: *"a mitered row
+BEARS the roof — no roof-top lift, so the roof rests on it"*.
 
-⚠⚠ **`gableTileRoofTopLiftIn` IS THE THIRD READER OF `gableEndsFullHeight`,
-and it is still unqualified.** `gableProfilePoints.ts:255` is
-`if (!gableEndsFullHeight) return 0;` — it never asks whether the shape is
-mitred. The family now reads:
+Re-measured, through the call the app actually makes:
 
-| reader | gates on | state |
+| template | mitred | applied lift |
 |---|---|---|
-| `gableRowsCloseOverRoof` | `gableEndsFullHeight && !isMiteredShape` | qualified 2026-11-15 |
-| `roofGableEndInsetIn` | the bare flag | **fixed `ec0cca9`**, 2026-12-06 |
-| `gableTileRoofTopLiftIn` | the bare flag | **still wrong** |
+| Tiny House, Tank, Multiplex x2, Cindy | no | **16.338in** |
+| Octagon 16ft, Octagon 32ft | yes | **0.000in** |
 
-⚠ **`ec0cca9` did not introduce this; it made it reachable, and it was still
-right.** While the roof was held back 15 1/2in on a mitred shape the lift was
-harmless — the gable row filled the held-back strip, flush to the roof's top,
-which is the coherent BOX detail. Removing the holdback was what he asked for
-(*"they should be on the exterior"*) and it built roof that was not being
-built. What it exposed is that the lift is the box rule applied to a shape
-where the gable rows are BEARING.
+and on the 16ft Octagon, **0 of 21 tiles** are built above their own roofline.
 
-⚠ **And his two instructions agree on the fix.** *"The roof panels ... should
-be on the exterior"* and *"the truss plate goes right on that and then the
-roof is on top of that"* both require the gable row to stop BELOW the roof.
-The lift has to become `-platePlumbIn` on a mitered shape, which is stride 2.
+⚠ **The lesson is this repo's own, in a new place: a parameter whose NAME
+no longer matches what callers pass is a finding waiting to be misread.** The
+prop is renamed `gableRowTopMode` in stride 2 so the next reader cannot make
+the same mistake.
+
+## ✅ BUT CHASING IT FOUND A REAL ONE: the FOURTH reader
+
+`gablePeakRooflineBelowTopIn` (`page.tsx`) reads the **bare**
+`gableEndsFullHeight`, and it is the value a Gable Peak Panel hangs its
+ridge-beam box from:
+
+```ts
+const gablePeakRooflineBelowTopIn = gableEndsFullHeight
+  ? thicknessIn * Math.hypot(1, (deckPanelTakeoffInput.roofPitchIn12 ?? 0) / 12)
+  : 0;
+```
+
+On a mitred shape the row's top IS the roofline, so that value must be 0 —
+it computes **16.338in**. **Reachable, and measured:** the **32ft Octagon** is
+peaked AND mitred and carries **2 Gable Peak column tiles**, so each hangs its
+box 16 3/8in below the roofline it is supposed to hang from. Same family as
+the 2026-11-13 Tank defect that created this value.
+
+## ✅ SO STRIDE 2 IS MUCH SMALLER THAN THIS DOC ASSUMED, and it is measured
+
+A box's gable row is NOT bearing — the roof is inset by a panel depth at each
+gable end and the row fills that strip, flush with the roof's top, which is
+his own 2026-10-31 call. **Only a MITRED row bears**, so only a mitred row
+drops under the plate: from the roofline to **-2.372in** at 4:12, not from
++16.338 to -2.372.
+
+Measured across every starter template, through the app's own draw chain:
+
+| template | mitred | tiles | demoted to fillers |
+|---|---|---|---|
+| Tiny House, Tank, Multiplex x2, Cindy | no | 101 | **0** |
+| Octagon 16ft | yes | 21 | **2** |
+| Octagon 32ft | yes | 38 | **4** |
+
+**6 of 160.** Every one is a 15 1/2in corner tile whose roofline is ~3.65in,
+going **3.65in -> 1.28in** against the 1.5in two-skin minimum — missing it by
+**0.22in**. Nothing is lost on any box template, and no tile loses its height
+entirely. The demotion itself needs no new code: `tooShortToBuild` in
+`page.tsx` already reads the applied lift and turns such a tile into the same
+plywood safety-gap filler a 3/4in gap gets.
+
+⚠ **Two of the six are the small octagon panels he said he likes.** That is
+worth telling him rather than burying: a 1.28in panel cannot hold its own two
+skins, so the demotion is forced — but at those corners the roof lands on the
+15 1/2in WALL rather than on a panel, which is a question for stride 3.
 
 ## ⚠ Which means `ec0cca9` put the roof into that assembly's space
 
@@ -138,28 +178,70 @@ His truss plate decision resolves it, and resolves it the cheap way:
 - the plate goes on the gable row;
 - the roof goes on the plate, **and does not move at all**.
 
-## ⚠ So the gable panels get shorter — by 18.71in at 4:12, not by 2 1/4in
+## ⚠ How far the gable panels move, by shape
 
-`roofTopAboveRooflineIn(15.5, 4) + 2.25 * hypot(12,4)/12 = 16.338 + 2.372 =
-18.710in`. That is the honest size of his *"I don't really care if the roof
-gets taller or the gable panels get shorter"*, and shortening is the right
-half: the roof plane is fixed by the eave and the pitch, so lifting it would
-unseat it at every eave and move every roofline, template and stored rise.
+| shape | row's top today | with the plate | change |
+|---|---|---|---|
+| box (Tiny House, Tank, Multiplex, Cindy) | roofline **+16.338in** (flush with the roof's TOP) | unchanged | **0** |
+| mitred (both octagons) | roofline **+0** (it BEARS) | roofline **-2.372in** | **-2.372in** |
 
-⚠ **And the lift is the only thing keeping the short tiles alive.**
-`page.tsx`'s own comment at the cap says so outright:
+That is the honest size of his *"I don't really care if the roof gets taller
+or the gable panels get shorter"*, and shortening is still the right half:
+the roof plane is fixed by the eave and the pitch, so lifting it would unseat
+it at every eave and move every roofline, template and stored rise.
 
-> *"With the gable closing to the roof's top surface the lift alone is 16 3/8in
-> and no tile is ever that short"*
-
-— the guard below it turns any tile shorter than its own two skins into a
-safety-gap filler instead of a panel. Take the lift away and a band of
-low-edge tiles near each eave corner stops being panels. **That band is
-measured in stride 2 before anything is built**, because it is visible, it
-moves panel counts and prices on every template, and it includes the two
-small octagon panels he just said he likes.
+⚠ **An earlier draft of this doc put the mitred figure at 18.71in**
+(`16.338 + 2.372`) because it believed stride 0's claim that a mitred row was
+being lifted. It is not. 2.372in is the number.
 
 ---
+
+## ✅ AND STRIDE 2's BROWSER CHECK FOUND A SHEET TELLING THE SHOP THE WRONG THING
+
+The 16ft Octagon's gable row drops **2 3/8in on every tile** — verified
+against HEAD's own build in the same browser session, every sheet height
+exactly `rakedTrussPlatePlumbHeightForPitchIn(4)` = 2.372in lower:
+
+| HEAD | with the change |
+|---|---|
+| `3⅝" Gable End 15½"` | `1¼" Gable End Safety Gap 15½"` |
+| `9¼" Gable End 23¾"` | `6⅞" Gable End 23¾"` |
+| `1'3⅛" Gable End 23¾"` | `1'¾" Gable End 23¾"` |
+| `5'4" Gable End 15½"` | `5'1⅝" Gable End 15½"` |
+
+✅ **The demotion needed no code** — `tooShortToBuild` already reads the
+applied lift, and the two 15½ in corner tiles' whole cut list is now
+`A 1 3/4" Plywood Safety Gap Sheet 15½" x ~1⁵⁄₁₆"`.
+
+❌ **But the SHEET still called it a Gable End Panel**, because the demotion
+sets a FLAG and the instance keeps `panelType: "gable"`. Its title read
+`1¼" Gable End 15½"` and its description — the catalogue's own Gable End
+paragraph — told a fabricator about a *"trapezoidal, not rectangular"*
+envelope, *"two distinct edge-stud heights"*, mitred top plates and a rip
+angle, directly above a cut list holding one plywood rectangle.
+
+⚠ **It is `isGablePeak`'s rule a second time**, and that field's own doc
+comment already states it: a sheet *"must not read 'Column', or the shop is
+handed a page whose name describes a different part from the one on it."*
+`PanelSheetIdentity.isSafetyGapFiller` is the same answer, and the sheet now
+takes the filler's label and description too.
+
+⚠⚠ **SIX MORE ON THE SAME BUILDING WERE ALREADY WRONG AT HEAD** — the
+½ in vertical gaps in the gable row have always been fillers and have always
+been titled `9⅜" Gable End ½"`. The stride made 2 of these; it found 8.
+That is the 2026-11-18 lesson in `AGENTS.md` holding again: **when a change
+makes an existing shape COMMON, re-read everything that shape passes
+through.**
+
+❌ **ONE LEFT, AND IT IS A WRONG NUMBER RATHER THAN A WRONG INSTRUCTION.**
+A demoted tile bills **Straw 1.2 lb / 1.3 lb** on a sheet whose cut list is
+one plywood rectangle. Every other filler on the building reads **0.0** —
+including the ½ in gable ones, which are zero only because a 0.5in-wide tile
+has no volume, not because anything is checking the flag. So the straw
+mechanism is blind to the demotion on every gable filler. **Filed as its own
+task and left to stride 4**, which already owns price and weight: fixing it
+means touching the weight pipeline, and that moves totals on every building
+and wants its own measurement rather than riding along here.
 
 ## Strides
 
@@ -167,9 +249,9 @@ small octagon panels he just said he likes.
 |---|---|---|
 | ~~**0**~~ | ✅ **DONE 2026-12-07 — measured, and it found a third reader of the flag.** 67 of 102 members at 4:12, on 7 of 8 walls, deepest exactly the lift. See the section above. | A plan built on an unmeasured claim is the fault this repo keeps recording. It paid for itself: the reading was right AND there was a live defect under it. |
 | **1** | **The plate as a part.** `buildRakedTrussPlateMembers` in `panel-catalog` — two flat unripped 2x4s on the two wythes, 3/4in ply, Timber HP between, carrying the dual bevel from `gableCrossRiseInByWallId`. Tests: assembly is 2 1/4in PERPENDICULAR (`2.25 * hypot/12` plumb), overlap audit clean, long points and run-wild ends on the sheet. | A part with its own tests before any wiring. Mirrors `trussPlateMembers.ts`, which is the level version of the same assembly. |
-| **2** | **The gable row stops under the plate.** Change the lift's target from the roof's top surface to the plate's underside. Measure which tiles fall under the two-skin minimum and become fillers, per template, before committing. | This is the behaviour change. It moves counts and prices everywhere, so its blast radius gets measured, not discovered. |
+| ~~**2**~~ | ✅ **DONE 2026-12-07.** **The gable row stops under the plate, on a MITRED shape.** One `GableRowTopMode` replaces a boolean that had grown a third case; the misleading `gableEndsFullHeight` prop is renamed; the FOURTH reader (`gablePeakRooflineBelowTopIn`) is fixed with it. ✅ **MEASURED FIRST: 6 tiles of 160, all octagon, 3.65in -> 1.28in against a 1.5in minimum.** The demotion needed no new code — `tooShortToBuild` already reads the applied lift. Chip 2's Review Log entry rode along in the same pass, so `page.tsx`'s 14-minute lint gate was paid once. | This is the behaviour change. Its blast radius got measured, not discovered — and the measurement overturned stride 0's headline. |
 | **3** | **The plate bears, and the roof bears on it.** Place the plate on the gable row; roof anchor untouched. Full-building overlap audit. | The join, which is where both of this repo's last two roof defects lived. |
-| **4** | **Price, weight, sheets, install order, Review Log.** New shop item and fabrication sheet, a price bucket, install position (after the gable row, before the roof), and a Review Log entry naming the tiles that stopped being panels. | A part with no price bucket is the `big_header` defect again. |
+| **4** | **Price, weight, sheets, install order, Review Log.** New shop item and fabrication sheet, a price bucket, install position (after the gable row, before the roof), and a Review Log entry naming the tiles that stopped being panels. ⚠ **PLUS THE STRAW ON A DEMOTED TILE** — a gable filler bills straw by its tile volume and should bill none; measured at 1.2lb and 1.3lb on the 16ft Octagon, see the section above. | A part with no price bucket is the `big_header` defect again — and a filler that bills straw is a wrong number on a sheet a shop reads. |
 | **5** | **Re-measure the 225 against the new geometry.** If the PLATE carries the dual bevel, the gable panel's own top plate may not need it — which would retire the dive gate and give him the dual bevel back on the two small panels. | His *"I like this dual bevel with the addition of truss plate"* may be satisfiable rather than traded away. Worth checking, not worth assuming. |
 
 ## Order against the existing queue
@@ -179,7 +261,7 @@ small octagon panels he just said he likes.
 | chip | outcome |
 |---|---|
 | the shed deck roof's tall-end wedge | **FIXED** (`b7eb39c`). The wedge is the EXACT complement of the inclined plate the tilted row already builds — 5.167in at 4:12, 15.500in at 12:12 — so it was a total interference, not an approximation. Needed a second field, because `bearingSeatDepthIn` also builds the eave's bird's mouth. |
-| the ring roof joists on the inner wall's studs | **MEASURED AND REPORTED** (`16e3159`). They cannot align: 19.2in joists against a 48in stud grid, 36 of 44 missing on the Square Courtyard, and the outer edge forces the count. The wall's level truss plate is what spreads them, and that capacity is his. |
+| the ring roof joists on the inner wall's studs | **MEASURED AND REPORTED** (`16e3159`). They cannot align: 19.2in joists against a 48in stud grid, 36 of 44 missing on the Square Courtyard, and the outer edge forces the count. The wall's level truss plate is what spreads them, and that capacity is his. ⚠ **The Review Log entry was held back to stride 2's pass** (one lint gate instead of two) and shipped with it: per-facet figures, the forcing direction, the plate as what carries them, and the three alternatives — each a different building rather than a setting. |
 | the shed-snap rise on a resized building | **FIXED, and his reported symptom did NOT reproduce.** The snap measured the WALL instead of the span: **2'-2" on the 16ft Octagon where the roof wants 5'-4"**, 5'-0" against 12'-0" on the Octagon Courtyard, and 10in high on every box with the heel on. Verified end to end in the browser. |
 
 **The three open chips went first** — shed-snap rise on a resized building, the

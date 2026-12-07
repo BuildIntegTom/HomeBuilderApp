@@ -1,5 +1,5 @@
 import { GABLE_SHED_SNAP_THRESHOLD_IN, type RoofBearingAnchorMode, type RoofProfilePoint } from "@building-integrity/geometry";
-import { roofTopAboveRooflineIn } from "@building-integrity/panel-catalog";
+import { rakedTrussPlatePlumbHeightForPitchIn, roofTopAboveRooflineIn } from "@building-integrity/panel-catalog";
 
 export { GABLE_SHED_SNAP_THRESHOLD_IN };
 
@@ -244,18 +244,63 @@ export function capGableTileHeights(leftHeightIn: number, rightHeightIn: number,
  * *"still not tall enough"*; the rake a gable tile is already cut to IS the
  * roof's pitch there, so it is the right answer rather than a guess.
  */
+export type GableRowTopMode =
+  /** The truss heel seat holds the row back, so its top IS the roofline.
+   *  `gableEndsFullHeight` off. */
+  | "at-roofline"
+  /** **A BOX.** The roof pulls back by a panel depth at each gable end
+   *  (`roofGableEndInsetIn`) and the row fills that strip, finishing flush
+   *  with the roof's TOP surface — his 2026-10-29/10-31 rule. */
+  | "roof-top"
+  /** **A MITRED SHAPE.** There is no pulled-back strip: the row BEARS the
+   *  roof. His raked truss plate sits on its dual-bevelled top and the roof
+   *  sits on the plate, so the row stops a PLATE below the roofline. The one
+   *  NEGATIVE mode, and the only one that can shorten a tile. */
+  | "under-truss-plate";
+
+/**
+ * ⚠⚠ **WHERE A GABLE ROW'S TOP SITS RELATIVE TO THE ROOFLINE.** Positive
+ * is UP. One function, because this is a THREE-case question that spent its
+ * life as a boolean.
+ *
+ * `gableEndsFullHeight` grew a family of readers and the family kept
+ * splitting: `gableRowsCloseOverRoof` qualified it with `!isMiteredShape` on
+ * 2026-11-15, `roofGableEndInsetIn` was fixed the same way in `ec0cca9`, and
+ * `gablePeakRooflineBelowTopIn` was still reading the bare flag on 2026-12-07
+ * — hanging a Gable Peak's ridge-beam box 16 3/8in low on the 32ft Octagon,
+ * which is peaked AND mitred and carries two of them.
+ *
+ * ⚠ **A parameter whose NAME stops matching what callers pass is a finding
+ * waiting to be misread.** This function's predecessor took
+ * `gableEndsFullHeight: boolean` while `page.tsx` passed the qualified
+ * `gableRowsCloseOverRoof` into it — correct behaviour under a name that
+ * said otherwise, and a 2026-12-07 plan was written claiming a bug that did
+ * not exist because of it. The mode makes the third case nameable, which is
+ * what a boolean could not do.
+ */
+export function gableRowTopOffsetIn(mode: GableRowTopMode, roofPanelDepthIn: number, slopeIn12: number): number {
+  if (mode === "at-roofline") return 0;
+  if (mode === "under-truss-plate") return -rakedTrussPlatePlumbHeightForPitchIn(slopeIn12);
+  return roofTopAboveRooflineIn(roofPanelDepthIn, slopeIn12);
+}
+
 export function gableTileRoofTopLiftIn(
   tile: { widthIn: number; leftEdgeHeightIn: number; rightEdgeHeightIn: number },
-  gableEndsFullHeight: boolean,
+  mode: GableRowTopMode,
   roofPanelDepthIn: number,
   roofPitchIn12: number | undefined,
   gableEaveHeightIn: number,
   maxPanelHeightIn: number,
 ): number {
-  if (!gableEndsFullHeight) return 0;
   const tileRakeIn12 =
     tile.widthIn > 0 ? (Math.abs(tile.rightEdgeHeightIn - tile.leftEdgeHeightIn) / tile.widthIn) * 12 : 0;
-  const liftIn = roofTopAboveRooflineIn(roofPanelDepthIn, roofPitchIn12 ?? tileRakeIn12);
+  const liftIn = gableRowTopOffsetIn(mode, roofPanelDepthIn, roofPitchIn12 ?? tileRakeIn12);
+  /* ⚠ A NEGATIVE offset takes no headroom clamp. The clamp exists because
+     `buildGablePanelMembers` THROWS above the fabrication ceiling, and a drop
+     can only move a panel away from that ceiling. Passing it through
+     `Math.max(0, ...)` is exactly how this function would silently go back to
+     stopping at the roofline. */
+  if (liftIn <= 0) return liftIn;
   const headroomIn = maxPanelHeightIn - Math.max(tile.leftEdgeHeightIn, tile.rightEdgeHeightIn) + gableEaveHeightIn;
   return Math.max(0, Math.min(liftIn, headroomIn));
 }

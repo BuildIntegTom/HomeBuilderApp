@@ -428,6 +428,7 @@ import {
   ROOF_CATCHER_BEAM_MAX_SPAN_IN,
   decideRoofForm,
   MAX_PANEL_LENGTH_IN,
+  MAX_PANEL_WIDTH_IN,
   maxCrossTiltRowPitchIn12,
   maxRingRoofPitchIn12,
   roofPanelLengthForGroundRunIn,
@@ -554,6 +555,8 @@ import { placeColumnUnderPeak } from "./gableColumnPlacement";
 import { seedGableWindowsForFootprint } from "./gableWindowSeed";
 import {
   capGableTileHeights,
+  gableRowTopOffsetIn,
+  type GableRowTopMode,
   computeRiseFtForPitch,
   gableLocalEdgeHeightIn,
   gableLocalTallerHeightIn,
@@ -8601,10 +8604,31 @@ export default function LayoutEditor() {
    */
   const gableRowsCloseOverRoof = gableEndsFullHeight && !(footprint !== null && isMiteredShape(footprint));
 
-  const gableTileRoofTopOffsetIn = (leftHeightIn: number, rightHeightIn: number, widthIn: number) => {
-    if (!gableRowsCloseOverRoof || !(widthIn > 0)) return gableRowsCloseOverRoof ? thicknessIn : 0;
-    return thicknessIn * Math.hypot(1, Math.abs(rightHeightIn - leftHeightIn) / widthIn);
-  };
+  /**
+   * ⚠⚠ **THE THREE PLACES A GABLE ROW'S TOP CAN STOP**, which this flag
+   * spent its life pretending were two — see `GableRowTopMode`.
+   *
+   * A box's row is NOT bearing: the roof pulls back a panel depth at each
+   * gable end and the row fills that strip, flush with the roof's top. A
+   * MITRED shape has no such strip and its rows carry the roof, so his raked
+   * truss plate goes on the row's dual-bevelled top and the roof goes on the
+   * plate — *"the truss plate goes right on that and then the roof is on top
+   * of that"*, 2026-12-07.
+   *
+   * ⚠ **Measured before it was built**: that drop costs **6 gable tiles of
+   * 160** across every starter template, all of them 15 1/2in corner tiles on
+   * the two octagons, going 3.65in -> 1.28in against the 1.5in two-skin
+   * minimum. `tooShortToBuild` below turns each into the same plywood
+   * safety-gap filler a 3/4in gap gets. No box template loses a tile.
+   */
+  const gableRowTopMode: GableRowTopMode = !gableEndsFullHeight
+    ? "at-roofline"
+    : gableRowsCloseOverRoof
+      ? "roof-top"
+      : "under-truss-plate";
+
+  const gableTileRoofTopOffsetIn = (leftHeightIn: number, rightHeightIn: number, widthIn: number) =>
+    gableRowTopOffsetIn(gableRowTopMode, thicknessIn, widthIn > 0 ? (Math.abs(rightHeightIn - leftHeightIn) / widthIn) * 12 : 0);
   const gablePreviewLowEdgeHeightIn = gableEaveHeightIn;
   const gablePreviewHighEdgeHeightIn = Math.max(...roofProfilePointHeightsFt.map((h) => gableEaveHeightIn + h * 12), gablePreviewLowEdgeHeightIn);
   // Real per-wall gable tiles (Tommy: fix "gable end always spawns to the
@@ -9391,7 +9415,14 @@ export default function LayoutEditor() {
     const result: typeof gableTilesByWallId = {};
     for (const [wallId, tiles] of Object.entries(gableTilesByWallId)) {
       result[wallId] = tiles.map((t) => {
-        const liftIn = gableTileRoofTopLiftIn(t, gableRowsCloseOverRoof, thicknessIn, pitchIn12, gableEaveHeightIn, GABLE_PANEL_MAX_HEIGHT_IN);
+        const liftIn = gableTileRoofTopLiftIn(
+          t,
+          gableRowTopMode,
+          thicknessIn,
+          pitchIn12,
+          gableEaveHeightIn,
+          GABLE_PANEL_MAX_HEIGHT_IN,
+        );
         /* Both edges by the SAME amount, so the tile's own rake — and with it
            every slope label and cut angle derived from it — is untouched.
            ⚠ **AND THE RIDGE WITH THEM.** `apexHeightIn` was left behind when
@@ -9412,7 +9443,7 @@ export default function LayoutEditor() {
       });
     }
     return result;
-  }, [gableTilesByWallId, roofTrussLayoutContext, gableRowsCloseOverRoof, thicknessIn, gableEaveHeightIn]);
+  }, [gableTilesByWallId, roofTrussLayoutContext, gableRowTopMode, thicknessIn, gableEaveHeightIn]);
 
   // Computed once, across every nameable panel type together, so a panel's
   // number always reflects its true position in the along-wall sequence —
@@ -11102,9 +11133,17 @@ export default function LayoutEditor() {
      * because a column tile's top is flat and cannot report the slope from
      * its own two edges.
      */
-    const gablePeakRooflineBelowTopIn = gableEndsFullHeight
-      ? thicknessIn * Math.hypot(1, (deckPanelTakeoffInput.roofPitchIn12 ?? 0) / 12)
-      : 0;
+    /* ⚠ **IT READ THE BARE FLAG UNTIL 2026-12-07, and that was reachable.**
+       On a mitred shape the row's top IS the roofline, so this must be 0 —
+       it computed 16 3/8in. The **32ft Octagon is peaked AND mitred and
+       carries two Gable Peak column tiles**, so each hung its box that far
+       below the roofline it exists to hang from. Same family as the 2026-11-13
+       Tank defect this value was created for; one mode now answers both. */
+    const gablePeakRooflineBelowTopIn = gableRowTopOffsetIn(
+      gableRowTopMode,
+      thicknessIn,
+      deckPanelTakeoffInput.roofPitchIn12 ?? 0,
+    );
     const gableRightLocalIn = gableLocalEdgeHeightIn(rightEdgeHeightInOverride ?? gablePreviewHighEdgeHeightIn, sourceSlotType, gableEaveHeightIn);
     /**
      * ⚠ **The ridge inside a Gable Peak column tile, as the three rises the
@@ -12210,6 +12249,10 @@ export default function LayoutEditor() {
                sheet; the name has to say so or two sheets read alike. */
             ...(first.editedMembers !== undefined && { isEdited: true }),
             ...(isGablePeakColumn(panelType.id, first.leftEdgeHeightIn) && { isGablePeak: true }),
+            /* ⚠ A demoted gable tile is a filler under a gable type id — see
+               `PanelSheetIdentity.isSafetyGapFiller`. A group whose type ALREADY
+               is `safety-gap` is left alone: its own label is right. */
+            ...(panelType.id !== "safety-gap" && first.isSafetyGap === true && { isSafetyGapFiller: true }),
           };
           return {
             uniqueKey: `${panelType.id}-${key}`,
@@ -15466,6 +15509,54 @@ export default function LayoutEditor() {
             `whether a tapered panel should get a different figure altogether.`,
         });
       }
+    }
+    /* ⚠⚠ **A TAPERING RING CANNOT PUT A JOIST ON EVERY STUD, AND THE
+       OUTER EDGE IS WHY.** His one-vertical-grid rule (2026-12-02) is exact
+       on a box — a wall panel is two deck panels, so every wall joint is a
+       deck seam on any length. A ring's two loops are DIFFERENT LENGTHS and
+       one panel count has to serve both, so the rule does not reach it at
+       all. `ringInnerBearingAlignment` carries the measurement; this entry
+       is the only place a reader of the log meets it, and the half of it
+       that is a real structural question is HIS. */
+    const ringBearing = ringRoofTakeoff.innerBearingAlignment;
+    if (ringBearing.note !== null) {
+      entries.push({
+        label: "A ring roof's joists CANNOT land on the inner wall's studs, and re-dividing the facet cannot fix it",
+        status: "pending-BI-confirmation" as const,
+        note:
+          `${ringBearing.note} ` +
+          `⚠ FACET BY FACET on this building: ` +
+          `${ringBearing.perFacet
+            .map(
+              (facet) =>
+                `${facet.facing} — ${facet.panelCount} panels, ` +
+                `${formatLengthIn(facet.innerEdgeIn, unitSystem)} inner edge against ` +
+                `${formatLengthIn(facet.outerEdgeIn, unitSystem)} outer, joists ` +
+                `${formatLengthIn(facet.joistSpacingIn, unitSystem)} apart, ` +
+                `${facet.onWallModule} of ${facet.joistLines} lines on a stud`,
+            )
+            .join("; ")}. ` +
+          `⚠ IT IS A PROOF, NOT A DEFECT, and the direction of the forcing is the part worth his eye: the ` +
+          `OUTER edge sets the panel count, because that is the edge that would exceed the ` +
+          `${MAX_PANEL_WIDTH_IN}in panel maximum first. The inner edge then gets whatever spacing that count ` +
+          `leaves it. Nothing on the inner side can be chosen — not the spacing, not the count, not which ` +
+          `stations land on a stud — so this is not a tiling anybody got wrong. Only the facet ENDS land on a ` +
+          `stud, and on a mitred ring not always both of them. ` +
+          `⚠ WHAT CARRIES THEM INSTEAD, which is the part that is HIS: the inner wall's LEVEL TRUSS PLATE — ` +
+          `two flat 2x4s, one on each wythe, under a 3/4in plywood cap, continuous along the whole wall. That is ` +
+          `already a spine built for spreading a landing between studs, and it is why this reports rather than ` +
+          `refuses. ⚠ WHAT IS UNCONFIRMED is whether those two flat 2x4s carry a ring roof joist's reaction at ` +
+          `${formatLengthIn(
+            Math.min(...ringBearing.perFacet.map((facet) => facet.joistSpacingIn)),
+            unitSystem,
+          )} centres with no stud under the landing. Nothing in the app has checked that plate in bending, and ` +
+          `no capacity number on the Price or Engineering pages accounts for it. ` +
+          `⚠ AND WHAT THE ALTERNATIVE WOULD COST, so the question is a real choice: aligning the inner joists ` +
+          `means a panel count the outer edge cannot take, so the only ways out are a narrower ring (the taper ` +
+          `ratio falls as the court grows toward the outer loop), a panel that stops short of one wall (which ` +
+          `Scheme B refuses — its joist would hang), or a second bearing line somewhere in the ring's width. ` +
+          `All three are buildings, not settings.`,
+      });
     }
     /* ⚠⚠ **THE RING'S PITCH CEILING IS NOT HIS 9/12 — it is the panel
        length, and on a wide ring it is far lower.** This replaces the entry
@@ -21463,7 +21554,7 @@ export default function LayoutEditor() {
                   /* ⚠ The 3D view reads this ONLY to apply the roof-top lift,
                      so it gets the "closes over the roof" answer rather than
                      the raw setting — a mitered row bears the roof instead. */
-                  gableEndsFullHeight={gableRowsCloseOverRoof}
+                  gableRowTopMode={gableRowTopMode}
                   roofGableEndInsetIn={deckPanelTakeoffInput.roofGableEndInsetIn}
                   roofForm={deckPanelTakeoffInput.roofForm}
                   roofDeckSolid={showRoofDeck3DSolid}
@@ -21584,7 +21675,7 @@ export default function LayoutEditor() {
               roofEaveHeightFt={deckPanelTakeoffInput.roofEaveHeightFt}
               roofForm={deckPanelTakeoffInput.roofForm}
               roofGableEndInsetIn={deckPanelTakeoffInput.roofGableEndInsetIn}
-              gableEndsFullHeight={gableRowsCloseOverRoof}
+              gableRowTopMode={gableRowTopMode}
               crossTiltWallIds={crossTiltWallIds}
               /* ⚠ The Bale Foundation's framing — the same omission as the
                  decks above, and the live view's own values verbatim. */
@@ -23973,9 +24064,26 @@ export default function LayoutEditor() {
                        description's subject below, and the band carries the
                        type's own plan colour. */
                     title={`Panel Fabrication — ${group.distinctName}`}
-                    typeLabel={group.panelType.label}
+                    /* ⚠⚠ **A DEMOTED TILE TAKES THE FILLER'S OWN LABEL AND
+                       DESCRIPTION, not its type's.** The group is still
+                       `panelType: "gable"` — the demotion sets a flag — so
+                       both of these read off the gable type and told a shop to
+                       build a trapezoidal panel with mitred top plates above a
+                       cut list of one plywood rectangle. See
+                       `PanelSheetIdentity.isSafetyGapFiller`. */
+                    typeLabel={
+                      group.isSafetyGap && group.panelType.id !== "safety-gap"
+                        ? `${group.panelType.label.replace(/ Panel$/, "")} Safety Gap`
+                        : group.panelType.label
+                    }
                     accentColor={group.accentColor}
-                    panelDescription={group.panelType.description}
+                    panelDescription={
+                      group.isSafetyGap && group.panelType.id !== "safety-gap"
+                        ? `This is NOT a ${group.panelType.label} — it is the plywood filler one becomes when the ` +
+                          `roofline leaves it shorter than its own two skins, and its cut list is one sheet. ` +
+                          safetyGapPanelType().description
+                        : group.panelType.description
+                    }
                     widthIn={group.widthIn}
                     heightIn={group.heightIn}
                     members={group.members}

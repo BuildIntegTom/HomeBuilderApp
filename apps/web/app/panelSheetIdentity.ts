@@ -79,6 +79,23 @@ export interface PanelSheetIdentity {
    * sheet must not read "Column", or the shop is handed a page whose name
    * describes a different part from the one on it. */
   isGablePeak?: boolean;
+  /**
+   * ⚠⚠ **THIS GROUP IS A PLYWOOD FILLER WEARING ANOTHER TYPE'S NAME, and
+   * it is `isGablePeak`'s rule a second time.** A gable tile shorter than its
+   * own two skins is demoted to the same filler a 3/4in gap gets
+   * (`tooShortToBuild` in `page.tsx`), and the demotion only sets a FLAG —
+   * the instance is still `panelType: "gable"`. So the sheet was titled
+   * `1¼" Gable End 15½"` and carried the Gable End description, about a
+   * trapezoidal envelope, two edge-stud heights, mitred top plates and a rip
+   * angle, above a cut list holding one plywood rectangle.
+   *
+   * Measured 2026-12-07 on the 16ft Octagon: 2 such tiles, 4 more on the 32ft
+   * one. It was pre-existing and unreachable from any Home template until the
+   * gable row started stopping UNDER the raked truss plate, which is the
+   * 2026-11-18 lesson in `AGENTS.md` — when a change makes an existing shape
+   * COMMON, re-read everything that shape passes through.
+   */
+  isSafetyGapFiller?: boolean;
 }
 
 /** His names for the three carrots, from `bracePairPatterns.ts`. */
@@ -125,6 +142,10 @@ export function panelSheetFigureLabel(identity: PanelSheetIdentity): string {
      "10' Column 25½"" for a panel carrying a plywood beam box and four 2x6
      packs that no wall column has. */
   if (identity.isGablePeak === true) return "Gable Peak";
+  /* ⚠ The type's own name is KEPT and qualified rather than replaced: a
+     shop still has to know which row the filler belongs to, and "Safety /
+     Gap" alone is already the name of the wall run's own gap panel. */
+  if (identity.isSafetyGapFiller === true) return `${identity.panelTypeLabel.replace(/ Panel$/, "")} Safety Gap`;
   return identity.panelTypeLabel.replace(/ Panel$/, "");
 }
 

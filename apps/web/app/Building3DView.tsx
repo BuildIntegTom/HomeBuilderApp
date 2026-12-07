@@ -32,7 +32,7 @@ import { midWallBeamsToGeometry, resolveMidWallBeamAssemblyHeightIn, type MidWal
 import { resolveSpanningHeaderHeightIn, spanningHeadersToGeometry, wallBandGeometry, type SpanningHeader } from "./spanningHeader";
 import { NAMED_PANEL_TYPE_COLORS } from "./panelColors";
 import { resolveBracedStyle } from "./bracedStyle";
-import { gableTileRoofTopLiftIn, gableWindowCapHeightsIn, gableWindowFit } from "./gableProfilePoints";
+import { gableTileRoofTopLiftIn, gableWindowCapHeightsIn, gableWindowFit, type GableRowTopMode } from "./gableProfilePoints";
 import { computeCrossTiltTakeoff } from "./crossTiltTakeoff";
 import { computeRingRoofTakeoff } from "./ringRoofTakeoff";
 import { standardPanelMembersFor, withSeamStuds } from "./standardPanelMembers";
@@ -961,11 +961,18 @@ interface Building3DViewProps {
   footprint: Footprint | null;
   wallSlots: Record<string, PanelSlot[]>;
   wallHeightFt: number;
-  /** ⚠ Gable ends run up to the TOP of the roof panels rather than
-   * stopping under them — Tommy's default, 2026-10-29. The lift itself is
-   * derived here from the roof's own pitch and depth rather than passed in,
-   * so it cannot disagree with where this same view puts the roof. */
-  gableEndsFullHeight?: boolean;
+  /**
+   * ⚠ **WHERE THE GABLE ROW'S TOP SITS** — see `GableRowTopMode`. The offset
+   * itself is derived here from the roof's own pitch and depth rather than
+   * passed in, so it cannot disagree with where this same view puts the roof.
+   *
+   * ⚠ **It was called `gableEndsFullHeight` and took a boolean, and
+   * `page.tsx` passed the QUALIFIED `gableRowsCloseOverRoof` into it.** The
+   * behaviour was right and the name was not, and on 2026-12-07 a plan was
+   * written claiming a defect that did not exist because of it. Renamed with
+   * the third case (his raked truss plate) rather than left as a boolean.
+   */
+  gableRowTopMode?: GableRowTopMode;
   /**
    * ⚠ How far each roof plane pulls BACK from the plan's edge at the two
    * gable ends — the gable walls' own depth, or 0.
@@ -1587,7 +1594,7 @@ export default function Building3DView({
   wallHeightFt,
   maxPanelHeightIn,
   thicknessIn,
-  gableEndsFullHeight = false,
+  gableRowTopMode = "at-roofline",
   roofGableEndInsetIn = 0,
   girtStyle = LEGACY_GIRT_STYLE,
   includeNailer,
@@ -2066,7 +2073,7 @@ export default function Building3DView({
            not a guess. */
         const appliedLiftIn = gableTileRoofTopLiftIn(
           tile,
-          gableEndsFullHeight,
+          gableRowTopMode,
           thicknessIn,
           roofPitchIn12,
           gableEaveHeightIn,
@@ -2343,7 +2350,7 @@ export default function Building3DView({
       });
     }
     return result.map((r) => ({ ...r, anchorYFt: gableBaseYFt }));
-  }, [footprint, gableEndsFullHeight, gableCrossRiseInByWallId, gablePlanMitreByTile, gableTilesByWallId, roofBaseHeightIn, roofEnabled, roofPitchIn12, sharedRoofBearingHeightIn, thicknessIn, includeNailer, girtStyle, jackStudConfig]);
+  }, [footprint, gableRowTopMode, gableCrossRiseInByWallId, gablePlanMitreByTile, gableTilesByWallId, roofBaseHeightIn, roofEnabled, roofPitchIn12, sharedRoofBearingHeightIn, thicknessIn, includeNailer, girtStyle, jackStudConfig]);
   /* ⚠ `standardWidthIn` left this dep list on 2026-11-15: it was read only
      by the `computeOpeningGeometry` call a gable window used to make to
      find its sill run, and a gable window has no sill. */

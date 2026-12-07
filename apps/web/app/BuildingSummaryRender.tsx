@@ -10,6 +10,7 @@ import type {
   StudConfig,
 } from "@building-integrity/panel-catalog";
 import Building3DView, { type InteriorBearingWallsByWallId } from "./Building3DView";
+import type { GableRowTopMode } from "./gableProfilePoints";
 import type { MidWallBeam } from "./midWallBeam";
 import type { SpanningHeader } from "./spanningHeader";
 
@@ -81,9 +82,9 @@ export interface BuildingSummaryRenderProps {
   roofEaveHeightFt?: number;
   roofForm?: "shed" | "peaked";
   roofGableEndInsetIn?: number;
-  /** The roof-top lift on a gable row — forwarded so the rows the summary
+  /** Where a gable row's top stops — forwarded so the rows the summary
    *  already drew still meet the deck it now draws above them. */
-  gableEndsFullHeight?: boolean;
+  gableRowTopMode?: GableRowTopMode;
   crossTiltWallIds?: Set<string>;
   /* ⚠ **THE BALE FOUNDATION — THE SAME OMISSION, FOUND BY DIFFING THE TWO
      CALL SITES.** The live view takes six props that draw the Bale
