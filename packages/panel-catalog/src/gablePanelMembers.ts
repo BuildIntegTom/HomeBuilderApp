@@ -741,10 +741,29 @@ export function buildGablePanelMembersReportingMitre(
    * So the bevel is carried only while the top assembly clears the bottom one
    * at BOTH depth faces across the whole plate run. Below that the tile is
    * built exactly as it was before 2026-11-16 — flat across its depth — and
-   * `gableBevelRefusedReason` says why, in the member's own note. The roof
-   * above such a tile is within an inch or two of the eave anyway, which is
-   * why this costs so little: on the 16ft Octagon it is the last tile of the
-   * SE and SW facets.
+   * `gableBevelRefusedReason` says why, in the member's own note. On the 16ft
+   * Octagon it is the last tile of the SE and SW facets.
+   *
+   * ⚠ **WHAT A SQUARE TOP ACTUALLY LEAVES — measured 2026-12-06, and it is
+   * not "an inch or two".** This comment used to excuse the cost by saying the
+   * roof above such a tile is within an inch or two of the eave. Its HEIGHT is;
+   * the GAP under the roof is not. `topAtIn` reads the plane at the panel's
+   * exterior face (`yIn = 0`) and `crossSlope = 0` carries that one height
+   * across the whole depth, so the exterior face lands flush and the entire
+   * mismatch collects at the interior one.
+   *
+   * Swept over every drawable octagon (8–40ft in 3/16in steps × pitches 2–12
+   * × shed and peaked), every tile this gate refuses has its cross rise in
+   * the SAME direction — the roof higher INSIDE, on all of them, by
+   * **1.83–2.74in** across the 15 1/2in depth, on tiles 3.82–4.35in tall at
+   * the low edge and 24–37in wide. **None go the other way**, so a square top
+   * never stands proud of the roof; it leaves a wedge of air opening inward.
+   *
+   * ⚠ That wedge is the part Tommy declined to specify on 2026-11-16 when he
+   * chose to rip the gable's own top rather than add a tapered plate above a
+   * square-topped panel. It is open whether anything fills it: if the roof
+   * lands on a sloped bearing member crossing the top of the wall, that member
+   * occupies the wedge and a square top under it is correct, not a shortfall.
    */
   const bevelFits = !gableTopDivesIntoBottom(widthIn, depthIn, leftHeightIn, rightHeightIn, topCrossRiseIn);
   /** Rise of the top plane per inch of depth. 0 on a box, and every
@@ -1835,8 +1854,10 @@ export function buildGablePanelSchema(
                 `The roof falls ${Math.abs(topCrossRiseIn).toFixed(2)}in across this wall's depth, but this tile ` +
                 "tapers into the band where its own top and bottom plates already merge into one board. A dual " +
                 "bevel there would need a wedge tapered in two directions at once, which nobody has specified, so " +
-                "this tile is built FLAT across its depth. The roof above it is within an inch or two of the eave " +
-                "here.",
+                "this tile is built FLAT across its depth, at the height the roof plane has at the panel's EXTERIOR " +
+                "face. That face lands flush; the whole mismatch collects at the interior one, where the roof runs " +
+                `${Math.abs(topCrossRiseIn).toFixed(2)}in ${topCrossRiseIn > 0 ? "ABOVE" : "BELOW"} this tile's top. ` +
+                "Check what carries the roof over this tile before closing it in.",
             },
           ]),
       ...(crossSlope === 0
