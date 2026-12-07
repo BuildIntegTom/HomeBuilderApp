@@ -38,6 +38,8 @@ export * from "./baleFoundationRingPlan";
 export * from "./squareBalePanelMembers";
 export * from "./squareBaleCornerPanelMembers";
 export * from "./trussPlateMembers";
+export * from "./rakedTrussPlateMembers";
+export * from "./slopedTopBoard";
 export * from "./boxBeamMembers";
 export * from "./bigHeaderBeamMembers";
 export * from "./bigHeaderMembers";

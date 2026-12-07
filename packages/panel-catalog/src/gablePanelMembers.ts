@@ -5,6 +5,11 @@ import type {
   PanelSpacePoint2D,
 } from "./componentSchema";
 import {
+  buildSlopedTopBoard,
+  slopedPlaneDipRad,
+  verticalForPerpendicularIn as sharedVerticalForPerpendicularIn,
+} from "./slopedTopBoard";
+import {
   LUMBER_SPECIES_GRADE,
   PLATE_2X4_THICKNESS_IN,
   PLATE_2X4_WIDTH_IN,
@@ -533,7 +538,7 @@ export function gableTopPlaneDipRad(
   rakeSlope: number,
   crossSlope: number,
 ): number {
-  return Math.atan(Math.hypot(rakeSlope, crossSlope));
+  return slopedPlaneDipRad(rakeSlope, crossSlope);
 }
 
 /**
@@ -875,8 +880,10 @@ export function buildGablePanelMembersReportingMitre(
    * Dividing by cos turns a perpendicular offset into the vertical drop that
    * puts the face where it was asked for.
    */
+  /* ⚠ Delegates to the shared export so this panel and the raked truss plate
+     above it cannot disagree about the one conversion both depend on. */
   const verticalForPerpendicularIn = (perpendicularIn: number) =>
-    perpendicularIn / Math.cos(planeDipRad);
+    sharedVerticalForPerpendicularIn(perpendicularIn, planeDipRad);
 
   /**
    * ⚠ **ONE roofline, read by the skin, the plates and the corner studs
@@ -918,6 +925,18 @@ export function buildGablePanelMembersReportingMitre(
    * the panel's corners were visibly wrong: *"The corners of the gable end
    * panels are not plumb cut"* (Tommy, 2026-11-01).
    */
+  /**
+   * A sloped top board with PLUMB (vertical) ends.
+   *
+   * ⚠ **The body of this moved to `slopedTopBoard.ts` on 2026-12-07**, and
+   * this is now the thin wrapper that binds this panel's own plane to it. The
+   * raked truss plate that lands on a gable row is the SAME board — two flat
+   * 2x4s and a plywood cap lying on the roof plane — and a second copy would
+   * have been two recipes that agree today. Call sites here are unchanged, and
+   * the members it returns are identical to the last bit; the shared module's
+   * doc carries the history of the perpendicular-vs-vertical conversion that
+   * is the whole difficulty.
+   */
   const slopedTopBoard = (
     memberId: string,
     material: PanelMember["material"],
@@ -927,71 +946,29 @@ export function buildGablePanelMembersReportingMitre(
     crossWidthIn: number,
     fromXIn: number,
     toXIn: number,
-    /** This board's own TOP face, at a panel x and a panel depth. Both faces
-     *  are parallel to the top plane for a plate or a skin, so this is read at
-     *  the two depth extremes and the prism joins them. */
+    /** This board's own TOP face, at a panel x and a panel depth. */
     topAtIn_: (xIn: number, yIn: number) => number,
     centerDepthIn: number,
     role: PanelMember["role"],
     notes: string,
-  ): PanelMember => {
-    const verticalThicknessIn = verticalForPerpendicularIn(
-      perpendicularThicknessIn,
-    );
-    const nearDepthIn = centerDepthIn - crossWidthIn / 2;
-    const farDepthIn = centerDepthIn + crossWidthIn / 2;
-    const faceCornersIn = (atDepthIn: number) =>
-      plumbEndedSlopedBoardCornersIn(
+  ): PanelMember =>
+    buildSlopedTopBoard(
+      { planeDipRad, ripAngleDeg, crossSlope },
+      {
+        memberId,
+        material,
+        plySpec,
+        nominalSize,
+        perpendicularThicknessIn,
+        crossWidthIn,
         fromXIn,
-        topAtIn_(fromXIn, atDepthIn),
         toXIn,
-        topAtIn_(toXIn, atDepthIn),
-        verticalThicknessIn,
-      );
-    const cornersIn = faceCornersIn(nearDepthIn);
-    const farFaceCornersIn = faceCornersIn(farDepthIn);
-    const topAtFromXIn = topAtIn_(fromXIn, nearDepthIn);
-    const topAtToXIn = topAtIn_(toXIn, nearDepthIn);
-    return {
-      memberId,
-      material,
-      speciesGrade:
-        material === "dimensional_lumber" ? LUMBER_SPECIES_GRADE : null,
-      plySpec,
-      nominalSize,
-      actualDimsIn: {
-        thicknessIn: perpendicularThicknessIn,
-        widthIn: crossWidthIn,
-        /* The LONG POINT — the rake-length of the board's own top edge,
-           which is what a shop cuts to. Over BOTH depth faces: a compound cut
-           makes one face's edge the longer. */
-        lengthIn: Math.max(
-          braceLongestEdgeIn(cornersIn),
-          braceLongestEdgeIn(farFaceCornersIn),
-        ),
+        topAtIn: topAtIn_,
+        centerDepthIn,
+        role,
+        notes,
       },
-      orientation: "diagonal",
-      position: {
-        xIn: (fromXIn + toXIn) / 2,
-        yIn: centerDepthIn,
-        zIn: (topAtFromXIn + topAtToXIn) / 2 - verticalThicknessIn / 2,
-        rotationDeg: 0,
-        tiltDeg: ripAngleDeg,
-        trapezoidCornersIn: cornersIn,
-        /* It stands on its thickness and runs `crossWidthIn` through the
-           panel's depth — see `trapezoidDepthIn`. */
-        trapezoidDepthIn: crossWidthIn,
-        /* ⚠ The compound bevel: the far depth face is the SAME plane read
-           further through the wall. Both of this board's faces are parallel to
-           it, which is what makes the two quads a translation of each other —
-           a stud's are not. */
-        ...(crossSlope !== 0 && { trapezoidFarCornersIn: farFaceCornersIn }),
-      },
-      role,
-      qty: 1,
-      notes,
-    };
-  };
+    );
 
   /* ─────────────────────────────────────────────────────────────────────────
      ⚠ **WHERE THE TWO PLATES WOULD CROSS, THEY ARE ONE BOARD.**
