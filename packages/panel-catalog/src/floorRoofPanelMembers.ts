@@ -195,6 +195,52 @@ export interface FloorRoofPanelOptions {
    */
   bearingSeatDepthIn?: number;
   /**
+   * ⚠⚠ **WHAT THE TALL END ACTUALLY BEARS ON — and the wedge above is
+   * only right for one of the two answers.**
+   *
+   * `"level"` (the default, and today's behaviour everywhere) is a ridge beam
+   * or a gable peak: a level bearing under a sloped underside, so something
+   * has to give and `bearingSeatDepthIn` builds the wedge that gives it.
+   *
+   * `"sloped"` is a wall carrying a CROSS-TILTED ROW, whose top plate is
+   * already inclined at the roof's own pitch to receive the panel —
+   * *"an inclined top plate sloped to receive the roof panels"*. Bearing is
+   * flush across the full wall depth by construction, so a wedge there does
+   * not help: it replaces a flush face with a level one and stands the panel
+   * OFF its own bearing.
+   *
+   * ⚠ **The ring roof got this right by not asking for a seat at all**
+   * (`buildTaperedPanelMembers` calls `plumbEndCut` without one), and a SHED
+   * deck roof got it wrong for as long as it has existed — filed as its own
+   * task on 2026-12-01 and measured on 2026-12-07:
+   *
+   * ⚠⚠ **AND IT IS NOT AN APPROXIMATE CLASH, IT IS AN EXACT ONE.** The
+   * wedge is precisely the triangle between the panel's sloped underside and
+   * a level plane across the wall depth: it hangs `seat x tan` below the
+   * underside at the exterior face and feathers to nothing at the interior
+   * one. The inclined top plate falls `depth x tan` over the same depth —
+   * and `bearingSeatDepthIn` IS the wall depth, so those two are the SAME
+   * NUMBER:
+   *
+   * | pitch | the wedge's drop at the exterior face | the plate's own fall |
+   * |---|---|---|
+   * | 2:12 | 2.583in | 2.583in |
+   * | 4:12 | **5.167in** | **5.167in** |
+   * | 8:12 | 10.333in | 10.333in |
+   * | 12:12 | 15.500in | 15.500in |
+   *
+   * So the wedge occupies **exactly** the volume the inclined plate occupies.
+   * That is what makes it right at a ridge (where the bearing really is
+   * level, and the wedge is the only thing that can meet it) and a total
+   * interference on a shed — 15 1/2in deep at 12:12, the whole wall.
+   *
+   * ⚠ **This had to be a SECOND field rather than setting the seat to 0**,
+   * because `bearingSeatDepthIn` builds BOTH the tall end's wedge and the
+   * EAVE's bird's mouth (`eaveCut` reads the same number). Zeroing it to drop
+   * the wedge would have taken the eave seat with it, which every roof wants.
+   */
+  tallEndBearing?: "level" | "sloped";
+  /**
    * ⚠ **BANDS ALONG THE SPAN THAT A GIRT MUST NOT LAND IN — the roof
    * bracing's boards.**
    *
@@ -462,7 +508,13 @@ export function plumbEndCut(o: FloorRoofPanelOptions, atEnd: "start" | "end" = "
      So the eave gets the PLUMB CUT he asked for on 2026-10-30 — *"the roof
      panel bottom edges still are just squared off and not correct"* — and
      its plate stops at the panel's underside rather than hanging below it. */
-  const seatIn = atEnd === "end" ? Math.max(0, o.bearingSeatDepthIn ?? 0) : 0;
+  /* ⚠ The wedge belongs to a LEVEL tall-end bearing only — see
+     `tallEndBearing`. On a sloped bearing (a wall carrying a cross-tilted row,
+     whose top plate is already inclined at the pitch) it would stand the panel
+     off a face it already meets flush. */
+  const tallEndIsLevel = (o.tallEndBearing ?? "level") === "level";
+  const seatIn =
+    atEnd === "end" && tallEndIsLevel ? Math.max(0, o.bearingSeatDepthIn ?? 0) : 0;
   return {
     tan,
     sin,

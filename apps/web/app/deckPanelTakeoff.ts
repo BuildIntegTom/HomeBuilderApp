@@ -566,6 +566,10 @@ function optionsKey(o: FloorRoofPanelOptions, role: FloorRoofPanelRole, braceSig
     (o.extraStructuralGirtsAtIn ?? []).map((v) => v.toFixed(2)).join("+") || "none",
     o.pitchIn12 === undefined ? "flat" : o.pitchIn12.toFixed(3),
     o.bearingSeatDepthIn === undefined ? "noseat" : o.bearingSeatDepthIn.toFixed(3),
+    /* ⚠ A sloped tall-end bearing builds a panel with no wedge — two fewer
+       members and a shorter plumb face — so it is part of the identity. Left
+       out, a shed's top band could share a sheet with a peaked plane's. */
+    o.tallEndBearing ?? "level",
     /* ⚠ **THE MITRE IS PART OF THE IDENTITY, and leaving it out cut eight
        panels in ten to the wrong shape.** Measured on the 16ft Octagon the
        first time this was wired without it: ten floor panels collapsed into
@@ -1376,6 +1380,23 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
         const multiBand = planeBands.length > 1;
 
         for (const [slopeBandIndex, bandRunFt] of planeBands.entries()) {
+          /* ⚠⚠ **WHAT THIS BAND'S TALL END BEARS ON — and a shed's is NOT
+             level.** The top band reaches the plane's own high edge. On a
+             PEAKED roof that edge is the ridge, which bears level and wants
+             the wedge. On a SHED it is the tall exterior wall, which carries
+             the cross-tilted row, and `crossTiltRowHeightsIn` falls that
+             row's top inward by `depth x pitch/12` from the same plane and
+             the same pitch — its own doc: *"This wall has roof bearing
+             directly on it, so its top IS the roof's underside."* So bearing
+             there is flush across the full wall depth and a wedge stands the
+             panel off it.
+
+             ⚠ Lower bands end on an interior bearing wall, and whether THOSE
+             tops are inclined is not settled here — they keep today's level
+             answer rather than being changed on an assumption. */
+          const isTopBand = slopeBandIndex === planeBands.length - 1;
+          const tallEndBearing: "level" | "sloped" =
+            roofForm === "shed" && isTopBand ? "sloped" : "level";
           const bandBaseFt = groundBeforeFt;
           groundBeforeFt += bandRunFt;
           const spanIn = bandRunFt * slopePerRunFt * IN_PER_FT;
@@ -1485,6 +1506,10 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
               structuralGirtEnds: [],
               pitchIn12: roofPitchIn12,
               bearingSeatDepthIn: depthIn,
+              /* ⚠ The bracing reads the panel's own clear band, which the
+                 wedge moves — so it has to see the same bearing the real
+                 panel does, or the figure is laid for a different solid. */
+              tallEndBearing,
             }),
           });
           roofBracing.push({
@@ -1559,6 +1584,7 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
                is what gives it a LEVEL bearing via the wedge. */
             pitchIn12: roofPitchIn12,
             bearingSeatDepthIn: depthIn,
+            tallEndBearing,
             /* ⚠ **THE GIRTS DODGE THE BRACING, and the bands have to be in
                `options` because `options` is what builds the members — one
                member set per GROUP, further down. Handing the braces to the

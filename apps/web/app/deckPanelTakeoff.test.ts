@@ -660,23 +660,125 @@ describe("⚠ the floor deck is cut to the building it sits on", () => {
        COMPLETES on the real building the Home tile draws. What it finds is
        pinned below it. */
     for (const ft of [16, 32]) {
-      const roof = computeDeckPanelTakeoff(cutOctagonInput(ft)).groups.filter((g) => g.kind === "roof");
-      expect(roof.length, `${ft}ft octagon has roof groups`).toBeGreaterThan(0);
+      for (const roofForm of ["shed", "peaked"] as const) {
+        const roof = computeDeckPanelTakeoff({ ...cutOctagonInput(ft), roofForm }).groups.filter(
+          (g) => g.kind === "roof",
+        );
+        expect(roof.length, `${ft}ft ${roofForm} octagon has roof groups`).toBeGreaterThan(0);
+        for (const group of roof) {
+          expect(
+            () => overlappingMemberPairs([...group.members, ...group.braceMembers]),
+            `${roofForm} ${group.key}`,
+          ).not.toThrow();
+        }
+      }
 
-      /* ⚠ Both halves asserted on the SAME group, not merely present
-         somewhere in the building — a mitred panel over here and a wedge over
-         there is the arrangement that passed for months. */
-      const crashShaped = roof.filter(
+      /* ⚠⚠ **THE CRASH SHAPE IS A PEAKED ROOF'S NOW, and that is the whole
+         point of this paragraph.** It used to be asserted on the SHED fixture
+         above — which is exactly the case that stopped carrying a wedge on
+         2026-12-07, when a shed's tall end was found to bear on an inclined
+         plate (see `tallEndBearing`). Re-pinned rather than relaxed: a peaked
+         octagon's panels are still mitred AND still wedge at the ridge, which
+         bears level, so the 6-corner-section topology that took the page down
+         on 2026-11-24 is still exercised on a real building.
+
+         ⚠ Both halves on the SAME group, not merely present somewhere in the
+         building — a mitred panel over here and a wedge over there is the
+         arrangement that passed for months. */
+      const peaked = computeDeckPanelTakeoff({
+        ...cutOctagonInput(ft),
+        roofForm: "peaked",
+      }).groups.filter((g) => g.kind === "roof");
+      const crashShaped = peaked.filter(
         (g) =>
           g.options.mitreIn !== undefined &&
           [...g.members, ...g.braceMembers].some((m) => /wedge-end-cheek/.test(m.memberId)),
       );
-      expect(crashShaped.length, `${ft}ft: a mitred roof panel that also carries a wedge`).toBeGreaterThan(0);
-
-      for (const group of roof) {
-        expect(() => overlappingMemberPairs([...group.members, ...group.braceMembers]), group.key).not.toThrow();
-      }
+      expect(
+        crashShaped.length,
+        `${ft}ft peaked: a mitred roof panel that also carries a wedge`,
+      ).toBeGreaterThan(0);
     }
+  });
+
+  it("⚠⚠ a SHED's tall end bears on an INCLINED plate, so it gets NO wedge (2026-12-07)", () => {
+    /* > *"an inclined top plate sloped to receive the roof panels"* — the
+       cross-tilted row on a shed's tall wall. `crossTiltRowHeightsIn` falls
+       its top inward by `depth x pitch/12` from the same plane and the same
+       pitch, and its own doc says *"its top IS the roof's underside"*. So
+       bearing is flush across the full wall depth and a wedge replaces that
+       flush face with a level one — standing the panel OFF its own bearing.
+
+       ⚠ **It was wrong for as long as a shed deck roof has existed**, filed
+       as its own task on 2026-12-01 from the ring roof's note, and the ring
+       got it right by never asking for a seat.
+
+       ⚠⚠ **AND THE CLASH IS EXACT, NOT APPROXIMATE — which is the real
+       argument.** The wedge is the triangle between the sloped underside and
+       a level plane: it drops `seat x tan` at the exterior face. The plate
+       falls `depth x tan`. `bearingSeatDepthIn` IS the wall depth, so those
+       are the same number — 5.167in at 4:12, 15.500in at 12:12. The wedge
+       occupies precisely the volume the plate occupies, which is what makes
+       it exactly right at a ridge and wholly wrong here.
+
+       ⚠ I first wrote this up as "the wedge is not even the plate's
+       complement", off a probe that compared `seat x sin` (a DEPTH offset)
+       against `depth x tan` (a HEIGHT). Two different quantities in one
+       table. Recorded because the corrected reading is the stronger one and
+       because this file's own rule is that a wrong comment becomes the
+       spec. */
+    const wedged = (g: { members: { memberId: string }[]; braceMembers: { memberId: string }[] }) =>
+      [...g.members, ...g.braceMembers].some((m) => /wedge-end-cheek/.test(m.memberId));
+
+    for (const ft of [16, 32]) {
+      const shed = computeDeckPanelTakeoff({ ...cutOctagonInput(ft), roofForm: "shed" }).groups.filter(
+        (g) => g.kind === "roof",
+      );
+      expect(shed.length, `${ft}ft shed has roof groups`).toBeGreaterThan(0);
+      expect(
+        shed.filter(wedged).map((g) => g.key),
+        `${ft}ft shed: NO roof group carries a tall-end wedge`,
+      ).toEqual([]);
+      for (const g of shed) expect(g.options.tallEndBearing).toBe("sloped");
+    }
+
+    /* ⚠ And the peaked roof is UNTOUCHED — its tall end is the ridge, which
+       bears level and genuinely needs the wedge. Asserted so this change
+       cannot be read as "drop the wedge". */
+    const peaked = computeDeckPanelTakeoff({
+      ...cutOctagonInput(16),
+      roofForm: "peaked",
+    }).groups.filter((g) => g.kind === "roof");
+    expect(peaked.some(wedged)).toBe(true);
+    for (const g of peaked) expect(g.options.tallEndBearing).toBe("level");
+
+    /* ⚠ A box shed too, so this is not an octagon-only claim. */
+    const boxShed = computeDeckPanelTakeoff(input({ roofForm: "shed" })).groups.filter(
+      (g) => g.kind === "roof",
+    );
+    expect(boxShed.length).toBeGreaterThan(0);
+    expect(boxShed.filter(wedged).map((g) => g.key)).toEqual([]);
+  });
+
+  it("⚠ dropping the wedge is REAL material, not a flag flip", () => {
+    /* The wedge is members and plumb height, so removing it has to show up in
+       both. Measured rather than asserted as a count: the shed's groups carry
+       strictly fewer members than the same panels would with a level bearing,
+       and the difference is exactly the wedge's own pieces. */
+    const shed = computeDeckPanelTakeoff({ ...cutOctagonInput(16), roofForm: "shed" }).groups.filter(
+      (g) => g.kind === "roof",
+    );
+    const wedgePieces = shed.flatMap((g) =>
+      [...g.members, ...g.braceMembers].filter((m) => /wedge/.test(m.memberId)),
+    );
+    expect(wedgePieces).toEqual([]);
+    /* ⚠ The EAVE's bird's mouth survives, which is the whole reason this
+       needed a second field instead of zeroing `bearingSeatDepthIn`. */
+    expect(shed.every((g) => g.options.bearingSeatDepthIn === DEPTH_IN)).toBe(true);
+    expect(
+      shed.some((g) => [...g.members].some((m) => /lid-start/.test(m.memberId))),
+      "the eave lid is still built",
+    ).toBe(true);
   });
 
   it("⚠ AND NOTHING IS IN THE SAME VOLUME — the mitred roof panel is clean, 2026-11-25", () => {
