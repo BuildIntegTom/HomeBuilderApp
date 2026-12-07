@@ -9,6 +9,7 @@ import {
   buildTaperedPanelCapMembers,
   buildTaperedPanelMembers,
   divideRingFacet,
+  MAX_PANEL_WIDTH_IN,
   roofTopAboveRooflineIn,
   type PanelMember,
   type TaperedPanelBracing,
@@ -177,6 +178,139 @@ export interface RingRoofTakeoffGroup {
   instances: RingRoofTakeoffInstance[];
 }
 
+/**
+ * ⚠ **HIS WALL MODULE, restated here because this file cannot import
+ * `page.tsx`.** A standard wall panel is 48in, so a wall's panel seams — and
+ * the DOUBLED STUDS at them — fall every 48in from the wall's own grid
+ * origin, with a narrow closer at the far end. See his one-vertical-grid rule:
+ * *"I want the center line between joists/seam of panels of the floor to be
+ * vertically lined up with the studs/seam of wall panels."*
+ */
+export const WALL_PANEL_MODULE_IN = 48;
+
+export interface RingFacetBearingAlignment {
+  index: number;
+  facing: CompassDirection;
+  innerEdgeIn: number;
+  outerEdgeIn: number;
+  panelCount: number;
+  /** How far apart this facet's joists land along the INNER wall. */
+  joistSpacingIn: number;
+  /** Every joist line on the inner wall, the two facet ends included. */
+  joistLines: number;
+  /** How many of those land on the inner wall's 48in seam grid. */
+  onWallModule: number;
+}
+
+export interface RingInnerBearingAlignment {
+  perFacet: RingFacetBearingAlignment[];
+  totalJoistLines: number;
+  /** Joist lines that land between the inner wall's studs rather than on one. */
+  offModuleJoistLines: number;
+  /**
+   * Why no re-division fixes it, in this building's own numbers — or null
+   * when every joist does land on a stud.
+   */
+  note: string | null;
+}
+
+/**
+ * ⚠⚠ **A TAPERING RING CANNOT PUT ITS ROOF JOISTS ON THE INNER WALL'S
+ * STUDS, and that is a proof rather than a defect.**
+ *
+ * Measured 2026-12-07 on both courtyard templates:
+ *
+ * | template | inner edge | outer edge | panels/facet | joist spacing | on the 48in grid |
+ * |---|---|---|---|---|---|
+ * | Square Courtyard | 192.00in | 480.00in | 10 | **19.200in** | 2 of 11 |
+ * | Octagon Courtyard | 79.50in | 480.00in* | 4 | **19.875in** | 1 of 5 |
+ *
+ * **36 of 44 joist lines on the Square Courtyard land between studs**, and 32
+ * of 40 on the octagon. Only the facet ENDS land on one, and on the octagon
+ * only one end does.
+ *
+ * ⚠ **It is forced, and re-dividing cannot help.** Every panel on a ring
+ * reaches BOTH walls (Scheme B — *"a panel that stops short of either wall
+ * leaves its joist hanging"*), so one count serves both edges. The OUTER edge
+ * sets that count: 480in needs at least 10 panels to stay under the 48in
+ * maximum. Dividing the 192in inner edge by 10 gives 19.2in. To land the inner
+ * joists on a 48in grid you would need 4 panels — and then the outer panels
+ * are 120in wide, two and a half times the maximum. **The taper ratio IS the
+ * obstruction** (480/192 = 2.5), and his one-vertical-grid rule simply does
+ * not reach a shape whose two edges are different lengths.
+ *
+ * ⚠ **So what carries them is the WALL TOP, not a stud**, and the ring wall
+ * already has the part for it: the level truss plate — two flat 2x4s on the
+ * two wythes under a 3/4in plywood cap, continuous along every wall. That is
+ * exactly a spine for spreading a joist landing between studs. **Whether those
+ * two flat 2x4s carry this joist reaction at 19.2in centres is a real
+ * structural question and it is Tommy's**, which is why this reports rather
+ * than clamps, and why the Review Log entry it feeds is
+ * `pending-BI-confirmation`.
+ */
+export function ringInnerBearingAlignment(
+  facets: RingRoofTakeoffFacet[],
+  instances: RingRoofTakeoffInstance[],
+  groups: RingRoofTakeoffGroup[],
+  wallModuleIn: number = WALL_PANEL_MODULE_IN,
+): RingInnerBearingAlignment {
+  const widthOf = (groupKey: string) =>
+    groups.find((g) => g.key === groupKey)?.innerWidthIn ?? 0;
+  const perFacet: RingFacetBearingAlignment[] = [];
+  for (const facet of facets) {
+    const panels = instances
+      .filter((i) => i.facetIndex === facet.index)
+      .sort((a, b) => a.innerAtIn - b.innerAtIn);
+    if (panels.length === 0) continue;
+    /* Every joist line: each panel's own start, plus the facet's far end. */
+    const stations = panels.map((p) => p.innerAtIn);
+    const last = panels[panels.length - 1]!;
+    stations.push(last.innerAtIn + widthOf(last.groupKey));
+    /* ⚠ An EIGHTH of tolerance, not an exact match: `divideOnEighthGrid`
+       quantizes the widths, so a station that "should" be 96 reads 96.25. A
+       stud is 1.5in wide, so an eighth is comfortably on it and a quarter is
+       not necessarily — this errs toward calling a near miss a miss. */
+    const onWallModule = stations.filter((atIn) => {
+      const r = Math.abs(atIn) % wallModuleIn;
+      return Math.min(r, wallModuleIn - r) <= 0.125 + 1e-9;
+    }).length;
+    perFacet.push({
+      index: facet.index,
+      facing: facet.facing,
+      innerEdgeIn: facet.innerEdgeIn,
+      outerEdgeIn: facet.outerEdgeIn,
+      panelCount: panels.length,
+      joistSpacingIn: facet.innerEdgeIn / panels.length,
+      joistLines: stations.length,
+      onWallModule,
+    });
+  }
+  const totalJoistLines = perFacet.reduce((n, f) => n + f.joistLines, 0);
+  const offModuleJoistLines = perFacet.reduce((n, f) => n + (f.joistLines - f.onWallModule), 0);
+  if (offModuleJoistLines === 0) return { perFacet, totalJoistLines, offModuleJoistLines, note: null };
+  const worst = perFacet.reduce((a, b) => (a.joistSpacingIn <= b.joistSpacingIn ? a : b));
+  const taper = worst.innerEdgeIn > 0 ? worst.outerEdgeIn / worst.innerEdgeIn : 0;
+  const alignedCount = Math.max(1, Math.round(worst.innerEdgeIn / wallModuleIn));
+  return {
+    perFacet,
+    totalJoistLines,
+    offModuleJoistLines,
+    note:
+      `${offModuleJoistLines} of this ring roof's ${totalJoistLines} joist lines land BETWEEN the inner ` +
+      `wall's studs rather than on one. On the ${worst.facing} facet the joists are ` +
+      `${worst.joistSpacingIn.toFixed(2)}in apart along a ${worst.innerEdgeIn.toFixed(2)}in inner edge, ` +
+      `against the inner wall's ${wallModuleIn}in panel-seam grid. It cannot be re-divided away: every ` +
+      `ring panel reaches BOTH walls, so one count serves both edges, and this facet's ` +
+      `${worst.outerEdgeIn.toFixed(2)}in outer edge needs ${worst.panelCount} panels to stay under the ` +
+      `${MAX_PANEL_WIDTH_IN}in maximum. Aligning the inner end would take ${alignedCount}, which makes the ` +
+      `outer panels ${(worst.outerEdgeIn / alignedCount).toFixed(1)}in wide — ` +
+      `${(worst.outerEdgeIn / alignedCount / MAX_PANEL_WIDTH_IN).toFixed(1)}x the maximum. The ` +
+      `${taper.toFixed(2)}:1 taper is the obstruction. What spreads these landings is the wall's own ` +
+      `truss plate (two flat 2x4s under a 3/4in cap, continuous along the wall), NOT a stud under each ` +
+      `joist — and whether that plate carries this reaction at these centres is unconfirmed.`,
+  };
+}
+
 export interface RingRoofTakeoff {
   facets: RingRoofTakeoffFacet[];
   instances: RingRoofTakeoffInstance[];
@@ -194,6 +328,13 @@ export interface RingRoofTakeoff {
   isRing: boolean;
   /** In words, not an empty roof, when a facet will not divide. */
   refusal: string | null;
+  /**
+   * ⚠ Where this roof's joists land on the INNER wall, against that wall's
+   * own stud grid — see `ringInnerBearingAlignment`. A tapering ring cannot
+   * align them, so this reports the figures and names what spreads the load
+   * instead.
+   */
+  innerBearingAlignment: RingInnerBearingAlignment;
 }
 
 export interface RingRoofTakeoffInput {
@@ -229,6 +370,7 @@ const EMPTY: RingRoofTakeoff = {
   coverageSqFt: 0,
   isRing: false,
   refusal: null,
+  innerBearingAlignment: { perFacet: [], totalJoistLines: 0, offModuleJoistLines: 0, note: null },
 };
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -464,5 +606,6 @@ export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTak
     /* One sentence, however many facets said it — every facet of a ring made
        by offsetting is the same shape, so N copies of one refusal is noise. */
     refusal: refusals.length > 0 ? refusals[0]! : null,
+    innerBearingAlignment: ringInnerBearingAlignment(facets, instances, [...groupByKey.values()]),
   };
 }

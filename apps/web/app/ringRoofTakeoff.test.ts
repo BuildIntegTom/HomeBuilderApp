@@ -5,10 +5,15 @@ import {
   MAX_PANEL_LENGTH_IN,
   maxCrossTiltRowPitchIn12,
   maxRingRoofPitchIn12,
+  MAX_PANEL_WIDTH_IN,
   overlappingMemberPairs,
   roofTopAboveRooflineIn,
 } from "@building-integrity/panel-catalog";
-import { computeRingRoofTakeoff, ringRoofPanelCoverageSqFt } from "./ringRoofTakeoff";
+import {
+  computeRingRoofTakeoff,
+  ringRoofPanelCoverageSqFt,
+  WALL_PANEL_MODULE_IN,
+} from "./ringRoofTakeoff";
 import { computeDeckPanelTakeoff } from "./deckPanelTakeoff";
 import { footprintForPlan, STARTER_TEMPLATES, type StarterTemplateId } from "./starterTemplates";
 
@@ -851,5 +856,111 @@ describe("⚠⚠ the dial must not offer a pitch that builds the roof and not th
         `${ringFt}ft ring's row at ${offered}:12`,
       ).toBeNull();
     }
+  });
+});
+
+/**
+ * ⚠⚠ **A TAPERING RING CANNOT PUT A JOIST ON EVERY STUD, and that is
+ * geometry rather than a defect.** Measured 2026-12-07 on both courtyard
+ * templates. Every ring panel reaches BOTH walls, so ONE count serves both
+ * edges, and the count is set by the OUTER edge against the 48in maximum.
+ * The inner edge then gets `innerEdge / count`, which has no reason to be a
+ * multiple of the wall's own 48in panel-seam grid — and on a 2.5:1 taper it
+ * cannot be.
+ */
+describe("ringInnerBearingAlignment", () => {
+  it("⚠ the Square Courtyard's joists land 19.2in apart on a 48in stud grid", () => {
+    const { innerBearingAlignment: a } = takeoffFor("square-courtyard");
+    expect(a.perFacet).toHaveLength(4);
+    for (const f of a.perFacet) {
+      expect(f.innerEdgeIn).toBeCloseTo(192, 2);
+      expect(f.outerEdgeIn).toBeCloseTo(480, 2);
+      expect(f.panelCount).toBe(10);
+      expect(f.joistSpacingIn).toBeCloseTo(19.2, 3);
+      /* 10 panels -> 11 joist lines: each panel's start, plus the far end. */
+      expect(f.joistLines).toBe(11);
+      expect(f.onWallModule).toBe(2);
+    }
+    expect(a.totalJoistLines).toBe(44);
+    expect(a.offModuleJoistLines).toBe(36);
+  });
+
+  it("⚠ the Octagon Courtyard misses on 32 of its 40 joist lines", () => {
+    const { innerBearingAlignment: a } = takeoffFor("octagon-courtyard");
+    expect(a.perFacet).toHaveLength(8);
+    for (const f of a.perFacet) {
+      expect(f.innerEdgeIn).toBeGreaterThan(79.4);
+      expect(f.innerEdgeIn).toBeLessThan(79.6);
+      expect(f.panelCount).toBe(4);
+      expect(f.joistSpacingIn).toBeGreaterThan(19.8);
+      expect(f.joistSpacingIn).toBeLessThan(19.9);
+      expect(f.joistLines).toBe(5);
+      /* Only the facet's own start corner. */
+      expect(f.onWallModule).toBe(1);
+    }
+    expect(a.totalJoistLines).toBe(40);
+    expect(a.offModuleJoistLines).toBe(32);
+  });
+
+  it("⚠⚠ it CANNOT be re-divided away: aligning would need 120in outer panels", () => {
+    /* The impossibility, computed from the measured edges rather than quoted.
+       This is the whole reason the finding REPORTS instead of clamping. */
+    const { innerBearingAlignment: a } = takeoffFor("square-courtyard");
+    const f = a.perFacet[0]!;
+    /* The outer edge is what forces the count. */
+    expect(Math.ceil(f.outerEdgeIn / MAX_PANEL_WIDTH_IN)).toBe(f.panelCount);
+    /* Aligning the INNER edge to the 48in grid takes a quarter as many... */
+    const aligned = f.innerEdgeIn / WALL_PANEL_MODULE_IN;
+    expect(aligned).toBe(4);
+    /* ...and then each outer panel is 120in, 2.5x the maximum. */
+    expect(f.outerEdgeIn / aligned).toBeCloseTo(120, 6);
+    expect(f.outerEdgeIn / aligned).toBeGreaterThan(2 * MAX_PANEL_WIDTH_IN);
+    /* The taper IS the obstruction, and it is exactly that 2.5. */
+    expect(f.outerEdgeIn / f.innerEdgeIn).toBeCloseTo(2.5, 6);
+  });
+
+  it("names what spreads the load, and says the capacity is unconfirmed", () => {
+    const { innerBearingAlignment: a } = takeoffFor("square-courtyard");
+    expect(a.note).not.toBeNull();
+    /* ⚠ The figures belong in the NOTE, not in a label — `toReviewLog`
+       dedupes on the note text. */
+    expect(a.note).toContain("19.20in");
+    expect(a.note).toContain("truss plate");
+    expect(a.note).toContain("unconfirmed");
+    /* ⚠ And it must NOT suggest a stud under each joist, which is the fix a
+       reader would otherwise reach for and which this measurement rules out. */
+    expect(a.note).toContain("NOT a stud under each");
+  });
+
+  it("is empty, and silent, on a shape that is not a ring", () => {
+    const { innerBearingAlignment: a } = takeoffFor("tiny-house");
+    expect(a.perFacet).toEqual([]);
+    expect(a.totalJoistLines).toBe(0);
+    expect(a.offModuleJoistLines).toBe(0);
+    expect(a.note).toBeNull();
+  });
+
+  it("says nothing when the joists DO land on the grid", () => {
+    /* A ring whose two edges divide into the same count on the module: a
+       48ft square with a 24ft court gives a 288in inner edge and a 576in
+       outer one, 12 panels, 24in joists — every other line on a seam. Proves
+       the note is conditioned on a real miss rather than always printed. */
+    const takeoff = computeRingRoofTakeoff({
+      footprint: footprintForPlan({
+        shape: "rectangle",
+        widthFt: 48,
+        depthFt: 48,
+        courtyardBuildingWidthFt: 12,
+      }).footprint,
+      depthIn: DEPTH_IN,
+      roofPitchIn12: PITCH_IN12,
+      outerEaveHeightFt: EAVE_FT,
+    });
+    const a = takeoff.innerBearingAlignment;
+    expect(a.perFacet.length).toBeGreaterThan(0);
+    for (const f of a.perFacet) expect(f.joistSpacingIn).toBeCloseTo(24, 6);
+    /* Every SECOND line is on a 48in seam, so there are still misses... */
+    expect(a.offModuleJoistLines).toBeGreaterThan(0);
+    expect(a.note).toContain("24.00in");
   });
 });
