@@ -2092,6 +2092,31 @@ export default function LayoutEditor() {
   // the pre-existing default (matches every gable wall built before this
   // toggle existed, since heelHeightIn already defaults nonzero).
   const [roofBearingAnchorMode, setRoofBearingAnchorMode] = useState<RoofBearingAnchorMode>("truss-heel");
+  /* ⚠ **DECLARED HERE, not beside its first reader.** Every one of its four
+     values is state declared above, and `handleChangeGableProfilePositionIn`
+     (the shed snap) needs it — reading a component value from a handler
+     declared ABOVE that value costs three `preserve-manual-memoization`
+     findings, because the value escapes into a function defined before it.
+     See apps/web/AGENTS.md, 2026-11-17. */
+  /** ⚠ **The seat context both pitch directions read**, built once here so the
+   *  forward (pitch -> rise) and inverse (rise -> pitch) calculations in
+   *  `roofPitchFromRise.ts` cannot disagree about the run or the heel.
+   *
+   *  ⚠ **A memo, and it has to be.** It was a plain object literal while its
+   *  only readers were plain functions. The shed snap is a `useCallback`, and
+   *  a literal rebuilt every render in its dependency array is
+   *  `react-hooks/exhaustive-deps` — measured 2026-12-07, 11 -> 12, and that
+   *  rule may never rise. Its four dependencies are all plain state, which is
+   *  the shape this file records as free. */
+  const roofPitchSeatContext = useMemo(
+    () => ({
+      standardWidthIn,
+      heelHeightIn: effectiveHeelHeightIn,
+      anchorMode: roofBearingAnchorMode,
+      trussPlateInsetIn,
+    }),
+    [standardWidthIn, effectiveHeelHeightIn, roofBearingAnchorMode, trussPlateInsetIn],
+  );
   const [roofCatcherBeamOffsetIn, setRoofCatcherBeamOffsetIn] = useState(DEFAULT_GABLE_COLUMN_HEIGHT_OFFSET_IN);
   const [roofCatcherBeamShape, setRoofCatcherBeamShape] = useState<RoofCatcherBeamShape>(roofCatcherBeamShapeDefault);
   // Octagon roof-catcher ring (Tommy: "for octagon roofs, lets do an octagon
@@ -2892,28 +2917,77 @@ export default function LayoutEditor() {
         return next;
       });
 
-      // Tommy: "the roofline should snap to a new height whenever a gable
-      // end shed roof is the case" — a drag (or typed position) that newly
-      // lands within the shed-snap threshold auto-recomputes this point's
-      // own height to a sensible 4/12 pitch (same formula "Shed Roof (auto
-      // 4/12)" below already uses), rather than leaving whatever height
-      // was set for the wall's previous (likely very different) run. Fires
-      // only on the actual transition into shed-snapped — not on every
-      // pixel of movement while already snapped — so it doesn't fight a
-      // height the user deliberately types in afterward.
-      if (wall) {
+      /* Tommy: "the roofline should snap to a new height whenever a gable
+         end shed roof is the case" — a drag (or typed position) that newly
+         lands within the shed-snap threshold recomputes this point's own
+         height, rather than leaving whatever height was set for the wall's
+         previous (likely very different) run. Fires only on the actual
+         transition into shed-snapped — not on every pixel of movement while
+         already snapped — so it doesn't fight a height the user types in
+         afterward.
+
+         ⚠⚠ **IT USED TO MEASURE THE WALL, AT A HARDCODED 4:12, WITH NO
+         SEAT, and all three were wrong — measured 2026-12-07.** The line was
+         `Math.round(wall.lengthFt * (4 / 12) * 12) / 12`:
+
+         | fault | measured |
+         |---|---|
+         | the WALL, not the span across the ridge | 16ft Octagon **2'-2" where the roof wants 5'-4"**; Octagon Courtyard **5'-0" against 12'-0"** |
+         | no heel seat | 10in high on every box with the 6in heel on, 1-2in high under `panel-depth` anchoring |
+
+         `roofPitchFromRise.ts`' own doc comment names the first of those:
+         *"`acrossFt` is the building's span across the ridge
+         (`roofSpanFt`), not a gable wall's own length ... taking the wall
+         instead is a mistake this app has already made twice."* This was the
+         third.
+
+         It now asks `riseFtForPitch` — the one forward direction, which
+         `applyRoofDefaultsForFootprint` and the resize path both already ask.
+
+         ⚠ **4:12 IS DELIBERATE, and holding the roof's current pitch here
+         was tried and rejected.** Everywhere else in this app re-deriving at
+         the 4:12 default is the fault (`pitchFromStoredRiseFt` exists to end
+         it on a resize), so holding the pitch looks like the obvious
+         improvement. It is not, for two measured reasons. **It stops the
+         round trip**: the ridge's position and its height are independent
+         controls, so dragging a 16ft shed's point to the middle leaves the
+         rise at 5'-4" over half the run — that roof IS 8:12 — and holding
+         8:12 on the way back out gives 10'-8" instead of the 5'-4" it
+         started at. And **it can refuse the roof**: an 8:12 shed over 16ft
+         needs a 19.2ft panel against `MAX_PANEL_LENGTH_IN`'s 18ft, so
+         `decideRoofForm` would refuse a roof the user only nudged a handle
+         to get. 4:12 is the pitch the shed/peak reach rule is written
+         around. A pitch somebody wants on purpose is two clicks away in the
+         elevation's own "Shed Roof" dropdown, which reads the same run and
+         seat this does. */
+      /* `footprint` is non-null whenever `wall` is — `wall` came out of it —
+         but tsc cannot see that through the optional chain. */
+      if (wall && footprint) {
+        /* ⚠ The dead zone is still the WALL's — it is about where the point
+           sits along its own wall, which is what `gableProfilePointIsShedEnd`
+           reads. Only the RISE is a question about the building. */
         const wallLengthIn = wall.lengthFt * 12;
         const isShedSnapped = (posIn: number | null) =>
           posIn !== null && (posIn < GABLE_SHED_SNAP_THRESHOLD_IN || posIn > wallLengthIn - GABLE_SHED_SNAP_THRESHOLD_IN);
         if (!isShedSnapped(oldPositionIn) && isShedSnapped(newPositionIn)) {
-          // A pure rise now (see roofProfilePointHeightsFt's own doc
-          // comment) — no eave/wallHeightFt term needed, unlike the old
-          // absolute-height formula this replaces.
-          handleChangeRoofProfilePointHeightFt(pointIndex, Math.round(wall.lengthFt * (4 / 12) * 12) / 12);
+          /* A pure rise (see roofProfilePointHeightsFt's own doc comment) —
+             no eave/wallHeightFt term, unlike the absolute-height formula
+             this once was. */
+          handleChangeRoofProfilePointHeightFt(
+            pointIndex,
+            riseFtForPitch(roofSpanFt(footprint), true, DEFAULT_ROOF_PITCH_IN12, roofPitchSeatContext),
+          );
         }
       }
     },
-    [footprint, gableProfilePositionsInByWallId, handleChangeRoofProfilePointHeightFt, gableMirrorLinked, trueGableEndWallIds],
+    [
+      footprint,
+      gableProfilePositionsInByWallId,
+      handleChangeRoofProfilePointHeightFt,
+      gableMirrorLinked,
+      trueGableEndWallIds,
+      roofPitchSeatContext,
+    ],
   );
   // Elevation sidebar's Shed/Centered Peak pitch dropdowns (Tommy: pick a
   // standard pitch instead of typing a raw rise) — both snap the point's
@@ -5006,17 +5080,6 @@ export default function LayoutEditor() {
    * them — the draw path has fresh slots in hand and the resize path has
    * them in state, and neither should have to know what the other does.
    */
-  /** ⚠ **The seat context both pitch directions read**, built once here so the
-   *  forward (pitch -> rise) and inverse (rise -> pitch) calculations in
-   *  `roofPitchFromRise.ts` cannot disagree about the run or the heel. Plain
-   *  object rather than a memo: it is only ever passed straight into a pure
-   *  function, never depended on. */
-  const roofPitchSeatContext = {
-    standardWidthIn,
-    heelHeightIn: effectiveHeelHeightIn,
-    anchorMode: roofBearingAnchorMode,
-    trussPlateInsetIn,
-  };
 
   const applyRoofDefaultsForFootprint = (
     fp: Footprint,

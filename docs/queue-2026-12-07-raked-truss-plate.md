@@ -174,7 +174,15 @@ small octagon panels he just said he likes.
 
 ## Order against the existing queue
 
-**The three open chips go first** — shed-snap rise on a resized building, the
+✅ **ALL THREE CHIPS ARE DONE, 2026-12-07.**
+
+| chip | outcome |
+|---|---|
+| the shed deck roof's tall-end wedge | **FIXED** (`b7eb39c`). The wedge is the EXACT complement of the inclined plate the tilted row already builds — 5.167in at 4:12, 15.500in at 12:12 — so it was a total interference, not an approximation. Needed a second field, because `bearingSeatDepthIn` also builds the eave's bird's mouth. |
+| the ring roof joists on the inner wall's studs | **MEASURED AND REPORTED** (`16e3159`). They cannot align: 19.2in joists against a 48in stud grid, 36 of 44 missing on the Square Courtyard, and the outer edge forces the count. The wall's level truss plate is what spreads them, and that capacity is his. |
+| the shed-snap rise on a resized building | **FIXED, and his reported symptom did NOT reproduce.** The snap measured the WALL instead of the span: **2'-2" on the 16ft Octagon where the roof wants 5'-4"**, 5'-0" against 12'-0" on the Octagon Courtyard, and 10in high on every box with the heel on. Verified end to end in the browser. |
+
+**The three open chips went first** — shed-snap rise on a resized building, the
 shed deck roof tall-end wedge, the ring roof joists on the inner wall's studs.
 They are small, and stride 2 moves panel counts, prices and sheets on every
 template. Measuring three small fixes against a baseline that is not moving

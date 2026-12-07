@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { gableEndWallIdsFor, roofSpanFt } from "@building-integrity/geometry";
+import { MAX_PANEL_LENGTH_IN } from "@building-integrity/panel-catalog";
+import { footprintForPlan, STARTER_TEMPLATES } from "./starterTemplates";
 import {
   pitchFromStoredRiseFt,
   riseFtForPitch,
@@ -173,5 +176,126 @@ describe("⚠ shed or peak, from the stored profile positions", () => {
     const positions = { AB: [144] };
     expect(roofFormFromProfilePositions([{ id: "AB", lengthFt: 24 }], ["AB"], positions)).toBe("peaked");
     expect(roofFormFromProfilePositions([{ id: "AB", lengthFt: 12 }], ["AB"], positions)).toBe("shed");
+  });
+});
+
+/* ─────────────────────────────────────────────────────────────────────
+   THE SHED SNAP, 2026-12-07 — his *"check the shed-snap rise on a resized
+   building"*.
+
+   `handleChangeGableProfilePositionIn` fires when a profile point is dragged
+   or typed into the 24in dead zone at either end of its wall, which makes the
+   roof a shed. It then recomputes that point's rise, and for its whole life it
+   did so with
+
+       Math.round(wall.lengthFt * (4 / 12) * 12) / 12
+
+   — the WALL's own length, a hardcoded 4:12, and no seat. Three faults in one
+   line, and the tests below are the measurements that found each of them.
+
+   ⚠ **The reported symptom did NOT reproduce, and that is worth recording.**
+   The chip said a Tiny House resized to 20ft deep snapped to 5'-4", which is
+   16 x 4/12 — the building's ORIGINAL depth. On today's code a 24 x 20 box
+   snaps to 6'-8" and the derivation agrees with it exactly, so whatever that
+   reading was (it predates `riseFtForPitch`, B34 stride 4), the stale-wall
+   theory in the chip is not what is wrong now. What IS wrong is larger than
+   what he saw: 38in on the 16ft Octagon and 84in on the Octagon Courtyard.
+   ──────────────────────────────────────────────────────────────────── */
+
+/** What the shed snap used to compute, kept so the delta can be measured
+ *  rather than asserted. */
+const oldSnapRiseFt = (wallLengthFt: number) => Math.round(wallLengthFt * (4 / 12) * 12) / 12;
+
+const templateFootprint = (id: string) =>
+  footprintForPlan(STARTER_TEMPLATES.find((t) => t.id === id)!.options[0]!.plan).footprint;
+
+describe("⚠⚠ the shed snap measures the SPAN, not the gable wall", () => {
+  it("agrees with the old formula on a BOX, which is why it went unnoticed", () => {
+    for (const id of ["tiny-house", "the-tank", "multiplex", "the-cindy", "square-courtyard"]) {
+      const fp = templateFootprint(id);
+      const acrossFt = roofSpanFt(fp);
+      for (const wallId of gableEndWallIdsFor(fp)) {
+        const wall = fp.walls.find((w) => w.id === wallId)!;
+        /* A box's gable wall IS the span across the ridge. */
+        expect(wall.lengthFt, id).toBeCloseTo(acrossFt, 6);
+        expect(riseFtForPitch(acrossFt, true, 4, NO_HEEL), id).toBeCloseTo(oldSnapRiseFt(wall.lengthFt), 6);
+      }
+    }
+  });
+
+  it("⚠ and is 38in out on the 16ft OCTAGON, where a gable wall is one FACET", () => {
+    const fp = templateFootprint("octagon");
+    const acrossFt = roofSpanFt(fp);
+    expect(acrossFt).toBeCloseTo(16, 6);
+    const wall = fp.walls.find((w) => w.id === gableEndWallIdsFor(fp)[0])!;
+    /* 16ft across eight facets: the gable wall is 6ft 7 1/2in. */
+    expect(wall.lengthFt).toBeCloseTo(6.625, 3);
+    /* The old formula read 2'-2" — the roof above it rises 5'-4". */
+    expect(oldSnapRiseFt(wall.lengthFt) * 12).toBeCloseTo(26, 6);
+    expect(riseFtForPitch(acrossFt, true, 4, NO_HEEL) * 12).toBeCloseTo(64, 6);
+    expect((riseFtForPitch(acrossFt, true, 4, NO_HEEL) - oldSnapRiseFt(wall.lengthFt)) * 12).toBeCloseTo(38, 6);
+  });
+
+  it("⚠⚠ and SEVEN FEET out on the Octagon Courtyard", () => {
+    const fp = templateFootprint("octagon-courtyard");
+    const acrossFt = roofSpanFt(fp);
+    expect(acrossFt).toBeCloseTo(36, 6);
+    const wall = fp.walls.find((w) => w.id === gableEndWallIdsFor(fp)[0])!;
+    expect(wall.lengthFt).toBeCloseTo(14.9167, 3);
+    /* 5'-0" against 12'-0". */
+    expect(oldSnapRiseFt(wall.lengthFt)).toBeCloseTo(5, 6);
+    expect(riseFtForPitch(acrossFt, true, 4, NO_HEEL)).toBeCloseTo(12, 6);
+  });
+});
+
+describe("⚠ the shed snap is SEAT-aware, and keeps 4:12 on purpose", () => {
+  it("a 6in truss heel moves a 16ft shed's rise by 10in", () => {
+    const HEEL_6: RoofPitchSeatContext = { ...NO_HEEL, heelHeightIn: 6 };
+    /* run 192 - 48 = 144in at 4:12 = 48in, plus the 6in riser = 54in. */
+    expect(riseFtForPitch(16, true, 4, HEEL_6) * 12).toBeCloseTo(54, 6);
+    expect(oldSnapRiseFt(16) * 12).toBeCloseTo(64, 6);
+  });
+
+  it("panel-depth anchoring takes the inset off the run", () => {
+    const INSET: RoofPitchSeatContext = { ...NO_HEEL, anchorMode: "panel-depth", trussPlateInsetIn: 5.5 };
+    /* (192 - 5.5) x 4/12 = 62.17, rounded to the inch. */
+    expect(riseFtForPitch(16, true, 4, INSET) * 12).toBeCloseTo(62, 6);
+  });
+
+  /* ⚠⚠ The two measurements that REJECTED holding the roof's current
+     pitch through the snap. Everywhere else in this app, re-deriving at the
+     4:12 default is the fault — so these exist to stop the "obvious"
+     improvement being made later without measuring it again. */
+  it("⚠ holding the pitch would stop the round trip: 5'-4\" out, 10'-8\" back", () => {
+    /* A 16ft shed at 4:12 stores 64in. Position and height are independent
+       controls, so dragging the point to the middle leaves the rise alone —
+       and that roof, measured over half the run, IS 8:12. */
+    const shedRiseFt = riseFtForPitch(16, true, 4, NO_HEEL);
+    expect(shedRiseFt * 12).toBeCloseTo(64, 6);
+    expect(pitchFromStoredRiseFt(16, false, shedRiseFt, NO_HEEL)).toBeCloseTo(8, 6);
+    /* Holding that pitch on the way back out doubles the roof. */
+    expect(riseFtForPitch(16, true, 8, NO_HEEL) * 12).toBeCloseTo(128, 6);
+    /* 4:12 returns it to where it started, which is what a handle nudge
+       should do. */
+    expect(riseFtForPitch(16, true, 4, NO_HEEL) * 12).toBeCloseTo(64, 6);
+  });
+
+  it("⚠⚠ and an 8:12 shed over 16ft needs a panel LONGER than the app builds", () => {
+    /* The second reason: holding the pitch could refuse the whole roof off a
+       handle nudge. A shed's panel is the span up the slope. */
+    const riseIn = riseFtForPitch(16, true, 8, NO_HEEL) * 12;
+    const panelFt = Math.hypot(16 * 12, riseIn) / 12;
+    expect(panelFt).toBeGreaterThan(MAX_PANEL_LENGTH_IN / 12);
+    expect(panelFt).toBeCloseTo(19.23, 2);
+    /* At 4:12 it fits with room to spare. */
+    expect(Math.hypot(16 * 12, riseFtForPitch(16, true, 4, NO_HEEL) * 12) / 12).toBeLessThan(MAX_PANEL_LENGTH_IN / 12);
+  });
+
+  it("⚠ reading the pitch under the wrong FORM would halve or double it", () => {
+    /* Why `refreshRoofForShapeChange` passes the OLD form: a peak's rise is
+       measured over half the span. */
+    const peakRiseFt = riseFtForPitch(16, false, 8, NO_HEEL);
+    expect(pitchFromStoredRiseFt(16, false, peakRiseFt, NO_HEEL)).toBeCloseTo(8, 6);
+    expect(pitchFromStoredRiseFt(16, true, peakRiseFt, NO_HEEL)).toBeCloseTo(4, 6);
   });
 });
