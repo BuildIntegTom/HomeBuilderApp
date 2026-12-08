@@ -3,7 +3,16 @@
 import { createContext, useContext, useMemo } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
-import { memberBoxSizeIn, memberFaceIndices, memberLocalCornersIn, strawFillBoxIn, type PanelMember } from "@building-integrity/panel-catalog";
+import {
+  HIDDEN_MEMBER_ROLES_NONE,
+  memberBoxSizeIn,
+  memberFaceIndices,
+  memberLocalCornersIn,
+  membersWithoutRoles,
+  strawFillBoxIn,
+  type MemberRole,
+  type PanelMember,
+} from "@building-integrity/panel-catalog";
 
 const IN_PER_FT = 12;
 
@@ -36,6 +45,31 @@ export interface StrawFillSettings {
 const StrawFillContext = createContext<StrawFillSettings>({ show: false, textured: false });
 
 export const StrawFillProvider = StrawFillContext.Provider;
+
+/**
+ * ⚠⚠ **WHICH MEMBER LAYERS ARE SWITCHED OFF — his ask, 2026-12-07:**
+ *
+ * > *"It would be nice to turn on and off each layer for visualization. I'd
+ * > like that to be baked in."*
+ *
+ * The set of roles NOT to draw. A context for the same reason the straw is
+ * one: `PanelMembersGroup` is rendered from thirteen places in
+ * `Building3DView` alone, and a prop would have to be threaded through every
+ * one of them to say a single thing. **That is not only verbosity — it is the
+ * failure mode.** A layer switch that works on the walls and silently does
+ * nothing on the gable row, because one of thirteen call sites was missed,
+ * reads as a broken switch and is very hard to see. A provider around the
+ * scene makes the filter structurally impossible to miss.
+ *
+ * ⚠ **The default hides nothing, so every other caller is unchanged.** The
+ * panel editor, the single-panel preview and the octagon ring preview provide
+ * no value here and render exactly as before — and `membersWithoutRoles`
+ * returns the caller's own array untouched when the set is empty, so even the
+ * memo identities are the same.
+ */
+const HiddenMemberRolesContext = createContext<ReadonlySet<MemberRole>>(HIDDEN_MEMBER_ROLES_NONE);
+
+export const HiddenMemberRolesProvider = HiddenMemberRolesContext.Provider;
 
 /** One canvas texture for the whole app, built on first use. Straw drawn as
  * many short strands at shallow random angles over a warm base — at the
@@ -252,10 +286,18 @@ export default function PanelMembersGroup({
   onMemberPointerDown,
 }: PanelMembersGroupProps) {
   const straw = useContext(StrawFillContext);
+  const hiddenRoles = useContext(HiddenMemberRolesContext);
+  /** The boards actually drawn — see `HiddenMemberRolesProvider`. */
+  const drawnMembers = useMemo(() => membersWithoutRoles(members, hiddenRoles), [members, hiddenRoles]);
   /* ⚠ Derived from the members themselves, in `panel-catalog`, so the whole
      building and the single-panel preview cannot draw the straw in two
      different places. See `strawFillBoxIn` for why the box stops where it
-     does on a gable. */
+     does on a gable.
+
+     ⚠ **Read off the FULL member list, not the drawn one, on purpose.** The
+     straw box is the cavity a panel's own frame encloses; switching the skins
+     or the studs off to look inside must not resize the straw that is being
+     looked at. Straw has its own switch for when it is in the way. */
   const strawBox = useMemo(() => (straw.show ? strawFillBoxIn(members) : null), [straw.show, members]);
   const strawMap =
     straw.show && straw.textured && strawBox
@@ -300,7 +342,7 @@ export default function PanelMembersGroup({
           />
         </mesh>
       )}
-      {members.map((member) => {
+      {drawnMembers.map((member) => {
         if (member.position.trapezoidCornersIn || member.position.planPolygonCornersIn || member.position.sectionCornersIn) {
           return (
             <mesh

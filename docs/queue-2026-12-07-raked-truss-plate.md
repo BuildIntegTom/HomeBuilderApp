@@ -304,7 +304,7 @@ a missing one — the direction this gate usually fires in is the other one.**
 | ~~**2**~~ | ✅ **DONE 2026-12-07.** **The gable row stops under the plate, on a MITRED shape.** One `GableRowTopMode` replaces a boolean that had grown a third case; the misleading `gableEndsFullHeight` prop is renamed; the FOURTH reader (`gablePeakRooflineBelowTopIn`) is fixed with it. ✅ **MEASURED FIRST: 6 tiles of 160, all octagon, 3.65in -> 1.28in against a 1.5in minimum.** The demotion needed no new code — `tooShortToBuild` already reads the applied lift. Chip 2's Review Log entry rode along in the same pass, so `page.tsx`'s 14-minute lint gate was paid once. | This is the behaviour change. Its blast radius got measured, not discovered — and the measurement overturned stride 0's headline. |
 | ~~**3**~~ | ✅ **DONE 2026-12-07.** **The plate bears, and the roof bears on it.** Placed per FACET on the gable row, split at a ridge crossing, roof anchor untouched. ⚠ **The audit found a real one that nothing in this app could have reported: two facets' plates shared 99.51in² of plan area at every octagon corner** — the plate reaches its facet's end and so does its neighbour's. Fixed with the mitre the row below it already takes. | The join, which is where both of this repo's last two roof defects lived — and it was again. |
 | ~~**4**~~ | ✅ **DONE 2026-12-07.** **Price, weight, sheets, install order, Review Log** — plus **four defects the browser found that no number moves.** See the section below. The original scope: New shop item and fabrication sheet, a price bucket, install position (after the gable row, before the roof), and a Review Log entry naming the tiles that stopped being panels. ⚠ **PLUS THE STRAW ON A DEMOTED TILE** — a gable filler bills straw by its tile volume and should bill none; measured at 1.2lb and 1.3lb on the 16ft Octagon, see the section above. | A part with no price bucket is the `big_header` defect again — and a filler that bills straw is a wrong number on a sheet a shop reads. |
-| **5** | **Re-measure the 225 against the new geometry.** If the PLATE carries the dual bevel, the gable panel's own top plate may not need it — which would retire the dive gate and give him the dual bevel back on the two small panels. | His *"I like this dual bevel with the addition of truss plate"* may be satisfiable rather than traded away. Worth checking, not worth assuming. |
+| ~~**5**~~ | ✅ **DONE 2026-12-07 — and the answer is NO.** The plate cannot carry the bevel for the panel; the dive gate stays. See the section below. The re-measurement found two live defects instead: a Review Log note that is now false twice over, and **the plate reaching 2 3/8in below the row it bears on** at the eave end of two facets of the 16ft Octagon. ~~**Re-measure the 225 against the new geometry.**~~ If the PLATE carries the dual bevel, the gable panel's own top plate may not need it — which would retire the dive gate and give him the dual bevel back on the two small panels. | His *"I like this dual bevel with the addition of truss plate"* may be satisfiable rather than traded away. Worth checking, not worth assuming. |
 
 ## ✅ AND STRIDE 4's BROWSER CHECK FOUND FOUR THINGS, none of which moves a number
 
@@ -463,3 +463,90 @@ shed deck roof tall-end wedge, the ring roof joists on the inner wall's studs.
 They are small, and stride 2 moves panel counts, prices and sheets on every
 template. Measuring three small fixes against a baseline that is not moving
 is worth the day it costs; measuring them against a moved gable row is not.
+
+
+---
+
+## ✅ STRIDE 5: THE HYPOTHESIS IS FALSE, and measuring it found two live ones
+
+The stride asked whether the plate could carry the dual bevel so the gable
+panel's own top would not have to — which would retire `gableTopDivesIntoBottom`
+and give him the bevel back on the small panels.
+
+**It cannot, and the reason is one sentence of geometry.** The plate has
+uniform thickness through its own plane, so its UNDERSIDE is the roof plane
+translated down by 2.372in. It neither adds cross tilt nor absorbs any. Put a
+square-topped tile under it and the wedge does not go away — it moves from
+under the roof deck to under the plate. His own words already said so and the
+measurement agrees with them: *"it sits on top of the dual bevel. The gable
+panels are just as they are."*
+
+⚠ **And the square top is now WORSE in kind than it was.** Before the plate,
+the wedge left a gap under a roof DECK. It now leaves the plate's upper 2x4 —
+a bearing board — with no bearing at all across the tile. Measured on the
+16ft Octagon at 4:12: **3.241in** of air under that board, which is the cross
+rise over the span between the two boards' centres. `rakedTrussPlatePlan.test.ts`
+pins the figure against `(cross / depth) x (depth - 3.5)` so it cannot drift.
+
+### ⚠⚠ FIND 1 — the plate reaches BELOW the row it bears on
+
+A run's `leftTopIn`/`rightTopIn` are the plate's TOP face above the eave, and
+the plate is 2 1/4in thick perpendicular to its plane. Wherever its own top
+stands less than that plumb height above the eave, **its underside is below
+the gable row's base**. On a mitred shape that is every facet with a corner at
+the eave, because the roof's underside IS the wall's top there.
+
+Measured through `rakedTrussPlateMembersFor` — the same call the 3D view makes
+— on the live 16ft Octagon:
+
+| facet | member | below the base | stretch of run |
+|---|---|---|---|
+| wall 34 (SE) | `raked_truss_plate_2x4_exterior` | **2.372in** | **10.06in** |
+| wall 56 (SW) | `raked_truss_plate_2x4_exterior` | **2.372in** | **10.06in** |
+
+(the plywood cap is 0.791in below over the first 3.35in; the interior 2x4 is
+clear, because the cross tilt carries it up.)
+
+What occupies that space is the wall's own top plate **and the LEVEL truss
+plate that already carries the roof at the eave** — two bearing members in one
+volume, against his standing rule.
+
+⚠ **Nothing in the app could see it.** The overlap audit compares members
+WITHIN one fabricated panel; this is a plate against the assemblies beneath
+it. Stride 3's audit found the facet-to-facet plan overlap at the corners and
+was blind to this one for exactly the same reason.
+
+⚠ **No geometry was changed.** There are two honest resolutions and both are
+his call, not a threshold to invent: the plate stops where the row it bears on
+stops (the same *"no row, no plate"* rule `Building3DView` already applies per
+FACET, applied per stretch of facet), or it runs wild as he asked and the
+wall's top is notched — real carpentry this app models nowhere. Reported under
+his 2026-11-06 condition, with a Review Log entry that says so.
+
+### ⚠ FIND 2 — the bevel-refusal note was false twice over
+
+It ended *"The roof above them is within an inch or two of the eave, so the gap
+is small."* Both halves are wrong now:
+
+- that figure is the tile's **HEIGHT**, not the gap. The gap is the full cross
+  rise at the interior face — **3.653in** on the 16ft Octagon, not "an inch or
+  two";
+- **there is no roof above them.** The raked truss plate is.
+
+Rewritten to read the gap off the tiles in hand (size, which face is flush,
+and the sign, which is measured rather than assumed), and to say that what
+lands on a flat-topped tile is a bearing board rather than a deck.
+
+### ⚠ A harness that omits what the app inserts manufactures findings
+
+A first sweep of every octagon the app can draw reported **11,112 tiles with a
+member below the row's base** and **945 extra bevel refusals**. The live
+building has **2** and **0**. The harness called `computeGableTiledRow` without
+`wallSlotsIn`, so it never produced the **15 1/2in corner tile** that B3's
+joint alignment puts at each octagon corner — and that tile is exactly the one
+that absorbs the band where the drop would go negative. (It is the tile stride
+2 already measured as demoted: 3.65in -> 1.28in.)
+
+Same lesson as stride 4's, from the other direction: **reproduce the building
+before concluding the code is wrong about it** — and a sweep is only evidence
+if it composes the row the way `page.tsx` does.

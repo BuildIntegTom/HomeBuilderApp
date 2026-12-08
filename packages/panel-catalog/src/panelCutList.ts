@@ -1,4 +1,5 @@
 import type { MemberRole, PanelMember } from "./componentSchema";
+import { MEMBER_ROLE_LABEL } from "./memberRoles";
 import {
   computeBraceEndCutAngleDeg,
   describeBraceEndCuts,
@@ -78,17 +79,10 @@ const ROLE_PRIORITY: Record<MemberRole, number> = {
   skin: 9,
 };
 
-const ROLE_LABEL: Record<MemberRole, string> = {
-  plate: "Plate",
-  stud: "Stud",
-  jack_stud: "Jack Stud",
-  girt: "Girt Bar",
-  girt_web: "Girt Web",
-  nailer: "Nailer",
-  brace: "Brace",
-  blocking: "Blocking",
-  skin: "Skin",
-};
+/** ⚠ The shared map — see `MEMBER_ROLE_LABEL`. It used to be defined here;
+ *  the 3D layer switches needed the same words and a second copy would
+ *  drift. The local alias stays so every use site below reads unchanged. */
+const ROLE_LABEL = MEMBER_ROLE_LABEL;
 
 // Floating-point-noise guard only, not a shop-rounding tolerance — two
 // trig-derived brace lengths that are conceptually "the same cut" land far

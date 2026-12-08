@@ -50,6 +50,7 @@ export * from "./trussMembers";
 export * from "./panelObjExport";
 export * from "./panelColladaExport";
 export * from "./panelSizeShares";
+export * from "./memberRoles";
 export * from "./panelCutList";
 export * from "./csv";
 export * from "./dxf";

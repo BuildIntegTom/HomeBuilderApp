@@ -10,8 +10,12 @@ import {
 } from "@building-integrity/geometry";
 import {
   NO_PANEL_PLAN_MITRE,
+  PLATE_2X4_WIDTH_IN,
+  buildGablePanelMembers,
   buildRakedTrussPlateMembers,
+  gableTopDivesIntoBottom,
   hasPanelPlanMitre,
+  memberLocalCornersIn,
   overlappingMemberPairs,
   rakedTrussPlatePlumbHeightForPitchIn,
   rakedTrussPlatePlumbHeightIn,
@@ -507,5 +511,107 @@ describe("a raked plate's name and identity", () => {
     expect(rakedTrussPlateShapeName({ ...base, crossRiseIn: -3.653 }, "imperial")).toContain("exterior");
     expect(rakedTrussPlateShapeName({ ...base, crossRiseIn: 0 }, "imperial")).not.toContain("tilts");
     expect(rakedTrussPlateShapeName({ ...base, riseIn: 0 }, "imperial")).toContain("level");
+  });
+});
+
+/**
+ * ⚠⚠ **STRIDE 5, 2026-12-07 — the two things the re-measurement settled.**
+ *
+ * The stride was written to ask whether the plate could carry the dual bevel
+ * so the gable panel's own top would not have to, which would retire
+ * `gableTopDivesIntoBottom`. **It cannot**, and the first test here is why,
+ * made executable rather than argued: the plate has uniform thickness, so its
+ * underside is the roof plane shifted down — it neither adds cross tilt nor
+ * absorbs any. A square-topped tile under it leaves the plate's own upper
+ * board hanging by the full cross rise.
+ *
+ * The second is what the measurement found instead: at a facet whose roofline
+ * runs out to nothing, the plate reaches BELOW the row it bears on.
+ */
+describe("⚠ stride 5 — the plate cannot carry the bevel for the panel", () => {
+  const DEPTH_IN = 15.5;
+  const CROSS_IN = 3.653; // a 16ft Octagon diagonal facet at 4:12
+
+  it("a square-topped tile leaves the plate's upper board hanging by the full cross rise", () => {
+    /* The tile the dive gate refuses: short, tapering to the eave, built FLAT
+       across its depth. Pinned as refused so this test cannot quietly become
+       a statement about a tile that is bevelled after all. */
+    const widthIn = 39.75;
+    const leftIn = 7.009;
+    const rightIn = -2.36 + 2.3717; // the drop's own low tile, lifted clear
+    expect(gableTopDivesIntoBottom(widthIn, DEPTH_IN, leftIn, rightIn, CROSS_IN)).toBe(true);
+    const tile = buildGablePanelMembers(widthIn, DEPTH_IN, leftIn, rightIn, false, undefined, CROSS_IN);
+    const skin = tile.find((m) => m.memberId === "top_plate_skin")!;
+    const topAt = (yIn: number) => {
+      /* The tile's own top surface at a depth, read off its real skin. */
+      let highest = -Infinity;
+      for (const [, upIn, depthIn] of memberLocalCornersIn(skin)) {
+        if (Math.abs(depthIn - yIn) < 1e-6) highest = Math.max(highest, upIn);
+      }
+      return highest;
+    };
+    /* ⚠ THE REFUSAL'S OWN CONSEQUENCE: both depth faces at one height. */
+    expect(topAt(DEPTH_IN)).toBeCloseTo(topAt(0), 9);
+
+    /* The plate above it carries the cross tilt its own way — uniformly
+       thick, so its UNDERSIDE tilts by exactly as much as its top. */
+    const plate = buildRakedTrussPlateMembers({
+      lengthIn: widthIn,
+      depthIn: DEPTH_IN,
+      leftTopIn: 20,
+      rightTopIn: 20,
+      crossRiseIn: CROSS_IN,
+    });
+    const underside = (memberId: string) =>
+      Math.min(...memberLocalCornersIn(plate.find((m) => m.memberId === memberId)!).map((c) => c[1]));
+    const exteriorLow = underside("raked_truss_plate_2x4_exterior");
+    const interiorLow = underside("raked_truss_plate_2x4_interior");
+    /* ⚠ **The whole finding in one number.** Seat the exterior board on the
+       flat tile and the interior board stands this far clear of it — the
+       cross rise across the span between the two boards' centres, which is
+       the depth less one board width. No amount of "no beveling or ripping"
+       closes that: the gap is the plate's own geometry, not the tile's. */
+    const hangingIn = interiorLow - exteriorLow;
+    expect(hangingIn).toBeCloseTo((CROSS_IN / DEPTH_IN) * (DEPTH_IN - PLATE_2X4_WIDTH_IN), 6);
+    expect(hangingIn).toBeGreaterThan(2.8);
+  });
+
+  it("⚠ a facet whose roofline runs to nothing puts the plate BELOW the row it bears on", () => {
+    /* The 16ft Octagon's SW facet at 4:12, as the app composes it. */
+    const run = {
+      fromXIn: 0,
+      toXIn: 79.5,
+      leftTopIn: 0,
+      rightTopIn: 18.738,
+      crossRiseIn: CROSS_IN,
+      planMitre: NO_PANEL_PLAN_MITRE,
+    };
+    const { members } = rakedTrussPlateMembersFor(run, DEPTH_IN);
+    const lowestIn = Math.min(...members.flatMap((m) => memberLocalCornersIn(m).map((c) => c[1])));
+    /* Exactly the plate's plumb thickness: its TOP is the roofline, and at
+       this end the roofline is the eave itself. */
+    expect(lowestIn).toBeCloseTo(-rakedTrussPlatePlumbHeightForPitchIn(4), 3);
+    /* And it climbs clear at the run's own rake, so the overlapping stretch
+       is one number and not a judgement. */
+    const rakeSlope = (run.rightTopIn - run.leftTopIn) / (run.toXIn - run.fromXIn);
+    expect(-lowestIn / rakeSlope).toBeCloseTo(10.06, 1);
+  });
+
+  it("a facet that starts clear of the plate's own thickness does not", () => {
+    /* The guard against reading the test above as "the plate is always
+       below": the E facet of the same building starts at 45.25in. */
+    const { members } = rakedTrussPlateMembersFor(
+      {
+        fromXIn: 0,
+        toXIn: 79.5,
+        leftTopIn: 45.25,
+        rightTopIn: 18.75,
+        crossRiseIn: 0,
+        planMitre: NO_PANEL_PLAN_MITRE,
+      },
+      DEPTH_IN,
+    );
+    const lowestIn = Math.min(...members.flatMap((m) => memberLocalCornersIn(m).map((c) => c[1])));
+    expect(lowestIn).toBeGreaterThan(0);
   });
 });

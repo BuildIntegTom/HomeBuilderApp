@@ -268,6 +268,11 @@ import {
   rakedTrussPlateTimberHpVolume,
   hasPanelPlanMitre,
   rakedTrussPlatePlumbHeightIn,
+  HIDDEN_MEMBER_ROLES_NONE,
+  MEMBER_ROLES_IN_BUILD_ORDER,
+  MEMBER_ROLE_LABEL,
+  type MemberRole,
+  memberLocalCornersIn,
   slopedPlaneDipRad,
   NO_PANEL_PLAN_MITRE,
   type PanelPlanMitre,
@@ -1533,6 +1538,25 @@ export default function LayoutEditor() {
      fills. */
   const [showStraw3D, setShowStraw3D] = useState(false);
   const [strawTextured3D, setStrawTextured3D] = useState(true);
+  /**
+   * ⚠⚠ **WHICH MEMBER LAYERS ARE SWITCHED OFF IN 3D — his ask, 2026-12-07:**
+   *
+   * > *"It would be nice to turn on and off each layer for visualization. I'd
+   * > like that to be baked in."*
+   *
+   * The roles NOT drawn. **Stored as the hidden set rather than the shown
+   * one**, so the empty state means "draw everything" — the app as it was —
+   * and a tenth member role appears switched ON the day it is added instead
+   * of invisibly off. `HIDDEN_MEMBER_ROLES_NONE` is the shared module-level
+   * empty set, not `new Set()`, because this value is a context value and a
+   * memo dependency inside every panel in the building.
+   *
+   * ⚠ **DRAWING ONLY, and that is a deliberate boundary.** Nothing counted,
+   * priced, weighed, cut-listed, BOM'd or exported reads this: those all come
+   * off the export seam, which the viewer cannot reach. A switch that quietly
+   * changed a price would be far worse than one that only changes a picture.
+   */
+  const [hiddenMemberRoles, setHiddenMemberRoles] = useState<ReadonlySet<MemberRole>>(HIDDEN_MEMBER_ROLES_NONE);
   /**
    * ⚠ **U4 — props for scale, 2026-11-07.** *"A 6 ft figure, a car, a tree...
    * the one thing that tells a client whether a 12 ft wall is big."*
@@ -14800,6 +14824,29 @@ export default function LayoutEditor() {
     return { total, materialCost, faceSqFt, unpricedFaceSqFt, jackStudTotal };
   }, [exportableAssemblies]);
 
+  /**
+   * ⚠ **Which member roles this building actually contains** — so the layer
+   * switches never offer a dead control.
+   *
+   * Read off `exportableAssemblies`, the same seam the price, the weights,
+   * the CSV, the OBJ and the panel numbers come from, so the switch list is
+   * exactly "the boards this building is made of". A role present only in
+   * some preview the viewer draws but not in the building gets no switch, and
+   * a role in the building always gets one.
+   *
+   * ⚠ It does not drive the filter — `hiddenMemberRoles` does. This only
+   * decides which switches are worth showing, which is the same rule the deck
+   * toggles above already follow (*"an unchecked Floors box means there is no
+   * floor to show, so a toggle for one would be a dead control"*).
+   */
+  const memberRolesInModel = useMemo(() => {
+    const present = new Set<MemberRole>();
+    for (const assembly of exportableAssemblies) {
+      for (const member of assembly.members) present.add(member.role);
+    }
+    return MEMBER_ROLES_IN_BUILD_ORDER.filter((role) => present.has(role));
+  }, [exportableAssemblies]);
+
   const price = useMemo(() => {
     // Height-dependent (area = width x height), so — like strawWeight/
     // totalWoodWeightKg above — this sums each story's own contribution
@@ -15335,6 +15382,44 @@ export default function LayoutEditor() {
       );
     });
     if (refused.length === 0) return [];
+    /**
+     * ⚠⚠ **HOW BIG THE WEDGE IS, AND WHICH WAY IT OPENS — measured per tile,
+     * stride 5, 2026-12-07.**
+     *
+     * A refused tile is built FLAT across its depth at the height the plane
+     * has at the panel's EXTERIOR face. So the exterior face lands flush and
+     * the WHOLE mismatch collects at the interior one, where it is exactly
+     * this wall's cross rise. The old wording here — *"within an inch or two
+     * of the eave, so the gap is small"* — described the tile's HEIGHT, which
+     * is small, and was read as describing the GAP, which is not the same
+     * number and is larger.
+     *
+     * ⚠ **Signed, and the sign is not assumed.** A positive cross rise opens
+     * the wedge at the interior face; a negative one would stand the tile
+     * proud instead. Measured over every octagon this app can draw, every
+     * refused tile leans the same way — but that is a measurement, not a
+     * guarantee, so the sentence reads the sign off the tiles in hand.
+     */
+    const gaps = refused.map((inst) => gableCrossRiseInByWallId[inst.wallId] ?? 0);
+    const worstGapIn = Math.max(...gaps.map(Math.abs));
+    const leastGapIn = Math.min(...gaps.map(Math.abs));
+    const allInteriorHigh = gaps.every((g) => g > 0);
+    const allExteriorHigh = gaps.every((g) => g < 0);
+    const gapText =
+      worstGapIn - leastGapIn < 1e-6
+        ? formatLengthIn(worstGapIn, unitSystem)
+        : `${formatLengthIn(leastGapIn, unitSystem)} to ${formatLengthIn(worstGapIn, unitSystem)}`;
+    const whichFace = allInteriorHigh
+      ? "opening toward the INTERIOR face"
+      : allExteriorHigh
+        ? "opening toward the EXTERIOR face"
+        : "opening toward the interior face on some of them and the exterior face on others";
+    /* ⚠ **WHAT IS ABOVE THEM IS NOT ALWAYS THE ROOF — and since the raked
+       truss plate it usually is not.** On a mitred shape a bearing member
+       lands on this tile, so the wedge is under a board that is supposed to
+       carry the roof rather than under a deck. That is a different and worse
+       statement, and it has to be the one the log makes. */
+    const underPlate = gableRowTopMode === "under-truss-plate";
     /* Bounded on purpose, the same way the overlap entry's list is: a Review
        Log note is read, not scrolled. */
     const listed = refused.slice(0, 8).map((inst) => inst.name);
@@ -15350,11 +15435,21 @@ export default function LayoutEditor() {
           "merging with it into one tapered board, or, on a tile that clears it along the wall, touching it at the " +
           "one depth face the tilt carries lowest. A dual bevel there would need a wedge tapered in two directions " +
           "at once, a part that has not been specified. They are built flat across the wall instead, which is what every gable tile in this app " +
-          "was before 2026-11-16. The roof above them is within an inch or two of the eave, so the gap is small, " +
-          "but it is a gap and nothing else would mention it.",
+          "was before 2026-11-16. " +
+          `⚠ HOW BIG THE GAP IS, measured: the tile's top is flat at the height the roof plane has at its EXTERIOR ` +
+          `face, so that face lands flush and the whole mismatch collects at the other one — ${gapText} across the ` +
+          `${formatLengthIn(thicknessIn, unitSystem)} depth, ${whichFace}. ` +
+          (underPlate
+            ? "⚠ AND WHAT LANDS ON THEM IS NOT THE ROOF DECK — it is the raked truss plate, whose two 2x4s lie on " +
+              "the roof plane one above each wythe. On a flat-topped tile the higher of those two boards has no " +
+              "bearing on it at all across that gap: it is a load path, not a weather gap, and it needs packing " +
+              "or the tile needs its bevel. This sentence used to say the roof above these tiles was within an " +
+              "inch or two of the eave; that was the tile's HEIGHT, not the gap, and it is no longer the roof."
+            : "The roof deck lands on them across that gap.") +
+          " ⚠ FOR BI TO CONFIRM: what fills it.",
       },
     ];
-  }, [allInstances, thicknessIn, gableEaveHeightIn, gableCrossRiseInByWallId]);
+  }, [allInstances, thicknessIn, gableEaveHeightIn, gableCrossRiseInByWallId, gableRowTopMode, unitSystem]);
 
   /**
    * ⚠ **Gable tiles at an octagon corner that could not take the 22 1/2deg
@@ -16078,6 +16173,120 @@ export default function LayoutEditor() {
    * different geometry have to differ somewhere in this string or one of
    * them silently disappears.
    */
+  /**
+   * ⚠⚠ **STRIDE 5's FIND: THE PLATE REACHES BELOW THE ROW IT SITS ON, at the
+   * eave end of a facet whose roofline runs out to nothing.**
+   *
+   * A run's `leftTopIn`/`rightTopIn` are the plate's TOP face, measured above
+   * the eave — and the plate is 2 1/4in thick perpendicular to its plane, so
+   * wherever its own top stands less than that plumb height above the eave,
+   * its underside is below the gable row's base. On a mitred shape that is
+   * every facet with a corner at the eave: the roof's underside IS the wall's
+   * top there, and the plate wants the 2 1/4in underneath it.
+   *
+   * Measured on the 16ft Octagon at 4:12: the exterior 2x4 reaches
+   * **2.372in** below the base over the first **10.06in** of two facets, with
+   * the plywood cap 0.791in below over the first 3.35in. What is in that
+   * space is the wall's own top plate and the LEVEL truss plate that already
+   * carries the roof at the eave — so this is two bearing members in one
+   * volume, which is the rule he has stated twice: *"It doesn't make sense to
+   * allow any overlapping because these need to possible to build."*
+   *
+   * ⚠ **Nothing else in the app can see it.** The overlap audit compares
+   * members WITHIN one fabricated panel (`panelFabricationGroups`); this is a
+   * plate against the wall and the plate beneath it, which are different
+   * assemblies. Stride 3's audit found the facet-to-facet plan overlap at the
+   * corners and was blind to this one for the same reason.
+   *
+   * ⚠ **NO GEOMETRY IS CHANGED TO PRODUCE THIS ENTRY, deliberately.** There
+   * are two honest resolutions and they are his call, not a threshold to
+   * invent: either the plate stops where the row it bears on stops (the same
+   * *"no row, no plate"* rule `Building3DView` already applies per FACET,
+   * applied per stretch of facet), or it runs wild as he asked and the wall's
+   * top is notched for it — which is real carpentry this app models nowhere.
+   * Reported the way his 2026-11-06 condition allows: *"As long as the review
+   * log says when things are overlapping, I think it's fine for now."*
+   *
+   * ⚠ **Read off the plate's REAL MEMBERS, not from the arithmetic above.**
+   * `rakedTrussPlateMembersFor` is the same call the 3D view makes, so this
+   * reports what is drawn rather than a second derivation that could come to
+   * a different answer — the failure this repo has recorded more than once.
+   */
+  const rakedTrussPlateBelowRowEntries = useMemo(() => {
+    if (!footprint || !roofEnabled || gableRowTopMode !== "under-truss-plate") return [];
+    const offenders: { where: string; belowIn: number; runIn: number; memberId: string }[] = [];
+    for (const [wallId, facet] of Object.entries(gableRooflineByWallId)) {
+      if ((gableTilesByWallId[wallId]?.length ?? 0) === 0) continue;
+      const wall = footprint.walls.find((w) => w.id === wallId);
+      if (!wall) continue;
+      const direction = wallCompassDirection(wall, footprint);
+      const runs = planRakedTrussPlateRuns(facet);
+      runs.forEach((run, runIndex) => {
+        const { members } = rakedTrussPlateMembersFor(run, thicknessIn);
+        let lowestIn = Infinity;
+        let lowestId = "";
+        for (const member of members) {
+          for (const [, upIn] of memberLocalCornersIn(member)) {
+            if (upIn < lowestIn) {
+              lowestIn = upIn;
+              lowestId = member.memberId;
+            }
+          }
+        }
+        if (!(lowestIn < -1e-6)) return;
+        /* How far along the run the plate is still below the base: its top
+           climbs at the run's own rake, so the stretch is the depth divided
+           by that slope, capped at the run itself. A level run that is below
+           at one end is below along its whole length. */
+        const lengthIn = run.toXIn - run.fromXIn;
+        const rakeSlope = lengthIn > 0 ? Math.abs(run.rightTopIn - run.leftTopIn) / lengthIn : 0;
+        const runIn = rakeSlope > 1e-9 ? Math.min(lengthIn, -lowestIn / rakeSlope) : lengthIn;
+        offenders.push({
+          where: `wall ${wallId} (${direction})${runs.length > 1 ? ` run ${runIndex + 1}` : ""}`,
+          belowIn: -lowestIn,
+          runIn,
+          memberId: lowestId,
+        });
+      });
+    }
+    if (offenders.length === 0) return [];
+    const worst = offenders.reduce((a, b) => (b.belowIn > a.belowIn ? b : a));
+    const longest = offenders.reduce((a, b) => (b.runIn > a.runIn ? b : a));
+    const boards = [...new Set(offenders.map((o) => o.memberId))].join(", ");
+    return [
+      {
+        label:
+          `${offenders.length} raked truss plate${offenders.length === 1 ? "" : "s"} reach${offenders.length === 1 ? "es" : ""} ` +
+          `below the gable row ${offenders.length === 1 ? "it bears" : "they bear"} on — not buildable as drawn`,
+        status: "pending-BI-confirmation" as const,
+        note:
+          `${offenders.map((o) => `${o.where}: ${formatLengthIn(o.belowIn, unitSystem)} below over ${formatLengthIn(o.runIn, unitSystem)} of run`).join("; ")}. ` +
+          "A facet whose roofline runs out to nothing at the eave has the roof's underside AT the top of the wall " +
+          "there, and the plate is 2 1/4in thick perpendicular to that plane — so at that end the plate's own " +
+          `underside (${boards}) is below the base the gable row stands on, in the same space as the wall's top ` +
+          "plate and the LEVEL truss plate that already carries the roof at the eave. His standing rule is that " +
+          'nothing may overlap: "It doesn\u2019t make sense to allow any overlapping because these need to possible to ' +
+          `build." Worst: ${formatLengthIn(worst.belowIn, unitSystem)} at ${worst.where}; longest stretch ` +
+          `${formatLengthIn(longest.runIn, unitSystem)} at ${longest.where}. ` +
+          "⚠ NOTHING WAS CHANGED TO PRODUCE THIS ENTRY and nothing should be changed to silence it. There are two " +
+          "honest resolutions and both are a build decision: either the plate stops where the row it bears on " +
+          'stops — the same "no row, no plate" rule this app already applies to a whole facet — or it runs wild as ' +
+          "he asked and the wall's top is notched to take it, which is real carpentry this app models nowhere. " +
+          "⚠ NO OTHER CHECK IN THIS APP CAN SEE IT: the overlap audit compares members inside one fabricated " +
+          "panel, and this is a plate against the assemblies below it. " +
+          "⚠ FOR BI TO CONFIRM: which of the two the crew wants.",
+      },
+    ];
+  }, [
+    footprint,
+    roofEnabled,
+    gableRowTopMode,
+    gableRooflineByWallId,
+    gableTilesByWallId,
+    thicknessIn,
+    unitSystem,
+  ]);
+
   const rakedTrussPlateReviewEntries = useMemo(() => {
     const groups = rakedTrussPlateFabricationGroups;
     if (groups.length === 0) return [];
@@ -17276,6 +17485,10 @@ export default function LayoutEditor() {
       /* Beside it: the other part this app builds that is fabricated,
          claimable and deliberately carries no engineering value. */
       ...rakedTrussPlateReviewEntries,
+      /* ⚠ Stride 5's find, beside the plate's own entry rather than inside
+         it: the Review Log dedupes on the NOTE, and a defect folded into a
+         description of what was built reads as part of the design. */
+      ...rakedTrussPlateBelowRowEntries,
       ...seamStudReviewEntries,
       ...girtBraceDodgeReviewEntries,
       ...crossTiltRefusedReviewEntries,
@@ -17572,6 +17785,7 @@ export default function LayoutEditor() {
     openingBearingReviewEntries,
     deckSafetyGapReviewEntries,
     rakedTrussPlateReviewEntries,
+    rakedTrussPlateBelowRowEntries,
     seamStudReviewEntries,
     girtBraceDodgeReviewEntries,
     crossTiltRefusedReviewEntries,
@@ -19783,6 +19997,77 @@ export default function LayoutEditor() {
             standing inside it, so it overlaps them rather than flowing between them, and on a gable panel it
             stops at the low end of the rake rather than following the slope.
           </p>
+        )}
+        {/* ⚠⚠ **EVERY BOARD, BY WHAT IT IS — his ask, 2026-12-07:**
+            *"It would be nice to turn on and off each layer for
+            visualization. I'd like that to be baked in."*
+
+            One switch per member role actually present in the building, from
+            `memberRolesInModel`, so there is never a dead control. The labels
+            are the CUT LIST'S OWN words (`MEMBER_ROLE_LABEL`), moved out of
+            `panelCutList` rather than copied: a switch reading "Plywood"
+            beside a cut list reading "Skin" would be two names for one board,
+            and a crew reads both documents.
+
+            ⚠ A checkbox here is TICKED when the layer is drawn, while the
+            state stores the HIDDEN set. The two are opposite on purpose — see
+            `hiddenMemberRoles` for why the stored value is the hidden one. */}
+        {memberRolesInModel.length > 0 && (
+          <div style={{ marginTop: "0.5rem" }}>
+            <strong style={{ fontSize: 13 }}>Member layers</strong>
+            <p className={styles.note}>
+              Every board in the building, by what it is. Switch the skins off to see the frame inside a panel,
+              or the studs and girts off to see the straw. <strong>Drawing only</strong> — nothing here changes a
+              count, a weight, a price, a cut list or an export; a hidden board is still fabricated, shipped and
+              billed.
+            </p>
+            {/* ⚠ Measured in the browser, not assumed: the Boxes view draws a
+                panel as one solid box rather than as its boards, so these
+                switches genuinely have nothing to hide there — except on the
+                few assemblies drawn as real members in both views (the raked
+                truss plate says why in its own note). A control that silently
+                does nothing in one of three views is a bug report waiting to
+                happen, so it says so. */}
+            {simplified3D && (
+              <p className={styles.note}>
+                ⚠ You are in <strong>3D Boxes</strong>, where a panel is drawn as one solid box rather than as its
+                boards — so these switches change almost nothing here. Switch to <strong>3D Framed</strong> to use
+                them.
+              </p>
+            )}
+            {memberRolesInModel.map((role) => (
+              <label key={role} style={{ display: "block" }}>
+                <input
+                  type="checkbox"
+                  checked={!hiddenMemberRoles.has(role)}
+                  onChange={(e) =>
+                    setHiddenMemberRoles((was) => {
+                      const next = new Set(was);
+                      if (e.target.checked) next.delete(role);
+                      else next.add(role);
+                      /* ⚠ Back to the SHARED empty set when nothing is
+                         hidden, not a fresh empty `Set`. It is a context
+                         value read by every panel in the scene, so a new
+                         identity for the same nothing re-renders all of
+                         them. */
+                      return next.size === 0 ? HIDDEN_MEMBER_ROLES_NONE : next;
+                    })
+                  }
+                />{" "}
+                {MEMBER_ROLE_LABEL[role]}
+              </label>
+            ))}
+            {hiddenMemberRoles.size > 0 && (
+              <button
+                type="button"
+                className={styles.tool}
+                style={{ marginTop: 4 }}
+                onClick={() => setHiddenMemberRoles(HIDDEN_MEMBER_ROLES_NONE)}
+              >
+                Show every layer
+              </button>
+            )}
+          </div>
         )}
         <label style={{ display: "block" }}>
           <input
@@ -22008,6 +22293,12 @@ export default function LayoutEditor() {
                   showWraps={showWraps}
                   showStraw={showStraw3D}
                   strawTextured={strawTextured3D}
+                  /* ⚠ The LIVE view only. The Project Summary's printed
+                     render below deliberately takes none of the layer
+                     toggles — see its own note on the deck flags: a picture
+                     that gets printed should show the building, not whatever
+                     somebody last switched off to look inside it. */
+                  hiddenMemberRoles={hiddenMemberRoles}
                   showScaleProps={showScaleProps3D}
                   showSite={showSite3D}
                   dimensionHandles={dimensionHandleList}

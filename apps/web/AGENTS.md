@@ -2234,6 +2234,27 @@ returns `[]` with the toggle off, which is the app's default. No test swept
 that toggle. Filed as its own task; the toggle being off by default is the
 only reason no shipped building has it.
 
+## ⚠⚠ A SWEEP IS ONLY EVIDENCE IF IT COMPOSES THE ROW THE WAY page.tsx DOES (2026-12-07)
+
+Stride 5's first sweep of every octagon this app can draw reported **11,112
+gable tiles with a member below the row's base** and **945 extra bevel
+refusals** after the truss-plate drop. The live 16ft Octagon has **2** and
+**0**.
+
+The harness called `computeGableTiledRow(wallLenIn, eave, points, 48)` and
+stopped there. `page.tsx` passes **eleven more arguments**, and one of them —
+`wallSlotsIn`, B3's joint alignment — is what puts a **15 1/2in corner tile**
+at each octagon corner. That tile is exactly the one that absorbs the band
+where the drop would push an edge below the base. Without it the harness
+invented a whole class of defect.
+
+**Before reporting a sweep result, diff your call against the real one
+argument by argument.** A tiling function with a dozen optional parameters
+will happily tile a row nobody builds, and it will not tell you. This is the
+same lesson stride 4 learned from the other side (a probe that used
+`form: "peaked"` against a template that is a SHED) — **reproduce the building
+before concluding the code is wrong about it.**
+
 ## ⚠⚠ THE GATE CAUGHT A REAL ONE, and the browser could not have (2026-12-07)
 
 **The raked truss plate's stride 4 (price, weight, sheets, install order,

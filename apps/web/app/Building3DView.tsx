@@ -96,6 +96,8 @@ import {
   type BoxBeamSizeId,
   type BracingStyle,
   type JackStudConfig,
+  HIDDEN_MEMBER_ROLES_NONE,
+  type MemberRole,
   type PanelMember,
   type StudConfig,
   type WorldPlacedPanel,
@@ -104,7 +106,7 @@ import {
   deckFieldWidthForStandardWidthIn,
   shiftMembersZIn,
 } from "@building-integrity/panel-catalog";
-import PanelMembersGroup, { StrawFillProvider } from "./PanelMembersGroup";
+import PanelMembersGroup, { HiddenMemberRolesProvider, StrawFillProvider } from "./PanelMembersGroup";
 import { PANEL_TYPE_COLORS } from "./panelColors";
 import { computeOpeningGeometry } from "./openingGeometry";
 import { useBrowsing } from "./BrowseModeContext";
@@ -1294,6 +1296,20 @@ interface Building3DViewProps {
    * texture (generated on a canvas, so it costs no asset). */
   strawTextured?: boolean;
   /**
+   * ⚠ **THE MEMBER LAYERS SWITCHED OFF — his ask, 2026-12-07:** *"It would be
+   * nice to turn on and off each layer for visualization."*
+   *
+   * Roles not to draw. Passed straight into `HiddenMemberRolesProvider`,
+   * which every `PanelMembersGroup` in the scene reads; see that provider for
+   * why it is a context and not thirteen props.
+   *
+   * ⚠ **Drawing only.** Nothing counted, priced, weighed, cut-listed or
+   * exported reads this — those go through the export seam, which the viewer
+   * cannot reach. Omitted, every board is drawn, which is this app before
+   * layer switches existed.
+   */
+  hiddenMemberRoles?: ReadonlySet<MemberRole>;
+  /**
    * ⚠ **U4 — props for scale.** His ask, 2026-11-05: *"A 6 ft figure, a car, a
    * tree. The cheapest realism in their whole product, and the one thing that
    * tells a client whether a 12 ft wall is big."*
@@ -1666,6 +1682,7 @@ export default function Building3DView({
   showWraps = false,
   showStraw = false,
   strawTextured = false,
+  hiddenMemberRoles = HIDDEN_MEMBER_ROLES_NONE,
   showScaleProps = false,
   showSite = false,
   dimensionHandles,
@@ -1683,6 +1700,11 @@ export default function Building3DView({
      fresh object every render re-renders every `PanelMembersGroup` in the
      scene, which at a few hundred panels is the whole frame. */
   const strawFill = useMemo(() => ({ show: showStraw, textured: strawTextured }), [showStraw, strawTextured]);
+  /* ⚠ Nothing to memoise: `hiddenMemberRoles` goes into the provider as it
+     arrives. The caller owns its identity, which is why the default is a
+     module-level constant rather than a fresh `new Set()` per render — a new
+     empty set every render would invalidate every member group's own memo in
+     the building for no change at all. */
   // Stage 4B: another company's design is on screen, browsed read-only. Read
   // from Context rather than taken as a prop — see BrowseModeContext.tsx.
   const browsing = useBrowsing();
@@ -3858,6 +3880,7 @@ export default function Building3DView({
               and the next `PanelMembersGroup` somebody adds would silently
               draw no straw. */}
           <StrawFillProvider value={strawFill}>
+          <HiddenMemberRolesProvider value={hiddenMemberRoles}>
           {/* ⚠ THE GROUND PLANE IS OFF. Tommy, 2026-10-29: *"it blocks the
               floor panels from being visible and doesn't really illustrate
               anything for the user"*. It is the Y=0 datum every panel is
@@ -4166,6 +4189,7 @@ export default function Building3DView({
               <PanelMembersGroup members={members} />
             </group>
           ))}
+          </HiddenMemberRolesProvider>
           </StrawFillProvider>
           {!captureMode && (
             <OrbitControls
