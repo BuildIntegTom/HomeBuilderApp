@@ -7,6 +7,8 @@ import {
   buildRakedTrussPlateMembers,
   mitrePanelMembersInPlan,
   panelPlanMitreForSpan,
+  rakedTrussPlatePlumbHeightIn,
+  slopedPlaneDipRad,
 } from "@building-integrity/panel-catalog";
 
 /**
@@ -87,6 +89,14 @@ export interface GableFacetRoofline {
    *  does not reach. */
   ridge: { atIn: number; aboveEaveIn: number } | null;
   crossRiseIn: number;
+  /** Through the wall — the plate's own depth.
+   *
+   *  ⚠ Needed because the plate's PLUMB thickness depends on the true dip of
+   *  the plane it lies on, and the cross slope that dip is built from is
+   *  `crossRiseIn / depthIn`. Without it the trim below would understate the
+   *  thickness on every bevelled facet, which is the whole family the defect
+   *  was measured on. */
+  depthIn: number;
   /** The WALL's plan mitre, from `wallPlanMitreForPanelsIn` — all zeros on
    *  every right-angled building. Each run takes only its own share of it;
    *  see `RakedTrussPlateRun.planMitre`. */
@@ -108,27 +118,102 @@ export const MIN_RAKED_TRUSS_PLATE_RUN_IN = 1;
  * Walking the tiles would therefore lay the plate on the column's dropped
  * top on exactly the facets that need splitting — the ridge-crossing ones,
  * which are where a column tile is.
+ *
+ * ⚠⚠ **AND A RUN STOPS WHERE THE ROW IT BEARS ON STOPS — his 2026-12-07
+ * call, and the station is derived rather than picked.**
+ *
+ * > *"Plate stops where the row stops or whatever sounds better. I think I
+ * > meant something else by the run Wild."* — Tommy, 2026-12-07
+ *
+ * Stride 5 measured what the other reading cost. A facet whose roofline runs
+ * out to nothing at the eave has the roof's underside AT the top of the wall
+ * there, and the plate is 2 1/4in thick perpendicular to that plane — so its
+ * own underside stood **2.372in below the gable row's base over the first
+ * 10.06in** of two facets of the live 16ft Octagon, in the same wood as the
+ * wall's top plate and the LEVEL truss plate that already carries the roof
+ * at the eave. *"Run wild"* read as notching the wall's top for it; he has
+ * withdrawn that reading, so the plate yields instead.
+ *
+ * ⚠ **"Where the row stops" and "where the plate's underside reaches the
+ * base" are the SAME station, which is why nothing is invented here.** In
+ * `under-truss-plate` mode the row's top IS this plate's underside:
+ * `gableRowTopOffsetIn` drops every tile by the same plumb height the trim
+ * below subtracts. So the row's height reaches zero exactly where the
+ * plate's lowest corner reaches the eave. Trimming to one is trimming to the
+ * other, and no caller gets to choose which it meant.
+ *
+ * ⚠ **It is the LOW DEPTH FACE that sets the station, not the exterior
+ * one.** `crossRiseIn` is signed and `yIn` is measured FROM the exterior
+ * face on every panel in this app, so a negative cross rise puts the
+ * INTERIOR 2x4 lowest. Reading the exterior face alone would leave half the
+ * bevelled facets' inner board below the base with the check still passing —
+ * the same sign trap `roof_brace_exterior_face` cost a stride.
+ *
+ * ⚠ **No fixed point, and that is worth saying out loud** after this repo
+ * shipped an unconverged one in a header brace: a trim moves where the run
+ * STARTS and never the plane it lies on, so the plumb height is computed
+ * once per stretch and the answer is exact.
+ *
+ * ⚠ **It fires on right-angled buildings too, by design.** A box's peaked
+ * gable wall has BOTH corners at the eave, so both of its stretches are
+ * trimmed — this is not an octagon special case, it is every facet with a
+ * corner at the eave on every shape. What carries the roof over that first
+ * stretch is the level truss plate at the eave, which was always there.
  */
 export function planRakedTrussPlateRuns(facet: GableFacetRoofline): RakedTrussPlateRun[] {
-  const { lengthIn, startAboveEaveIn, endAboveEaveIn, ridge, crossRiseIn, planMitre } = facet;
+  const { lengthIn, startAboveEaveIn, endAboveEaveIn, ridge, crossRiseIn, depthIn, planMitre } = facet;
   if (!(lengthIn > 0)) return [];
   const stations: { atIn: number; aboveEaveIn: number }[] = [{ atIn: 0, aboveEaveIn: startAboveEaveIn }];
   if (ridge !== null && ridge.atIn > 0 && ridge.atIn < lengthIn) {
     stations.push({ atIn: ridge.atIn, aboveEaveIn: ridge.aboveEaveIn });
   }
   stations.push({ atIn: lengthIn, aboveEaveIn: endAboveEaveIn });
+  const crossSlope = depthIn > 0 ? crossRiseIn / depthIn : 0;
   const runs: RakedTrussPlateRun[] = [];
   for (let i = 0; i + 1 < stations.length; i += 1) {
     const a = stations[i]!;
     const b = stations[i + 1]!;
-    if (b.atIn - a.atIn < MIN_RAKED_TRUSS_PLATE_RUN_IN) continue;
+    const spanIn = b.atIn - a.atIn;
+    if (spanIn < MIN_RAKED_TRUSS_PLATE_RUN_IN) continue;
+    const rakeSlope = (b.aboveEaveIn - a.aboveEaveIn) / spanIn;
+    const topAtIn = (xIn: number) => a.aboveEaveIn + rakeSlope * (xIn - a.atIn);
+    /* How far above the eave this plate's TOP face has to stand for its
+       lowest corner to clear the row's base: its own plumb thickness on its
+       own plane, less the drop to whichever depth face is the lower one. */
+    const clearTopIn =
+      rakedTrussPlatePlumbHeightIn(slopedPlaneDipRad(rakeSlope, crossSlope)) - Math.min(0, crossRiseIn);
+    let fromXIn = a.atIn;
+    let toXIn = b.atIn;
+    if (topAtIn(fromXIn) < clearTopIn || topAtIn(toXIn) < clearTopIn) {
+      /* A DEAD LEVEL stretch short of it is short of it everywhere, so there
+         is no station to trim to and no plate on this stretch at all. The
+         ridge-crossing facets are the level ones, and their level stretch is
+         the HIGH one, so this is a guard rather than a case. */
+      if (rakeSlope === 0) continue;
+      const atClearIn = a.atIn + (clearTopIn - a.aboveEaveIn) / rakeSlope;
+      if (rakeSlope > 0) fromXIn = Math.max(fromXIn, atClearIn);
+      else toXIn = Math.min(toXIn, atClearIn);
+    }
+    /* Shorter than a board anybody can cut — which, after a trim, is a facet
+       whose whole roofline is inside the plate's own thickness. */
+    if (toXIn - fromXIn < MIN_RAKED_TRUSS_PLATE_RUN_IN) continue;
     runs.push({
-      fromXIn: a.atIn,
-      toXIn: b.atIn,
-      leftTopIn: a.aboveEaveIn,
-      rightTopIn: b.aboveEaveIn,
+      fromXIn,
+      toXIn,
+      /* ⚠ The station's OWN height when an end was not trimmed, not the line
+         evaluated at it. They agree to within floating point, and reading the
+         station keeps every untrimmed run — which is most of them, and every
+         run on a right-angled building's shed — bit-for-bit what it was. */
+      leftTopIn: fromXIn === a.atIn ? a.aboveEaveIn : topAtIn(fromXIn),
+      rightTopIn: toXIn === b.atIn ? b.aboveEaveIn : topAtIn(toXIn),
       crossRiseIn,
-      planMitre: panelPlanMitreForSpan(planMitre, a.atIn, b.atIn, lengthIn),
+      /* ⚠ A trimmed end takes NO mitre, and that falls out rather than being
+         arranged: `panelPlanMitreForSpan` gives a span the wall's mitre only
+         at an end it actually reaches. A plate that stops 10in short of the
+         corner cannot share wood with its neighbour there, and its
+         neighbour, whose roofline runs out at the same shared corner point,
+         is trimmed back from it too. */
+      planMitre: panelPlanMitreForSpan(planMitre, fromXIn, toXIn, lengthIn),
     });
   }
   return runs;

@@ -550,3 +550,74 @@ that absorbs the band where the drop would go negative. (It is the tile stride
 Same lesson as stride 4's, from the other direction: **reproduce the building
 before concluding the code is wrong about it** — and a sweep is only evidence
 if it composes the row the way `page.tsx` does.
+
+---
+
+## ✅ STRIDE 6 (his call, same day): THE PLATE STOPS WHERE THE ROW STOPS
+
+> *"Plate stops where the row stops or whatever sounds better. I think I meant
+> something else by the run Wild."* — Tommy, 2026-12-07
+
+Find 1 above is fixed. `planRakedTrussPlateRuns` trims every run to the
+station where the plate's own lowest corner reaches the base the gable row
+stands on, and a run with no such station is dropped rather than drawn below
+it.
+
+### The threshold is derived twice and comes out the same
+
+- **From the plate:** its top face is the roofline and its underside is that
+  plane translated down by its own plumb thickness, so the lowest corner
+  clears the base where `roofline(x) + min(0, crossRise) = plumbHeight`.
+- **From the row:** in `under-truss-plate` mode `gableRowTopOffsetIn` drops
+  every tile by *the same* plumb height, so the row's height reaches zero at
+  exactly that `x`.
+
+So *"where the row stops"* and *"where the plate clears the base"* are one
+station, and nothing had to be invented to pick it. The plumb height is taken
+from the plate's **true plane dip** (`slopedPlaneDipRad(rake, cross)`), which
+is why `GableFacetRoofline` now carries `depthIn` — the cross *slope* needs
+it, and reading the rake alone would understate the thickness on every
+bevelled facet.
+
+### What it costs, measured
+
+| | |
+|---|---|
+| runs over every starter template, both roof forms | **115** |
+| trimmed | **54** |
+| dropped entirely | **0** |
+| worst remaining corner below the base | **−2.8e−14in** |
+| 16ft Octagon SW facet, 4:12 | trimmed **10.06in** |
+| 24ft Tiny House gable, 4:12 | trimmed **7.115in** at each end — `2.372 × 12/4` |
+
+It fires on **right-angled buildings too**: a box's peaked gable wall has both
+corners at the eave, so both of its stretches are trimmed. What carries the
+roof over that first stretch is the LEVEL truss plate at the eave, which was
+always there.
+
+### Three things fell out rather than being arranged
+
+- **A trimmed end takes no plan mitre.** `panelPlanMitreForSpan` only gives a
+  span the wall's mitre at an end it actually reaches, and a plate stopping
+  10in short of a corner cannot share wood with its neighbour there — whose
+  roofline runs out at the same shared point, so it is trimmed back too.
+- **An untrimmed run is bit-for-bit what it was.** The push reads the
+  station's own height when its end was not moved, rather than the rake line
+  evaluated at it, so no existing number drifts by a float.
+- **No fixed point.** A trim moves where the run starts, never the plane it
+  lies on, so the plumb height is computed once per stretch. (This repo
+  shipped an unconverged one in a header brace five weeks ago.)
+
+### The Review Log entry is KEPT, and empty
+
+It now reads as a guard: *"this should be impossible"*. Nothing else in the
+app can see a plate against the assemblies below it — the overlap audit
+compares members inside one fabricated panel — so a future roofline, pitch or
+plate thickness that outran the trim would otherwise be silent.
+
+### Find 2 is still his
+
+The wedge under a square-topped gable tile is untouched: the plate's upper
+2x4 stands **3.241in** clear of the two tiles the dive gate refuses. That is
+packing or a different way of getting those two tiles their bevel, and it is a
+build decision, not a threshold.

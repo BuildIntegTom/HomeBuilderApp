@@ -43,22 +43,78 @@ const facet = (over: Partial<GableFacetRoofline> = {}): GableFacetRoofline => ({
   endAboveEaveIn: 18.75,
   ridge: null,
   crossRiseIn: 0,
+  depthIn: THICKNESS_IN,
   planMitre: NO_PANEL_PLAN_MITRE,
   ...over,
 });
 
 describe("planRakedTrussPlateRuns", () => {
-  it("a facet the roof falls straight across is ONE run, corner to corner", () => {
+  it("a facet the roof falls straight across is ONE run, and it STOPS WHERE THE ROW DOES", () => {
+    /* ⚠ The fixture's low end is the eave itself, which is the case his
+       2026-12-07 call is about: the plate's own underside would be below the
+       base the row stands on, so the run starts where its lowest corner
+       reaches that base and not at the corner. */
     const runs = planRakedTrussPlateRuns(facet());
     expect(runs).toHaveLength(1);
+    const plumbIn = rakedTrussPlatePlumbHeightIn(slopedPlaneDipRad(18.75 / 79.5, 0));
     expect(runs[0]).toEqual({
-      fromXIn: 0,
+      fromXIn: (plumbIn * 79.5) / 18.75,
       toXIn: 79.5,
-      leftTopIn: 0,
+      leftTopIn: plumbIn,
       rightTopIn: 18.75,
       crossRiseIn: 0,
       planMitre: NO_PANEL_PLAN_MITRE,
     });
+    /* The far end was never trimmed, so it is the station's own number and
+       not the rake line evaluated at it — see the push in the plan module. */
+    expect(runs[0]!.rightTopIn).toBe(18.75);
+    expect(runs[0]!.fromXIn).toBeCloseTo(9.8, 1);
+  });
+
+  it("⚠ a facet that starts clear of the plate's own thickness is NOT trimmed", () => {
+    /* The guard against the trim creeping in everywhere: the 16ft Octagon's
+       E facet starts 45.25in up and must still run corner to corner. */
+    const runs = planRakedTrussPlateRuns(facet({ startAboveEaveIn: 45.25 }));
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toEqual({
+      fromXIn: 0,
+      toXIn: 79.5,
+      leftTopIn: 45.25,
+      rightTopIn: 18.75,
+      crossRiseIn: 0,
+      planMitre: NO_PANEL_PLAN_MITRE,
+    });
+  });
+
+  it("⚠ the LOW DEPTH FACE sets the trim, so a bevelled facet is cut back further", () => {
+    /* `crossRiseIn` is signed and `yIn` is measured from the EXTERIOR face,
+       so a negative cross rise puts the interior 2x4 lowest and the trim has
+       to clear THAT board. Reading the exterior face alone would leave it
+       below the base with every assertion still passing. */
+    const exteriorLow = planRakedTrussPlateRuns(facet({ crossRiseIn: 3.653 }))[0]!;
+    const interiorLow = planRakedTrussPlateRuns(facet({ crossRiseIn: -3.653 }))[0]!;
+    expect(interiorLow.fromXIn).toBeGreaterThan(exteriorLow.fromXIn);
+    /* And by exactly the cross rise, carried up the rake. */
+    const rake = 18.75 / 79.5;
+    expect(interiorLow.fromXIn - exteriorLow.fromXIn).toBeCloseTo(3.653 / rake, 6);
+  });
+
+  it("⚠ a facet whose whole roofline is inside the plate's thickness gets NO plate", () => {
+    /* "No row, no plate", now applied per stretch: there is no station to
+       trim to, so the run is dropped rather than drawn below the base. */
+    expect(planRakedTrussPlateRuns(facet({ startAboveEaveIn: 0, endAboveEaveIn: 1 }))).toEqual([]);
+    /* Dead level and short of it is short of it everywhere. */
+    expect(planRakedTrussPlateRuns(facet({ startAboveEaveIn: 1, endAboveEaveIn: 1 }))).toEqual([]);
+  });
+
+  it("⚠ a trimmed end takes NO plan mitre — it no longer reaches the corner", () => {
+    const mitre = { startExtIn: 6.42, startIntIn: 0, endExtIn: 6.42, endIntIn: 0 };
+    const run = planRakedTrussPlateRuns(facet({ planMitre: mitre }))[0]!;
+    expect(run.fromXIn).toBeGreaterThan(1);
+    expect(run.planMitre.startExtIn).toBe(0);
+    /* The untrimmed end still takes its own share, so this is the span rule
+       doing its job and not the mitre being dropped wholesale. */
+    expect(run.planMitre.endExtIn).toBe(6.42);
   });
 
   it("⚠⚠ a RIDGE-CROSSING facet is TWO runs, or the plate runs dead level under a peak", () => {
@@ -152,6 +208,7 @@ function octagonFacetsWithFootprint(
       endAboveEaveIn: top.endAboveEaveIn,
       ridge: top.ridgeCrossing,
       crossRiseIn: cross && cross.planar ? (cross.startIn + cross.endIn) / 2 : 0,
+      depthIn: THICKNESS_IN,
       planMitre: wallPlanMitreForPanelsIn(fp, wall, THICKNESS_IN),
     });
   }
@@ -401,6 +458,102 @@ describe("⚠ every member of a plate run takes the cut — nothing slides, noth
   }
 });
 
+/**
+ * ⚠⚠ **THE GATE ON HIS 2026-12-07 CALL: not one plate corner below the row's
+ * base, on every shape the draw tools offer, at both roof forms.**
+ *
+ * Stride 5 found this by hand on two facets of one building. A hand-built run
+ * proves the trim works on the case it was measured on; only a sweep proves
+ * no OTHER shape still hangs a board under the wall's top plate — and the
+ * trim fires on 54 of the 115 runs these templates produce, so it is not a
+ * rare corner.
+ *
+ * ⚠ **The facet is composed the way `page.tsx` composes it** — the same
+ * `wallRoofTopsFor`, the same cross rise, the same mitre, the same
+ * `thicknessIn` as the depth. A sweep that builds the input its own way is
+ * evidence about its own harness; this repo paid a stride for that lesson on
+ * 2026-12-07 and it is written up in `apps/web/AGENTS.md`.
+ */
+describe("⚠⚠ no raked plate reaches below the gable row it bears on, on any template", () => {
+  for (const form of ["peaked", "shed"] as const) {
+    it(`every starter template, ${form} roof — every corner of every board is at or above the base`, () => {
+      let runs = 0;
+      let trimmedRuns = 0;
+      let droppedRuns = 0;
+      let lowestIn = Infinity;
+      let worst = "";
+      for (const tmpl of STARTER_TEMPLATES) {
+        for (const opt of tmpl.options) {
+          const { footprint: fp } = footprintForPlan(opt.plan);
+          const roof = simpleRoofPlanes(fp, { form, pitchIn12: PITCH_IN12, eaveHeightFt: EAVE_FT });
+          if (roof.refusal) continue;
+          for (const top of wallRoofTopsFor(fp, roof, EAVE_FT)) {
+            /* The same "no row, no plate" gate the 3D view applies. */
+            if (!(top.tallerAboveEaveIn > GABLE_PANEL_MIN_HEIGHT_IN)) continue;
+            const wall = fp.walls.find((w) => w.id === top.wallId)!;
+            const cross = wallRoofCrossRiseIn(fp, wall, roof, THICKNESS_IN);
+            const f: GableFacetRoofline = {
+              lengthIn: wall.lengthFt * 12,
+              startAboveEaveIn: top.startAboveEaveIn,
+              endAboveEaveIn: top.endAboveEaveIn,
+              ridge: top.ridgeCrossing,
+              crossRiseIn: cross && cross.planar ? (cross.startIn + cross.endIn) / 2 : 0,
+              depthIn: THICKNESS_IN,
+              planMitre: wallPlanMitreForPanelsIn(fp, wall, THICKNESS_IN),
+            };
+            const stretches = f.ridge && f.ridge.atIn > 0 && f.ridge.atIn < f.lengthIn ? 2 : 1;
+            const planned = planRakedTrussPlateRuns(f);
+            droppedRuns += stretches - planned.length;
+            for (const run of planned) {
+              runs += 1;
+              if (run.fromXIn > 1e-9 || run.toXIn < f.lengthIn - 1e-9) trimmedRuns += 1;
+              const { members } = rakedTrussPlateMembersFor(run, THICKNESS_IN);
+              for (const member of members) {
+                for (const [, upIn] of memberLocalCornersIn(member)) {
+                  if (upIn < lowestIn) {
+                    lowestIn = upIn;
+                    worst = `${tmpl.id} ${form} wall ${top.wallId} ${member.memberId} at ${upIn.toFixed(6)}in`;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(runs).toBeGreaterThan(20);
+      /* ⚠ THE ASSERTION THE WHOLE SWEEP IS FOR. The tolerance is floating
+         point only — the worst measured corner across every template is
+         -2.8e-14in, which is the trim landing the board exactly ON the base
+         rather than near it. */
+      expect(lowestIn, worst).toBeGreaterThan(-1e-9);
+      /* ⚠ And the trim is not vacuous: it actually fires. A future change
+         that stopped trimming would otherwise pass the line above on a
+         building whose facets happen to start high. */
+      expect(trimmedRuns, `${trimmedRuns} of ${runs} runs trimmed`).toBeGreaterThan(0);
+      /* ⚠ No shape loses its plate altogether. A facet tall enough for a row
+         is tall enough for the plate above it; if that ever stops being true
+         the row and the plate have come apart and this is the place it shows.
+         */
+      expect(droppedRuns).toBe(0);
+    });
+  }
+
+  it("⚠ a 24ft box gable is trimmed by exactly the plate's plumb height over the pitch", () => {
+    /* The known answer, so the sweep above is anchored to arithmetic rather
+       than to whatever the code currently does: at 4:12 the plate costs
+       2.372in of plumb height and the rake climbs 4 in 12, so the stretch
+       below the base is 3 x 2.372in. Measured on the Tiny House's own
+       192in gable wall. */
+    const run = planRakedTrussPlateRuns(
+      facet({ lengthIn: 192, startAboveEaveIn: 0, endAboveEaveIn: 32, ridge: { atIn: 96, aboveEaveIn: 32 } }),
+    )[0]!;
+    const plumbIn = rakedTrussPlatePlumbHeightForPitchIn(PITCH_IN12);
+    expect(run.fromXIn).toBeCloseTo((plumbIn * 12) / PITCH_IN12, 6);
+    expect(run.fromXIn).toBeCloseTo(7.115, 3);
+    expect(run.leftTopIn).toBeCloseTo(plumbIn, 9);
+  });
+});
+
 describe("⚠ a BOX building's plate is untouched — the mitre is all zeros and nothing becomes oblique", () => {
   it("a square facet's run keeps three plain members", () => {
     const run = planRakedTrussPlateRuns(facet())[0]!;
@@ -576,8 +729,10 @@ describe("⚠ stride 5 — the plate cannot carry the bevel for the panel", () =
     expect(hangingIn).toBeGreaterThan(2.8);
   });
 
-  it("⚠ a facet whose roofline runs to nothing puts the plate BELOW the row it bears on", () => {
-    /* The 16ft Octagon's SW facet at 4:12, as the app composes it. */
+  it("⚠ a facet whose roofline runs to nothing puts an UNTRIMMED plate below the row it bears on", () => {
+    /* ⚠ WHY THE TRIM EXISTS, kept as the raw run it was measured on. This
+       builds the run by hand rather than through `planRakedTrussPlateRuns`,
+       which now trims exactly this case — see the test below. */
     const run = {
       fromXIn: 0,
       toXIn: 79.5,
@@ -595,6 +750,42 @@ describe("⚠ stride 5 — the plate cannot carry the bevel for the panel", () =
        is one number and not a judgement. */
     const rakeSlope = (run.rightTopIn - run.leftTopIn) / (run.toXIn - run.fromXIn);
     expect(-lowestIn / rakeSlope).toBeCloseTo(10.06, 1);
+  });
+
+  it("⚠⚠ and the PLANNED run on that same facet clears it — the plate stops where the row stops", () => {
+    /* His 2026-12-07 call, on the facet it was measured on: the same SW
+       roofline through the real planner. */
+    const runs = planRakedTrussPlateRuns({
+      lengthIn: 79.5,
+      startAboveEaveIn: 0,
+      endAboveEaveIn: 18.738,
+      ridge: null,
+      crossRiseIn: CROSS_IN,
+      depthIn: DEPTH_IN,
+      planMitre: NO_PANEL_PLAN_MITRE,
+    });
+    expect(runs).toHaveLength(1);
+    const run = runs[0]!;
+    /* Trimmed by the stretch the untrimmed plate hung below the base. */
+    expect(run.fromXIn).toBeCloseTo(10.06, 1);
+    expect(run.toXIn).toBe(79.5);
+
+    const { members, refusals } = rakedTrussPlateMembersFor(run, DEPTH_IN);
+    expect(refusals).toEqual([]);
+    const corners = members.flatMap((m) => memberLocalCornersIn(m).map((c) => c[1]));
+    /* ⚠ THE WHOLE POINT: not one corner of any of the three boards is below
+       the base the gable row stands on. */
+    expect(Math.min(...corners)).toBeGreaterThanOrEqual(-1e-9);
+    /* ⚠ And it is EXACTLY at the base, not safely above it — a trim that
+       overshot would leave the plate hanging in air over a tile that is
+       there, which is the opposite failure. */
+    expect(Math.min(...corners)).toBeCloseTo(0, 9);
+
+    /* ⚠ The plate did not leave the roof to do it: its top at its new start
+       is still the roofline at that station, so the roof panels landing on
+       it are where they were. */
+    const rake = 18.738 / 79.5;
+    expect(run.leftTopIn).toBeCloseTo(rake * run.fromXIn, 9);
   });
 
   it("a facet that starts clear of the plate's own thickness does not", () => {

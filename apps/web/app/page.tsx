@@ -8786,6 +8786,11 @@ export default function LayoutEditor() {
         endAboveEaveIn: top.endAboveEaveIn,
         ridge: top.ridgeCrossing,
         crossRiseIn: top.crossRiseIn,
+        /* ⚠ The plate's plumb thickness depends on the TRUE dip of its plane,
+           which needs the cross SLOPE and not just the rise — and the trim
+           that stops the plate where the row stops is measured in that
+           thickness. */
+        depthIn: thicknessIn,
         /* ⚠ The SAME call `gablePlanMitreByTile` makes for the tile below
            this plate. Both read the wall's mitre and take their own span's
            share of it, so the plate and the row cannot disagree about a
@@ -16174,43 +16179,46 @@ export default function LayoutEditor() {
    * them silently disappears.
    */
   /**
-   * ⚠⚠ **STRIDE 5's FIND: THE PLATE REACHES BELOW THE ROW IT SITS ON, at the
-   * eave end of a facet whose roofline runs out to nothing.**
+   * ⚠⚠ **A GUARD THAT SHOULD NEVER FIRE: the plate reaching below the row it
+   * sits on. Stride 5 found it, his 2026-12-07 call fixed it, and this is
+   * what watches the fix.**
    *
    * A run's `leftTopIn`/`rightTopIn` are the plate's TOP face, measured above
    * the eave — and the plate is 2 1/4in thick perpendicular to its plane, so
    * wherever its own top stands less than that plumb height above the eave,
    * its underside is below the gable row's base. On a mitred shape that is
-   * every facet with a corner at the eave: the roof's underside IS the wall's
-   * top there, and the plate wants the 2 1/4in underneath it.
+   * every facet with a corner at the eave; on a box it is both ends of every
+   * peaked gable wall. Measured on the 16ft Octagon at 4:12 before the fix:
+   * the exterior 2x4 reached **2.372in** below the base over the first
+   * **10.06in** of two facets, into the wall's own top plate and the LEVEL
+   * truss plate that already carries the roof at the eave.
    *
-   * Measured on the 16ft Octagon at 4:12: the exterior 2x4 reaches
-   * **2.372in** below the base over the first **10.06in** of two facets, with
-   * the plywood cap 0.791in below over the first 3.35in. What is in that
-   * space is the wall's own top plate and the LEVEL truss plate that already
-   * carries the roof at the eave — so this is two bearing members in one
-   * volume, which is the rule he has stated twice: *"It doesn't make sense to
-   * allow any overlapping because these need to possible to build."*
+   * > *"Plate stops where the row stops or whatever sounds better. I think I
+   * > meant something else by the run Wild."* — Tommy, 2026-12-07
    *
-   * ⚠ **Nothing else in the app can see it.** The overlap audit compares
-   * members WITHIN one fabricated panel (`panelFabricationGroups`); this is a
-   * plate against the wall and the plate beneath it, which are different
-   * assemblies. Stride 3's audit found the facet-to-facet plan overlap at the
-   * corners and was blind to this one for the same reason.
+   * `planRakedTrussPlateRuns` now trims every run to the station where its
+   * own lowest corner reaches the base — which is the same station the row's
+   * height reaches zero, since `gableRowTopOffsetIn` drops the row by the
+   * same plumb height. A sweep over every starter template at both roof
+   * forms measures the worst remaining corner at **-2.8e-14in**, i.e. exactly
+   * on the base, with 54 of 115 runs trimmed.
    *
-   * ⚠ **NO GEOMETRY IS CHANGED TO PRODUCE THIS ENTRY, deliberately.** There
-   * are two honest resolutions and they are his call, not a threshold to
-   * invent: either the plate stops where the row it bears on stops (the same
-   * *"no row, no plate"* rule `Building3DView` already applies per FACET,
-   * applied per stretch of facet), or it runs wild as he asked and the wall's
-   * top is notched for it — which is real carpentry this app models nowhere.
-   * Reported the way his 2026-11-06 condition allows: *"As long as the review
-   * log says when things are overlapping, I think it's fine for now."*
+   * ⚠ **IT IS KEPT, EMPTY, ON PURPOSE.** Nothing else in the app can see
+   * this: the overlap audit compares members WITHIN one fabricated panel
+   * (`panelFabricationGroups`), and this is a plate against the assemblies
+   * BELOW it. Stride 3's audit found the facet-to-facet plan overlap at the
+   * corners and was blind to this one for the same reason. A future change to
+   * the roofline, the pitch or the plate's thickness that outruns the trim
+   * would otherwise be silent, and his 2026-11-06 condition is that the log
+   * says so: *"As long as the review log says when things are overlapping, I
+   * think it's fine for now."*
    *
    * ⚠ **Read off the plate's REAL MEMBERS, not from the arithmetic above.**
    * `rakedTrussPlateMembersFor` is the same call the 3D view makes, so this
-   * reports what is drawn rather than a second derivation that could come to
+   * watches what is drawn rather than a second derivation that could come to
    * a different answer — the failure this repo has recorded more than once.
+   * It is also why the tolerance below is `1e-6` and not zero: the trim lands
+   * a corner ON the base, and floating point puts it either side.
    */
   const rakedTrussPlateBelowRowEntries = useMemo(() => {
     if (!footprint || !roofEnabled || gableRowTopMode !== "under-truss-plate") return [];
@@ -16268,13 +16276,12 @@ export default function LayoutEditor() {
           'nothing may overlap: "It doesn\u2019t make sense to allow any overlapping because these need to possible to ' +
           `build." Worst: ${formatLengthIn(worst.belowIn, unitSystem)} at ${worst.where}; longest stretch ` +
           `${formatLengthIn(longest.runIn, unitSystem)} at ${longest.where}. ` +
-          "⚠ NOTHING WAS CHANGED TO PRODUCE THIS ENTRY and nothing should be changed to silence it. There are two " +
-          "honest resolutions and both are a build decision: either the plate stops where the row it bears on " +
-          'stops — the same "no row, no plate" rule this app already applies to a whole facet — or it runs wild as ' +
-          "he asked and the wall's top is notched to take it, which is real carpentry this app models nowhere. " +
+          "⚠ THIS SHOULD BE IMPOSSIBLE: since 2026-12-07 every run is trimmed to the station where its own " +
+          'lowest corner reaches that base — "plate stops where the row stops" — which is the same station the ' +
+          "row's own height reaches zero. Seeing this entry means a roofline, a pitch or a plate thickness has " +
+          "outrun that trim, not that a build decision is outstanding. " +
           "⚠ NO OTHER CHECK IN THIS APP CAN SEE IT: the overlap audit compares members inside one fabricated " +
-          "panel, and this is a plate against the assemblies below it. " +
-          "⚠ FOR BI TO CONFIRM: which of the two the crew wants.",
+          "panel, and this is a plate against the assemblies below it — which is why the check is kept.",
       },
     ];
   }, [
@@ -16346,6 +16353,13 @@ export default function LayoutEditor() {
           `${plumbText}, and ` +
           `that is exactly what the gable row below it drops by, so the junction is flush by construction rather ` +
           `than by two pieces of trigonometry agreeing. ` +
+          `⚠ "RUN WILD" STOPS AT THE ROW, which is his own 2026-12-07 correction: "Plate stops where the row ` +
+          `stops ... I think I meant something else by the run Wild." A run is cut back to the station where its ` +
+          `lowest corner reaches the base the gable row stands on — the same station the row's own height reaches ` +
+          `zero, since the row is dropped by this same ${plumbText}. Until that call, a facet whose roofline ran ` +
+          `out at the eave drove the plate's exterior 2x4 that far into the wall's top plate and into the LEVEL ` +
+          `truss plate already carrying the roof there. A whole stretch with no such station gets no plate at all, ` +
+          `which is the same "no row, no plate" rule the viewer applies to a facet. ` +
           `It weighs about ${totalWeightLb.toFixed(1)}lb in total and leaves ${hpFt3.toFixed(2)}ft³ of Timber HP ` +
           `cavity, measured along the RAKE rather than the plan length. ` +
           (splitPieces > 0
