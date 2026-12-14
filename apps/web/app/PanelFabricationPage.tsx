@@ -95,6 +95,19 @@ export interface PanelFabricationInstanceRef {
    */
   installStep?: number;
   /**
+   * ⚠ **Which strapped bundle this copy rides in — 2026-12-14.**
+   *
+   * > *"If I'm in the shop and I see we have some 152 P, 153 P, 154 H, 155 S,
+   * > I can imagine that would make a nice bundle and that would be a good
+   * > shop day to build all of those."* — Tommy, 2026-12-13
+   *
+   * ⚠ **An ORDER, like `installStep`, and derived from it** — a bundle has no
+   * identity on purpose (*"rebuild themselves every time and need no identity
+   * at all"*), so this renumbers whenever the design does. It belongs on the
+   * strap tag, never stencilled on a panel.
+   */
+  bundleNumber?: number;
+  /**
    * The compass direction of this copy's own wall, for the chip's colour.
    * Undefined for anything that does not face a compass point — a deck
    * panel, a beam — which gets a plainly non-compass chip rather than a
@@ -178,6 +191,17 @@ export default function PanelFabricationPage({
   role,
 }: PanelFabricationPageProps) {
   const cutList = computePanelCutList(members);
+  /* ⚠ The DISTINCT bundles this sheet's copies ride in, ascending. A sheet
+     covers every panel that is physically the same, and those copies are
+     scattered through the building, so one sheet routinely spans several
+     bundles — which is exactly what a shop wants to know before starting it. */
+  const bundleNumbersOnSheet = [
+    ...new Set(
+      instances
+        .map((inst) => inst.bundleNumber)
+        .filter((n): n is number => n !== undefined),
+    ),
+  ].sort((a, b) => a - b);
   const accent =
     accentColor != null && typeLabel !== undefined
       ? { color: accentColor, tint: tintTowardsWhite(accentColor), label: typeLabel }
@@ -283,7 +307,7 @@ export default function PanelFabricationPage({
                         (inst.storyIndex ?? 0) > 0 ? ` on storey ${(inst.storyIndex ?? 0) + 1}` : ""
                       }${inst.direction ? ` · ${inst.direction} wall — ${color.note}` : ""}${
                         inst.installStep !== undefined ? ` · install step ${inst.installStep}` : ""
-                      }`}
+                      }${inst.bundleNumber !== undefined ? ` · bundle ${inst.bundleNumber}` : ""}`}
                     >
                       <span className={styles.instanceChipNumber}>{inst.panelNumber ?? "—"}</span>
                       <span className={styles.instanceChipName}>
@@ -313,6 +337,17 @@ export default function PanelFabricationPage({
                 {panelNumbers ? ` of ${panelNumbers.installStepTotal}` : ""} — floor panels first, then the walls
                 from the point of least accessibility, clockwise, interior to exterior, first storey upward, then the
                 roof. <strong>This order is not the number</strong>: it recomputes whenever the design changes.
+                {/* ⚠ **The bundle, on the same line as the step it comes from.** It is
+                    derived from the install order, so it carries the sentence above
+                    unchanged — which is why it is stated here and not beside the
+                    number, and why nothing stencils it. */}
+                {bundleNumbersOnSheet.length > 0 && (
+                  <>
+                    {" "}
+                    Strapped into {bundleNumbersOnSheet.length === 1 ? "bundle" : "bundles"}{" "}
+                    {bundleNumbersOnSheet.join(", ")}.
+                  </>
+                )}
               </p>
             )}
             <p className={styles.note}>

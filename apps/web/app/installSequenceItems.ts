@@ -82,13 +82,21 @@ export function installSlotIndex(slotIndexInWall: number): number {
  *
  * ⚠ **`"Deck panel"` is the floor AND the roof**, which is the fault that put
  * `R1`–`R8` at 0011–0018, in among the floor deck and ahead of every wall
- * panel. The family alone cannot answer it; `roofPanelNames` does, from the
+ * panel. The family alone cannot answer it; `roofDeckKeys` does, from the
  * pipeline's own `kind`. **Never from the `R` on the front of the name** —
  * `PanelInstance.name` is a display string, and parsing it is what broke
  * `combinedPanelLabel` the moment a hyphen changed.
  */
 export const INSTALL_PHASE_BY_FAMILY: Readonly<Record<string, { phase: InstallPhase; groupRank: number }>> = {
   "Deck panel": { phase: "floor", groupRank: 0 },
+  /* ⚠⚠ **A deck safety gap is laid WITH ITS DECK — added 2026-12-14, and it
+     was absent.** Missing from this table it fell to `UNKNOWN_FAMILY_PHASE`,
+     which is the WALL phase at `groupRank: 9`: a floor strip was installed at
+     step 66 among the walls and, once the number blocks landed, **numbered
+     252 — inside the wall block** — on a part that is laid with the floor.
+     The blocks are what made it visible; the misplacement predates them.
+     `groupRank: 1` so the strips follow the deck panels they sit between. */
+  "Deck safety gap": { phase: "floor", groupRank: 1 },
   "Wall panel": { phase: "wall", groupRank: 0 },
   "Spanning header": { phase: "wall", groupRank: 1 },
   "Mid-wall beam": { phase: "wall", groupRank: 2 },
@@ -130,8 +138,21 @@ export interface InstallSequenceItemsInput {
    * across the building"*), one axis up.
    */
   wallPositionByName: ReadonlyMap<string, WallSlotPosition>;
-  /** ⚠ Which `"Deck panel"` names are ROOF panels — from the pipeline's `kind`. */
-  roofPanelNames: ReadonlySet<string>;
+  /**
+   * ⚠ **Which deck items are ROOF rather than floor — keyed `family|name`**,
+   * the same convention `runPositionByFamilyAndName` uses, and from the
+   * pipeline's own `kind`.
+   *
+   * ⚠⚠ **It is family-qualified for a reason.** It used to be bare names
+   * gated on `family === "Deck panel"`, which worked only because the deck
+   * panels and the deck safety gaps happen to share one name series today (a
+   * strip takes `F13` and no panel does). The moment a second family needed
+   * the same promotion — 2026-12-14, the safety gaps — a bare-name set would
+   * have let a ROOF deck panel promote a FLOOR strip of the same name to the
+   * roof phase. Qualifying the key costs one template literal and removes the
+   * assumption entirely.
+   */
+  roofDeckKeys: ReadonlySet<string>;
   /** A truss plate or box beam's own wall, as a ring position. */
   roofBearingPositionByName: ReadonlyMap<string, { ringIndex: number; wallIndex: number }>;
   /** Keyed `family|name`: the deck and tilted-gable rows, which know where
@@ -165,8 +186,10 @@ export function buildInstallSequenceItems(input: InstallSequenceItemsInput): Ins
 
       /* ⚠ LAST, so it wins over the family's own phase: a roof panel and a
          floor panel are the same family and install at opposite ends of the
-         job. It keeps whatever position the run gave it. */
-      if (family === "Deck panel" && input.roofPanelNames.has(name)) {
+         job. It keeps whatever position the run gave it. ⚠ Covers the deck
+         SAFETY GAPS too as of 2026-12-14 — a roof strip is laid with the roof,
+         not with the floor its family defaults to. */
+      if (input.roofDeckKeys.has(`${family}|${name}`)) {
         placement = { ...placement, phase: "roof" };
       }
 

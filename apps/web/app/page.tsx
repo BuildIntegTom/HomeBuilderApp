@@ -242,6 +242,13 @@ import {
   PANEL_NUMBER_BLOCKS,
   panelNumbering,
   panelNumberKeys,
+  BUNDLE_HEIGHT_DEFAULT,
+  BUNDLE_HEIGHT_MAX,
+  BUNDLE_HEIGHT_MIN,
+  bundleablePanelsFromAssemblies,
+  bundleNumberByPanelKey,
+  computePanelBundles,
+  clampBundleHeight,
   stampPanelNumbers,
   tip4urTimeExportProblems,
   tip4urTimePanels,
@@ -1881,6 +1888,25 @@ export default function LayoutEditor() {
   // stacking calculation below; only the truck TYPE, miles, and rate are
   // user inputs.
   const [selectedTruckBedId, setSelectedTruckBedId] = useState(truckBedTypes.value[0]!.id);
+  /**
+   * ⚠ **HOW MANY PANELS TALL A BUNDLE IS — his setting, 2026-12-13.**
+   *
+   * > *"Can we make it so that you can select how many panels tall. Bundle
+   * > is, default 3 but also could be up to 8. I prefer to work in smaller
+   * > bundles cuz I can always stack them on top of each other."*
+   *
+   * ⚠ **It governs the SHOP bundle only, not the trailer.** His next
+   * sentence is why — *"I can always stack them on top of each other"* — so a
+   * trailer stack of 6 is two bundles of 3, and capping the trailer would have
+   * doubled the truck count and the shipping invoice with it. See the note at
+   * `truckLoads` for the whole reasoning.
+   *
+   * ⚠ **Not persisted, the same as the two settings beside it** (the truck
+   * bed and the miles). A reopened project comes back at his default of 3.
+   * Worth knowing before printing a packet at 5 — see
+   * `docs/queue-2026-12-13-panel-numbering-scheme.md`.
+   */
+  const [bundleHeight, setBundleHeight] = useState(BUNDLE_HEIGHT_DEFAULT);
   const [shippingMiles, setShippingMiles] = useState(0);
   const [shippingRatePerMile, setShippingRatePerMile] = useState(shippingRatePerMileDefault.value);
   // Plaster Master (Tommy: "total materials and total price for plaster
@@ -11379,6 +11405,18 @@ export default function LayoutEditor() {
     { panels: shippingLongHeaderRefs, thicknessIn, defaultHeightIn: wallHeightFt * 12, useCompatibilityStacking: true },
     { panels: shippingJackStudRefs, thicknessIn: jackStudThicknessIn(jackStudConfig), defaultHeightIn: wallHeightFt * 12 },
   ];
+  /* ⚠⚠ **The bundle height is deliberately NOT applied here, and the reason
+     is in his own sentence.** *"I prefer to work in smaller bundles cuz I can
+     always stack them on top of each other."* A bundle is a strapped LIFT; the
+     trailer stacks lifts. Capping the trailer's usable height at 3 panels
+     would have halved what fits and **doubled the truck count, and with it
+     `shippingCost`** — a real invoice, moved by a misreading. A stack of 6 is
+     two bundles of 3, and that is what he described.
+
+     ⚠ Open question logged for him: whether the trailer's stack should be
+     rounded DOWN to a whole number of bundles so a strap is never split
+     across two stacks (a 5-panel bundle in a 6-panel stack is). That costs
+     trucks, so it is his call, not an optimisation to make quietly. */
   const truckLoads = computeTruckLoads(shippingGroups, shippingTruckDims, shippingStackBufferIn.value, {
     dunnageGapIn: headerSillDunnageGapIn.value,
   });
@@ -14354,11 +14392,21 @@ export default function LayoutEditor() {
        ("Deck panel"), AND THEY INSTALL AT OPPOSITE ENDS OF THE JOB** — told
        apart by the pipeline's own `kind`, never by the `R` on the front of a
        name. See `buildInstallSequenceItems`, which has the measurement. */
-    const roofPanelNames = new Set(
-      floorRoofPanelFabricationGroups
+    /* ⚠⚠ **Keyed `family|name`, and BOTH deck families — 2026-12-14.** The
+       deck safety-gap strips were missing from this set and from
+       `INSTALL_PHASE_BY_FAMILY` entirely, so a floor strip installed at step
+       66 among the WALLS and, with the number blocks live, wore `252` — a wall
+       number on a part laid with the floor. Family-qualified so a roof deck
+       panel can never promote a floor strip that happens to share its name;
+       see `roofDeckKeys`' own note for why that stopped being hypothetical. */
+    const roofDeckKeys = new Set([
+      ...floorRoofPanelFabricationGroups
         .filter((group) => group.kind === "roof")
-        .flatMap((group) => group.instances.map((i) => i.name)),
-    );
+        .flatMap((group) => group.instances.map((i) => `Deck panel|${i.name}`)),
+      ...deckSafetyGapFabricationGroups
+        .filter((group) => group.kind === "roof")
+        .flatMap((group) => group.instances.map((i) => `Deck safety gap|${i.name}`)),
+    ]);
 
     /* ⚠ A roof-bearing sheet DOES know its wall, so it takes that wall's
        place in the ring rather than the fabrication groups' shape order. */
@@ -14429,7 +14477,7 @@ export default function LayoutEditor() {
     const items = buildInstallSequenceItems({
       assemblies: exportableAssemblies,
       wallPositionByName: positionByInstanceName,
-      roofPanelNames,
+      roofDeckKeys,
       roofBearingPositionByName: new Map(
         [...roofBearingWallIdByName].flatMap(([name, wallId]) => {
           const ring = ringAndWallIndexByWallId.get(wallId);
@@ -14447,6 +14495,10 @@ export default function LayoutEditor() {
     stories.length,
     exportableAssemblies,
     floorRoofPanelFabricationGroups,
+    /* ⚠ 2026-12-14: the roof STRIPS are read here now too. Left out, a deck
+       whose roof strips changed would keep the old phases — the exact class of
+       staleness the `exhaustive-deps` budget on this file is spent guarding. */
+    deckSafetyGapFabricationGroups,
     roofBearingFabricationGroups,
     rakedTrussPlateFabricationGroups,
     crossTiltFabricationGroups,
@@ -14486,6 +14538,32 @@ export default function LayoutEditor() {
       ),
     [exportableAssemblies, panelNumberLedger, installSequence, installPhaseByKey],
   );
+
+  /**
+   * ⚠ **THE BUNDLES — a shop day and a lift, derived fresh, no identity
+   * (2026-12-14).**
+   *
+   * > *"Rebuild themselves every time and need no identity at all; sounds
+   * > good."* — Tommy, 2026-12-14
+   *
+   * One memo returning both the list and the per-panel lookup, for the same
+   * reason `installSequenceMaps` does: splitting it would rebuild the whole
+   * join twice per render, and a second thin memo costs a
+   * `preserve-manual-memoization` finding for nothing. See
+   * `packages/panel-catalog/src/panelBundles.ts` for what a bundle is and
+   * `apps/web/AGENTS.md` for the measurement behind the memo shape.
+   */
+  const panelBundleMaps = useMemo(() => {
+    const bundles = computePanelBundles(
+      bundleablePanelsFromAssemblies(exportableAssemblies, installSequence, installPhaseByKey),
+      bundleHeight,
+    );
+    return { bundles, numberByKey: bundleNumberByPanelKey(bundles) };
+  }, [exportableAssemblies, installSequence, installPhaseByKey, bundleHeight]);
+
+  /** ⚠ Plain destructuring, not a second memo — see the note above. */
+  const panelBundles = panelBundleMaps.bundles;
+  const bundleNumberByKey = panelBundleMaps.numberByKey;
 
   /**
    * What every fabrication sheet needs to print its numbers honestly: whether
@@ -14602,6 +14680,10 @@ export default function LayoutEditor() {
          *  134". Deliberately not padded: two four-digit tokens on one chip is
          *  the confusion this stride exists to end. */
         installStep: key === null ? undefined : installSequence.get(key),
+        /** ⚠ Which strapped lift it rides in — an ORDER like the step above,
+         *  derived from it, and carrying the same "this recomputes" caveat.
+         *  Never stencilled: it goes on the strap tag, not the panel. */
+        bundleNumber: key === null ? undefined : bundleNumberByKey.get(key),
         direction:
           family === "Wall panel" ? wallInstanceDirectionByName.get(instanceLookupKey(ref)) : undefined,
       };
@@ -25863,6 +25945,39 @@ export default function LayoutEditor() {
                       <td>Panels per stack (height-wise)</td>
                       <td>{shippingPanelsPerStack} panels tall, face to face, at {formatLengthIn(thicknessIn, unitSystem)} thick each</td>
                     </tr>
+                    {/* ⚠ **HIS BUNDLE — a strapped lift and a shop day, 2026-12-13.**
+                        *"Can we make it so that you can select how many panels tall.
+                        Bundle is, default 3 but also could be up to 8."* Kept in the
+                        shipping panel because that is where stacking already lives,
+                        but it is NOT the trailer stack above it — see the note below
+                        the table. */}
+                    <tr>
+                      <td>Bundle height (panels tall)</td>
+                      <td>
+                        <input
+                          type="number"
+                          min={BUNDLE_HEIGHT_MIN}
+                          max={BUNDLE_HEIGHT_MAX}
+                          step="1"
+                          value={bundleHeight}
+                          onChange={(e) => setBundleHeight(clampBundleHeight(Number(e.target.value)))}
+                          style={{ width: 64 }}
+                        />{" "}
+                        <span className={styles.note}>
+                          {BUNDLE_HEIGHT_MIN}–{BUNDLE_HEIGHT_MAX} layers
+                        </span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>Bundles in this project</td>
+                      <td>
+                        {panelBundles.length === 0
+                          ? "—"
+                          : `${panelBundles.length} (${Math.min(
+                              ...panelBundles.map((b) => b.panelCount),
+                            )}–${Math.max(...panelBundles.map((b) => b.panelCount))} panels each)`}
+                      </td>
+                    </tr>
                     <tr>
                       <td>Trucks needed</td>
                       <td>{shippingTruckCount}</td>
@@ -25908,6 +26023,20 @@ export default function LayoutEditor() {
                     </tr>
                   </tbody>
                 </table>
+                {/* ⚠ **The two stacks on this panel are different things, and the
+                    note says so before anybody reconciles them by hand.** */}
+                <p className={styles.note}>
+                  A <strong>bundle</strong> is a strapped lift and a shop day — panels taken in install order,
+                  the one closest to the point of least accessibility on top, broken at every change of phase and
+                  storey. A layer holds one full-size panel&apos;s worth of face, so small panels ride together
+                  (a window&apos;s header and its own sill share a layer); that is a <em>capacity</em>, not a
+                  packing plan, and the shop still lays the layer out. The <strong>trailer stack</strong> above is
+                  separate and deliberately uncapped by this number: bundles stack on each other, so a stack of{" "}
+                  {shippingPanelsPerStack} is {Math.floor(shippingPanelsPerStack / bundleHeight)} bundle
+                  {Math.floor(shippingPanelsPerStack / bundleHeight) === 1 ? "" : "s"} of {bundleHeight}. Bundle
+                  numbers are derived from the install order and <strong>recompute whenever the design changes</strong>
+                  — they go on the strap tag, never on the panel.
+                </p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 12 }}>
                   {truckLoads.map((load, i) => (
                     <TruckLoad3DView

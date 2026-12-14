@@ -35,7 +35,7 @@ const up = (name: string) => `1|${name}`;
 const EMPTY: InstallSequenceItemsInput = {
   assemblies: [],
   wallPositionByName: new Map(),
-  roofPanelNames: new Set(),
+  roofDeckKeys: new Set(),
   roofBearingPositionByName: new Map(),
   runPositionByFamilyAndName: new Map(),
 };
@@ -65,7 +65,7 @@ describe("⚠ fault 1 — a roof panel and a floor panel share ONE export family
 
   it("⚠ told apart by the pipeline's own `kind`, the roof goes LAST", () => {
     expect(
-      order({ assemblies, wallPositionByName, roofPanelNames: new Set(["R1", "R2"]) }),
+      order({ assemblies, wallPositionByName, roofDeckKeys: new Set(["Deck panel|R1", "Deck panel|R2"]) }),
     ).toEqual(["F1", "F2", "N1", "R1", "R2"]);
   });
 
@@ -76,7 +76,7 @@ describe("⚠ fault 1 — a roof panel and a floor panel share ONE export family
     expect(
       order({
         assemblies: [{ panelType: "Deck panel", instanceNames: ["R1", "F1"] }],
-        roofPanelNames: new Set(),
+        roofDeckKeys: new Set(),
       }),
     ).toEqual(["R1", "F1"]);
   });
@@ -325,7 +325,7 @@ describe("the whole building, in one pass", () => {
           { panelType: "Deck panel", instanceNames: ["R1", "F1"] },
         ],
         wallPositionByName,
-        roofPanelNames: new Set(["R1"]),
+        roofDeckKeys: new Set(["Deck panel|R1"]),
         roofBearingPositionByName: new Map([["plate-N", { ringIndex: 0, wallIndex: 0 }]]),
         runPositionByFamilyAndName: new Map([
           ["Deck panel|F1", { wallIndex: 0, slotIndex: 0 }],
@@ -333,5 +333,65 @@ describe("the whole building, in one pass", () => {
         ]),
       }),
     ).toEqual(["F1", "N1", "NE1", "NE5", "plate-N", "R1"]);
+  });
+});
+
+describe("⚠ a deck SAFETY GAP is laid with its deck — the fault the number blocks exposed", () => {
+  /* Measured on the Tiny House, 2026-12-14: the floor strip `F13` came out at
+     install step 66, in among the wall panels, and once the four number blocks
+     landed it wore `252` — a WALL number on a part laid with the floor.
+     `"Deck safety gap"` was absent from `INSTALL_PHASE_BY_FAMILY`, so it fell
+     to `UNKNOWN_FAMILY_PHASE`: the wall phase at `groupRank: 9`. */
+  const assemblies = [
+    { panelType: "Deck panel", instanceNames: ["F1", "F2"] },
+    { panelType: "Deck safety gap", instanceNames: ["F13"] },
+    { panelType: "Wall panel", instanceNames: ["N1"] },
+  ];
+  const wallPositionByName = new Map([
+    [g("N1"), { storyRank: 0, ringIndex: 0, wallIndex: 0, slotIndex: 0, bandIndex: 0 }],
+  ]);
+
+  it("numbers with the floor deck, ahead of every wall panel", () => {
+    expect(order({ assemblies, wallPositionByName })).toEqual(["F1", "F2", "F13", "N1"]);
+  });
+
+  it("is in the FLOOR phase, which is the block its number comes from", () => {
+    const items = buildInstallSequenceItems({ ...EMPTY, assemblies, wallPositionByName });
+    const gap = items.find((i) => i.family === "Deck safety gap")!;
+    expect(gap.phase).toBe("floor");
+    /* ⚠ After the deck panels (rank 0), not among them. */
+    expect(gap.groupRank).toBe(1);
+  });
+
+  it("⚠ a ROOF strip follows its own deck to the roof phase", () => {
+    const items = buildInstallSequenceItems({
+      ...EMPTY,
+      assemblies,
+      wallPositionByName,
+      roofDeckKeys: new Set(["Deck safety gap|F13"]),
+    });
+    expect(items.find((i) => i.family === "Deck safety gap")!.phase).toBe("roof");
+    expect(order({ assemblies, wallPositionByName, roofDeckKeys: new Set(["Deck safety gap|F13"]) })).toEqual([
+      "F1",
+      "F2",
+      "N1",
+      "F13",
+    ]);
+  });
+
+  it("⚠⚠ a roof DECK PANEL cannot promote a floor STRIP that shares its name", () => {
+    /* The whole reason `roofDeckKeys` is family-qualified. With bare names,
+       `R1` in the set would have promoted both of these. */
+    const shared = [
+      { panelType: "Deck panel", instanceNames: ["R1"] },
+      { panelType: "Deck safety gap", instanceNames: ["R1"] },
+    ];
+    const items = buildInstallSequenceItems({
+      ...EMPTY,
+      assemblies: shared,
+      roofDeckKeys: new Set(["Deck panel|R1"]),
+    });
+    expect(items.find((i) => i.family === "Deck panel")!.phase).toBe("roof");
+    expect(items.find((i) => i.family === "Deck safety gap")!.phase).toBe("floor");
   });
 });

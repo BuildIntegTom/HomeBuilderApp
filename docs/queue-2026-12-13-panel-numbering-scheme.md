@@ -195,16 +195,73 @@ than discovered.
   stragglers; numbers are compared as numbers, since `"0200"` and `"200"` are
   one number.
 
-## Stride 3 — bundles
+## Stride 3 — bundles ✅ BUILT 2026-12-14
 
-- A bundle is a first-class object with its own number, a phase, and 3 to 8
-  panels. Default 3; *"I prefer to work in smaller bundles cuz I can always
-  stack them on top of each other."*
-- Stacked in install order, closest to the point of least accessibility on
-  top — his 2026-11-04 rule, already recorded in `shipping_bundle_three_deep`.
-- ⚠ **The bundle number is a separate field, never folded into the panel
-  number.** That is what keeps panel numbers dense; the gap arithmetic above
-  is why.
-- Editing lives here: split, merge, resize, reorder, pin panels together,
-  bundle-level scope. Reordering bundles changes install order and touches no
-  panel number.
+> *"Rebuild themselves every time and need no identity at all; sounds good."*
+> — Tommy, 2026-12-14, answering the one question that decided the shape
+
+**A bundle has no identity.** It is *the next N layers of the install order*
+and nothing else — so there is no stored membership to go stale, no migration,
+and no second place a panel's grouping could disagree with its install step.
+
+⚠ **This retires the editing list this doc used to carry.** Split, merge, pin
+and reorder all need a bundle to BE something across a redraw, and his answer
+says it is not. What survives is the one knob he asked for: how many panels
+tall. Reordering is still available — it is done by changing the install order,
+which is where it belonged anyway.
+
+⚠ The cost, stated rather than discovered: **a bundle number is not stable
+across an edit.** Draw one more window and the bundles after it renumber. Same
+contract as `computeInstallSequence`, printed the same way — as an order,
+never stencilled.
+
+### What got built
+
+| | |
+| --- | --- |
+| `packages/panel-catalog/src/panelBundles.ts` | the whole derivation, 24 tests |
+| bundle height | `3`–`8`, default 3, in the Shipping panel |
+| the number | 1..N in install order, project-wide, on the strap tag |
+| where it prints | every fabrication sheet, beside the install step |
+
+- **Break at every change of phase and storey.** Both are a real pause in the
+  work: the floor deck is a different day and a different trade, and a crew
+  finishing storey 1 does not want storey 2 in the same strap.
+- **A layer fills by face area** up to one full panel's worth, where a full
+  panel is the largest face *in that phase*, measured off the building. That
+  is his *"or more if multiple small panels take the place of a full sized
+  panel"*. ⚠ It is a **capacity, not a packing plan** — honouring it exactly
+  would mean 2D bin-packing a header beside a sill beside a corner panel, and
+  the app does not get to invent a stacking geometry nobody specified. The UI
+  says so in those words.
+- Per phase, not project-wide: a deck's full face is ~4x a wall panel's, and
+  one shared capacity would pack four wall panels into a deck's layer.
+
+### ⚠⚠ The bundle height does NOT cap the trailer — and nearly did
+
+The first wiring capped `computeTruckLoads`' usable height at
+`bundleHeight × thickness`, on the reading that "3 panels tall" should hold
+everywhere. That is wrong, and his own next sentence says why:
+
+> *"I prefer to work in smaller bundles cuz **I can always stack them on top of
+> each other**."*
+
+A bundle is a strapped **lift**; the trailer stacks lifts. The cap would have
+halved what fits and **doubled the truck count, and `shippingCost` with it** —
+a real invoice moved by a misreading. Backed out before it ran. A stack of 6 is
+two bundles of 3, which is what he described, and the panel now states it.
+
+### Still his to decide
+
+1. **Should a trailer stack round DOWN to a whole number of bundles**, so a
+   strap is never split across two stacks? A 5-panel bundle in a 6-panel stack
+   is. It costs trucks, so it is not an optimisation to make quietly.
+2. **The bundle height does not persist** with the project — the same as the
+   truck bed and the miles beside it, which is why it was built that way. Worth
+   knowing before printing a packet at 5. One schema field if he wants it.
+3. ⚠⚠ **`computePanelLoadOrder` and `computeInstallSequence` already
+   disagree**, and this stride did not fix it. The truck's order predates the
+   2026-12-12 answer that reversed the ring walk to interior-to-exterior and
+   put the floor phase first, and it has never seen an upper storey or a deck
+   panel at all. The shop bundle uses the current order; the trailer uses the
+   old one. See `docs/open-questions-for-tommy.md`.

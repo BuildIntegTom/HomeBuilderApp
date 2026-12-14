@@ -2784,3 +2784,137 @@ House's 28 labels: number alone **14** overlapping pairs, number + letter
 letter costs exactly what the subscript costs, and the sheet was already
 crowded before either. Stacking the subscript onto a second line was measured
 too and only moved 24 → 23, so it was not done.
+
+## 2026-12-14, the bundle — and the strip that wore a wall number
+
+### ⚠ A bundle has NO identity, and that decided everything else
+
+> *"Rebuild themselves every time and need no identity at all; sounds good."*
+> — Tommy, 2026-12-14
+
+The question put to him was the one that mattered: a bundle has to know which
+panels are in it after a redraw, which is the same position-vs-part problem as
+the ledger key. His answer makes a bundle **the next N layers of the install
+order** and nothing more.
+
+What that bought: no stored membership to go stale, no migration, no second
+place a panel's grouping can disagree with its install step. What it cost,
+stated in the code rather than discovered later: **a bundle number is not
+stable across an edit.** Same contract as `computeInstallSequence`, printed
+the same way — as an order, never stencilled.
+
+⚠ It also **retired the editing list** the queue doc carried (split, merge,
+pin, reorder). Every one of those needs a bundle to BE something across a
+redraw. Don't rebuild them without reopening his answer.
+
+### ⚠⚠ The bundle height nearly doubled his shipping invoice
+
+The first wiring capped `computeTruckLoads`' usable trailer height at
+`bundleHeight × thickness`, reasoning that "3 panels tall" should hold
+everywhere. His own next sentence says otherwise:
+
+> *"I prefer to work in smaller bundles cuz **I can always stack them on top of
+> each other**."*
+
+A bundle is a strapped **lift**; the trailer stacks lifts. The cap halved what
+fits, so it **doubled the truck count and `shippingCost` with it** — a real
+invoice moved by a misreading of half a sentence. Backed out before it ran.
+
+⚠ **The lesson to carry: a number that sounds like it should apply everywhere
+usually has exactly one reader.** Before wiring a second one, find the sentence
+that says so. `truckLoads.ts` and `panelBundles.ts` both stack panels and
+answer different questions; the module header now carries a table of the
+differences so the next reader does not reconcile them by hand.
+
+### ⚠ There are TWO install orders in this app and they disagree
+
+Found while wiring the bundles, **not fixed**, logged in
+`docs/open-questions-for-tommy.md`:
+
+| | `computeInstallSequence` | `computePanelLoadOrder` |
+| --- | --- | --- |
+| read by | numbering, sheets, bundles | the truck packer + 3D truck view |
+| ring walk | interior → exterior (his 2026-12-12 answer) | exterior → interior (the old one) |
+| phases | all four | none — wall panels only |
+| storeys | all | ground only |
+| deck panels | yes | **none at all** |
+
+`installSequence.ts`' own header warns that *"a second derivation here is how
+two orders come to disagree about what the crew is holding."* They already do.
+Reconciling them moves truck counts and therefore the shipping figure, so it
+is his call.
+
+### ⚠⚠ The number blocks exposed a strip wearing a wall number
+
+Measured in the browser on the Tiny House: the floor safety-gap strip `F13`
+came out at **install step 66, in among the wall panels**, and with the four
+blocks live it wore **`252` — inside the wall block** — on a part that is laid
+with the floor deck.
+
+Cause: `"Deck safety gap"` was simply **absent from
+`INSTALL_PHASE_BY_FAMILY`**, so it fell to `UNKNOWN_FAMILY_PHASE`, which is
+`{ phase: "wall", groupRank: 9 }`. The misplacement predates the blocks by
+weeks; the blocks are what made it *visible*, because a wrong block shows up in
+the number itself where a wrong step number did not.
+
+⚠ **This is the argument for the blocks beyond readability.** A step number
+cannot be read as wrong — any integer looks plausible. A number in the wrong
+*range* is wrong on sight.
+
+Fixed with `{ phase: "floor", groupRank: 1 }` — after the deck panels, among
+the deck. ⚠ No migration: `panelKey` is `family|name` and neither changed, so
+an issued project keeps every stored number and only designing numbers move.
+
+### ⚠ `roofPanelNames` → `roofDeckKeys`, keyed `family|name`
+
+The roof promotion used to be bare names gated on `family === "Deck panel"`.
+That worked **only because deck panels and deck safety gaps happen to share one
+name series today** — the strip takes `F13` and no panel does. The moment a
+second family needed the same promotion, a bare-name set would have let a ROOF
+deck panel promote a FLOOR strip of the same name. One template literal removes
+the assumption; a test pins it.
+
+⚠ This is the same shape as the `panelKey` storey trap: *"they were
+byte-identical before the storey existed, which is precisely how two copies of
+a formula come to differ."* A set that is accidentally unique is a set that
+will stop being unique.
+
+### Where a bundle shows up
+
+| | |
+| --- | --- |
+| `packages/panel-catalog/src/panelBundles.ts` | the derivation, 24 tests |
+| Shipping detail page | the 3–8 control, the bundle count, and the note that a bundle is not the trailer stack |
+| every fabrication sheet | *"Strapped into bundle 7."* beside the install step, via `withPanelTags` |
+
+⚠ `withPanelTags` is the ONE place a sheet ref gets its number, step and
+bundle. Add a fourth fact there, not at a call site — there are six.
+
+⚠ **The bundle height does not persist with the project**, the same as the
+truck bed and the miles beside it (neither has a `projectFile` field either).
+Deliberate, and flagged for him rather than assumed.
+
+### Measured on the Tiny House, 2026-12-14
+
+| | |
+| --- | --- |
+| bundles at height 3 | **20**, holding **1 to 12** panels each |
+| number blocks, all four populated | floor 1–14, wall 200–251, roof bearing 4 items, roof from 700 |
+| sheets printing the bundle line | **41**, singular/plural both correct |
+| `F13` (the floor strip) | was `252` / step 66 / bundle 13 → now **`014` / step 14 / bundle 5** |
+| fresh tab | draws clean, **zero console messages** |
+
+⚠ **The 12-panel bundle is not a bug and was checked by hand.** Every part in
+it is genuinely small (a 3/4in strip, seven short gable ends, a sill, a
+header), all one phase and one storey. It is his *"or more if multiple small
+panels take the place of a full sized panel"* working. Whether he wants a
+second, panel-COUNT cap on top of the layer cap is logged for him — do not add
+one on a hunch.
+
+⚠ A thing that looked like two bugs and was neither, recorded so the next
+reader does not re-chase it: a `Floor Safety Gap` sheet showing an instance
+named `W7` numbered `239`, and a `Super Carrot` sheet showing `T1` numbered
+`246`. Both are **wall**-phase items sharing a sheet with something that looks
+like another phase, because sheets group on PHYSICAL identity — which is the
+whole reason a Tiny House prints a dozen sheets instead of 74. The numbers were
+right; the sheet titles just read like phases.

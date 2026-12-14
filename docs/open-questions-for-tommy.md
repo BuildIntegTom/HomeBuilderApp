@@ -126,3 +126,59 @@ is one hop away. When one is answered, strike it here AND in its source.
 - [ ] The level truss plate **installs before** the gable row in the shop
       packet, though it physically sits under it. One `roof-bearing` phase
       covers both. → [[shop-packet-install-order]]
+
+## The truck's install order is not the app's install order (2026-12-14)
+
+Found while building the bundles. There are **two orders** in this app and they
+do not agree:
+
+| | `computeInstallSequence` | `computePanelLoadOrder` |
+| --- | --- | --- |
+| used by | numbering, fabrication sheets, bundles | the truck loading + 3D truck view |
+| ring walk | interior → exterior (your 2026-12-12 answer) | exterior → interior (the old reading) |
+| phases | floor, wall, roof bearing, roof | none — wall panels only |
+| storeys | all of them | ground only |
+| decks | yes | **not at all** |
+
+So the shop is told one order and the trailer is packed in another, and the
+trailer is packed without any floor or roof deck panels in it.
+
+**Nothing was changed about it in this stride** — reconciling them means
+deciding whether the trailer should simply be loaded in install order (which is
+what the bundles already are), and that changes truck counts and therefore the
+shipping figure. Your call.
+
+### Two smaller ones from the same stride
+
+- **Should a trailer stack round DOWN to a whole number of bundles**, so a
+  strap is never split across two stacks? A 5-panel bundle in a 6-panel stack
+  currently is. It costs trucks.
+- **The bundle height does not persist** with a project (same as the truck bed
+  and the miles). Reopening comes back at 3. Want it saved?
+
+## Does a bundle want a panel-COUNT cap as well as a layer cap? (2026-12-14)
+
+Measured on the Tiny House at your default of 3 layers: **20 bundles, holding
+between 1 and 12 panels each.** The 12 is not a bug — every one of those parts
+is genuinely small, and it is your own *"or more if multiple small panels take
+the place of a full sized panel"* doing exactly what you asked. Bundle 13 holds:
+
+| | |
+| --- | --- |
+| 1 | safety-gap strip (3/4in) |
+| 7 | gable ends, 1'9½" to 4'11⅛" |
+| 1 | sill, 2'8" |
+| 1 | header, 3'4" |
+| 2 | more gable ends |
+
+That is one strap with twelve parts in it. It is all one phase and one storey,
+so it is a real shop day — but it is twelve pieces, not three.
+
+⚠ **And the honest limit of the rule:** a layer fills by *face area*, so four
+gable ends of mixed widths pass the test without necessarily tessellating into
+one 4x8 footprint. The app says so in the Shipping panel, in those words — it
+is a capacity, not a packing plan.
+
+**The question:** do you want a second cap — say "no more than N parts in a
+strap regardless of area" — or is a twelve-part strap of short gable ends
+exactly right? It is one line either way, and I did not guess.
