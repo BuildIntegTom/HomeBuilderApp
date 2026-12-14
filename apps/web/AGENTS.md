@@ -2918,3 +2918,85 @@ named `W7` numbered `239`, and a `Super Carrot` sheet showing `T1` numbered
 like another phase, because sheets group on PHYSICAL identity — which is the
 whole reason a Tiny House prints a dozen sheets instead of 74. The numbers were
 right; the sheet titles just read like phases.
+
+## 2026-12-14, the trailer carries bundles — and the 4-layer bundle
+
+His three answers, in his words:
+
+> *"No cap, as the kids say, for #1. I would like bundles to be as dense as
+> reasonably doable."*
+>
+> *"I am not tied to how the app has previously bundled up/stacked panels —
+> what we are doing now should change shipping arrangements because shipping
+> is based on bundles and we just defined bundles."*
+>
+> *"I like the options of 3-8 tall bundles because I am aware that the
+> thickness can change. For now we can assume floors walls and roof should be
+> treated equally as far as bundle height."*
+
+Two of those needed no code (no cap was already true; one global height
+already treated the phases alike). The middle one is the stride.
+
+### What the truck used to pack, and why it had to change
+
+`computePanelLoadOrder`'s exterior-to-interior wall walk, ground storey only,
+over `allInstances` — **with no floor or roof deck panel in it at all**, no
+beams, no truss plates, no second storey. It had disagreed with
+`computeInstallSequence` since 2026-12-12 and was logged rather than fixed,
+because moving it moves truck counts and therefore `shippingCost`. His
+sentence above is the authorisation.
+
+Now: `computePanelBundles` → `bundleFreightList` → `packBundlesIntoStacks` →
+`computeTruckLoadsFromStacks`. One order feeds the shop packet and the
+trailer. `computePanelLoadOrder` and `partitionLongHeaders` are no longer
+called from the app; both stay exported and tested in geometry.
+
+### Three things that were only findable by measuring a real building
+
+**1. ⚠⚠ Every bundle was going out one layer too tall.** `closeBundle` calls
+`closeLayer` first, and the full-bundle check ran while a part-filled layer
+was still open — so a 3-layer bundle shipped 4 layers, and one shipped 5. The
+24 tests written the day before all used panels that exactly fill a layer, so
+the layer was always empty at the moment the bundle closed and not one of them
+could see it. The fix is a `layer.length === 0` guard on both close points;
+the regression test uses 36in panels under a 48in capacity, which is the only
+shape that reproduces it.
+
+It mattered in dollars, not tidiness: a 3-layer strap of 15.5in panels is
+46.5in and **two fit a 94in trailer envelope**; a 4-layer strap is 62in and
+**two never do**. Half the trailer's height, one more truck.
+
+**2. The bearing rule between straps is one-directional.** The first version
+used the symmetric `isWidthCompatible` band and left **19 columns for 20
+bundles** — nothing stacked. A column fills downward (first-installed bundle
+on top, so it comes off first), so an arriving bundle is the new BOTTOM and
+only has to be big enough to carry what is above it. Tommy, long ago:
+*"smaller panels can always be on top of bigger panels, just not under."*
+`STACK_SAFETY_TOLERANCE`, both dimensions.
+
+**3. A bundle layer is not one-dimensional, and a trailer stack is.** A layer
+can hold two 2ft panels side by side. Rendering one box per panel would either
+overlap two boxes at the same height or count the column thicker than the
+strap really is — and that second one is whole trucks. So `BundleFreight`
+hands the trailer **one box per layer**, labelled `N1 +2`. The per-panel
+manifest is already on the fabrication sheets.
+
+### Measured, Tiny House, 100in box van
+
+| | before | after |
+|---|---|---|
+| bundles | 20 (several 4 layers tall) | 21, none over 3 |
+| trailer columns | 19 | 17 |
+| trucks | 2 | **3** |
+| what was on them | walls only | floor, walls, beams, roof |
+
+⚠ **The truck count went UP and that is the honest number, not a regression.**
+Eleven of the 21 bundles are decks and beams that were never on a truck
+before. The packer itself is unchanged and is still a bounded-lookahead
+reference packer, not an optimiser.
+
+| check | result |
+|---|---|
+| full suite | 313 files, 6255 tests |
+| `page.tsx` lint | **121**, down from 124 (pmm 92 → 89 — four by-id maps became one) |
+| four packages typecheck | clean |

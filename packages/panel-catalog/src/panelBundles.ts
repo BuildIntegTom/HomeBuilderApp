@@ -230,11 +230,24 @@ export function computePanelBundles(
     if (layer.length > 0 && (area === 0 || cap <= 0 || layerUsedSqIn + area > cap)) {
       closeLayer();
     }
+    /* ⚠⚠ **A full bundle may only close while no layer is open.**
+       `closeBundle` calls `closeLayer` first, so closing it with a
+       part-filled layer still in hand pushes that layer in as one MORE —
+       a 3-layer bundle going out 4 layers tall. Measured on a Tiny House
+       on 2026-12-14: most bundles were 4 layers, one was 5, and a 62in
+       strap in a 94in trailer meant no two straps could ever stack, which
+       is what turned the trailer's own density from 6 panels a column into
+       3 and put a whole extra truck on the invoice.
+
+       Checked in BOTH places a layer can close: here, when the arriving
+       panel did not fit the open layer, and at the foot of the loop, when
+       the layer filled exactly. */
+    if (layer.length === 0 && layers.length >= layersPerBundle) closeBundle();
     layer.push(p);
     layerUsedSqIn += area;
     if (area === 0 || cap <= 0 || layerUsedSqIn >= cap) closeLayer();
 
-    if (layers.length >= layersPerBundle) closeBundle();
+    if (layer.length === 0 && layers.length >= layersPerBundle) closeBundle();
   }
   closeBundle();
 
@@ -305,4 +318,65 @@ export function bundleNumberByPanelKey(bundles: readonly PanelBundle[]): Map<str
     }
   }
   return byKey;
+}
+
+/**
+ * ⚠⚠ **A bundle as the TRAILER sees it — one box per LAYER, not per panel.**
+ *
+ * The shipping engine stacks whole bundles (see `packBundlesIntoStacks` in
+ * geometry's `truckLoads.ts`), and a trailer stack is a one-dimensional pile:
+ * one entry, one slice of height. A bundle layer is not one-dimensional — it
+ * can hold two 2ft panels side by side, and that is the whole point of the
+ * area rule above.
+ *
+ * So the trailer gets **one entry per layer**, identified by that layer's
+ * FIRST panel's key (its lowest install step), carrying the layer's own
+ * thickness. A layer holding more than one panel is one box in the trailer
+ * view, labelled `N1 +2`, not two boxes — because the alternative is either
+ * two overlapping boxes at the same height (a drawn lie, and against
+ * [[no-overlapping-members]]) or a column counted thicker than the strap it
+ * represents, which costs real trucks.
+ *
+ * ⚠ The per-panel manifest is NOT lost: every fabrication sheet already
+ * prints *"Strapped into bundle N"*, which is where a shop hand reads what is
+ * in a strap. The trailer view answers a different question — how many
+ * trucks, and what goes where in them.
+ */
+export interface BundleFreight {
+  number: number;
+  /** One per layer, top first — that layer's first panel's key. */
+  panelIds: string[];
+  /** Parallel to `panelIds`: that layer's own thickness, its deepest panel. */
+  panelThicknessesIn: number[];
+  /** Parallel to `panelIds`: `N1`, or `N1 +2` for a layer of three. */
+  layerLabels: string[];
+  widthIn: number;
+  heightIn: number;
+  /** The strap's own total height — `PanelBundle.stackThicknessIn`. */
+  thicknessIn: number;
+}
+
+function layerThicknessIn(layer: readonly BundleablePanel[]): number {
+  let max = 0;
+  for (const p of layer) {
+    if (Number.isFinite(p.depthIn) && p.depthIn > max) max = p.depthIn;
+  }
+  return max;
+}
+
+export function bundleFreight(bundle: PanelBundle): BundleFreight {
+  const layers = bundle.layers.filter((layer) => layer.length > 0);
+  return {
+    number: bundle.number,
+    panelIds: layers.map((layer) => layer[0]!.key),
+    panelThicknessesIn: layers.map((layer) => layerThicknessIn(layer)),
+    layerLabels: layers.map((layer) => (layer.length === 1 ? layer[0]!.name : `${layer[0]!.name} +${layer.length - 1}`)),
+    widthIn: bundle.footprintWidthIn,
+    heightIn: bundle.footprintHeightIn,
+    thicknessIn: bundle.stackThicknessIn,
+  };
+}
+
+export function bundleFreightList(bundles: readonly PanelBundle[]): BundleFreight[] {
+  return bundles.map(bundleFreight);
 }

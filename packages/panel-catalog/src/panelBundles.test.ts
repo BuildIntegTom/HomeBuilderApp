@@ -7,6 +7,8 @@ import {
   bundleNumberByPanelKey,
   bundleablePanelsFromAssemblies,
   clampBundleHeight,
+  bundleFreight,
+  bundleFreightList,
   computePanelBundles,
   type BundleablePanel,
 } from "./panelBundles";
@@ -272,5 +274,104 @@ describe("bundleablePanelsFromAssemblies — the export seam", () => {
     const bundles = computePanelBundles(out, 3);
     expect(bundles.map((b) => b.panelCount)).toEqual([3, 1]);
     expect(bundleNumberByPanelKey(bundles).get(keys[3]!)).toBe(2);
+  });
+});
+
+/* ⚠⚠ **The 4-layer bundle — found 2026-12-14 by measuring a real Tiny
+   House, not by reading the code.** Every bundle below was going out one
+   layer taller than asked for, because `closeBundle` closes the open layer
+   first and it was being called with a part-filled layer in hand. Nothing in
+   the 24 tests written the day before caught it: every one of them used
+   panels that exactly fill a layer, so the layer was always empty at the
+   moment the bundle closed.
+
+   It mattered because the trailer stacks straps: a 3-layer strap of 15.5in
+   panels is 46.5in and two fit a 94in trailer; a 4-layer strap is 62in and
+   two never do. Half the trailer's height, and a third truck. */
+describe("a bundle is never taller than asked for", () => {
+  /** 36in panels under-fill a 48in layer, so a layer closes part-filled —
+   *  the only shape that reproduces it. The one 48in panel is what sets the
+   *  phase's layer capacity. */
+  const underFilling = [p({ step: 1 }), p({ step: 2, widthIn: 36 }), p({ step: 3, widthIn: 36 }), p({ step: 4, widthIn: 36 }), p({ step: 5, widthIn: 36 })];
+
+  it("closes at exactly the requested layer count when a layer closes part-filled", () => {
+    const bundles = computePanelBundles(underFilling, 3);
+    expect(bundles[0]!.layers).toHaveLength(3);
+    expect(bundles[0]!.layers.map((l) => l.map((x) => x.name))).toEqual([["N1"], ["N2"], ["N3"]]);
+    expect(bundles[0]!.stackThicknessIn).toBeCloseTo(46.5, 6);
+    expect(bundles[1]!.layers.map((l) => l.map((x) => x.name))).toEqual([["N4"], ["N5"]]);
+  });
+
+  it("holds at every height his dial offers", () => {
+    for (let height = BUNDLE_HEIGHT_MIN; height <= BUNDLE_HEIGHT_MAX; height++) {
+      const panels = Array.from({ length: 40 }, (_, i) => (i === 0 ? p({ step: 1 }) : p({ step: i + 1, widthIn: 36 })));
+      for (const bundle of computePanelBundles(panels, height)) {
+        expect(bundle.layers.length).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  it("holds when a layer fills exactly, the case that always worked", () => {
+    const bundles = computePanelBundles(
+      Array.from({ length: 7 }, (_, i) => p({ step: i + 1 })),
+      3,
+    );
+    expect(bundles.map((b) => b.layers.length)).toEqual([3, 3, 1]);
+  });
+});
+
+/* ⚠ The trailer's own view of a bundle — one box per LAYER. See
+   `BundleFreight`'s doc comment for why a layer of two panels is one box and
+   not two. */
+describe("bundleFreight", () => {
+  it("gives the trailer one entry per layer, top first, with that layer's own thickness", () => {
+    const bundles = computePanelBundles([p({ step: 1 }), p({ step: 2 }), p({ step: 3 })], 3);
+    const freight = bundleFreight(bundles[0]!);
+    expect(freight.number).toBe(1);
+    expect(freight.panelIds).toEqual(["k1", "k2", "k3"]);
+    expect(freight.panelThicknessesIn).toEqual([15.5, 15.5, 15.5]);
+    expect(freight.thicknessIn).toBeCloseTo(46.5, 6);
+    expect(freight.layerLabels).toEqual(["N1", "N2", "N3"]);
+    expect(freight.widthIn).toBe(48);
+    expect(freight.heightIn).toBe(96);
+  });
+
+  it("collapses a shared layer to one box, labelled with its count", () => {
+    // Two 24in panels fill the layer one 48in panel would (the area rule), so
+    // the strap stands 2 layers tall, not 3 — and the trailer must see 2.
+    const bundles = computePanelBundles([p({ step: 1, widthIn: 24 }), p({ step: 2, widthIn: 24 }), p({ step: 3 })], 3);
+    const freight = bundleFreight(bundles[0]!);
+    expect(freight.panelIds).toEqual(["k1", "k3"]);
+    expect(freight.layerLabels).toEqual(["N1 +1", "N3"]);
+    expect(freight.thicknessIn).toBeCloseTo(31, 6);
+    /* ⚠⚠ The thickness the trailer stacks must equal the strap's own, never
+       the sum of every panel's own depth. That difference is whole trucks: a
+       project of paired small panels would be counted twice as tall as it
+       stands, and `shippingCost` is truck count x miles x rate. */
+    expect(freight.panelThicknessesIn.reduce((a, b) => a + b, 0)).toBeCloseTo(freight.thicknessIn, 6);
+  });
+
+  it("takes a layer's thickness from its deepest panel", () => {
+    /* ⚠ The full 48in panel is what SETS the wall phase's layer capacity
+       (`layerCapacityByPhase` measures it off the building) — without one,
+       two 24in panels are each a full panel and take a layer each. */
+    const bundles = computePanelBundles(
+      [p({ step: 1 }), p({ step: 2, widthIn: 24, depthIn: 7.25 }), p({ step: 3, widthIn: 24, depthIn: 15.5 })],
+      3,
+    );
+    const freight = bundleFreight(bundles[0]!);
+    expect(freight.panelIds).toEqual(["k1", "k2"]); // steps 2 and 3 share a layer
+    expect(freight.panelThicknessesIn).toEqual([15.5, 15.5]); // the shallow 7.25in panel does not set its layer
+    expect(freight.layerLabels).toEqual(["N1", "N2 +1"]);
+  });
+
+  it("maps a whole project in order", () => {
+    const bundles = computePanelBundles(
+      Array.from({ length: 7 }, (_, i) => p({ step: i + 1 })),
+      3,
+    );
+    const freight = bundleFreightList(bundles);
+    expect(freight.map((f) => f.number)).toEqual([1, 2, 3]);
+    expect(freight.flatMap((f) => f.layerLabels)).toEqual(["N1", "N2", "N3", "N4", "N5", "N6", "N7"]);
   });
 });

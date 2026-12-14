@@ -46,6 +46,19 @@ export interface TruckLoad3DViewProps {
    * missing entry) falls back to the plain flat-box rendering every other
    * panel type already uses. */
   panelGableEdgeHeightsById?: Map<string, { leftIn: number; rightIn: number }>;
+  /** ⚠ **What to print on the box, when the id is not it.** Since
+   * 2026-12-14 a trailer carries BUNDLES, and a bundle's entry id is a panel
+   * KEY (`Wall panel|N1`) standing for a whole layer — so the box is labelled
+   * from here instead (`N1`, or `N1 +2` for a layer of three; see
+   * `BundleFreight` in panel-catalog). A missing entry falls back to the id,
+   * which is what every pre-bundle caller already relied on. */
+  panelLabelById?: Map<string, string>;
+  /** ⚠ Colour override, for the panels `NAMED_PANEL_TYPE_COLORS` has no
+   * entry for. A trailer now carries floor and roof decks, ridge beams, truss
+   * plates and bond beams alongside wall panels, and none of those is a
+   * `NamedPanelType` — their colours live in `DECK_PANEL_COLORS` and
+   * `ASSEMBLY_COLORS`. A missing entry falls through to the type colour. */
+  panelColorById?: Map<string, string>;
   /** Gap rendered between 2 stacked header/sill panels within the same
    * stack (Tommy: "stacked together with a small gap") — never between a
    * header/sill and a full panel, and never between 2 full panels, which
@@ -157,9 +170,16 @@ function computeCenterYFtFromBottom(stack: PanelStack, bufferIn: number, dunnage
   const result: number[] = [];
   let yCursorIn = bufferIn;
   for (let indexFromBottom = 0; indexFromBottom < n; indexFromBottom++) {
-    const panelId = stack.panelIds[n - 1 - indexFromBottom]!;
-    result.push((yCursorIn + stack.thicknessIn / 2) / IN_PER_FT);
-    yCursorIn += stack.thicknessIn;
+    const indexFromTop = n - 1 - indexFromBottom;
+    const panelId = stack.panelIds[indexFromTop]!;
+    /* ⚠ A bundle column's entries are NOT one thickness (see
+       `PanelStack.panelThicknessesIn`) — a 16in wall layer can sit on a
+       7.25in deck layer in the same strapped pile. Falls back to the stack's
+       own single thickness for every group-chunked stack, which is what
+       every caller before 2026-12-14 produced. */
+    const entryThicknessIn = stack.panelThicknessesIn?.[indexFromTop] ?? stack.thicknessIn;
+    result.push((yCursorIn + entryThicknessIn / 2) / IN_PER_FT);
+    yCursorIn += entryThicknessIn;
     const nextUpId = stack.panelIds[n - 1 - (indexFromBottom + 1)];
     if (nextUpId && isHeaderOrSill(panelId, panelTypeById) && isHeaderOrSill(nextUpId, panelTypeById)) yCursorIn += dunnageGapIn;
   }
@@ -187,6 +207,8 @@ export default function TruckLoad3DView({
   panelWidthById,
   panelHeightById,
   panelGableEdgeHeightsById,
+  panelLabelById,
+  panelColorById,
   dunnageGapIn,
   displayName = "Truck",
 }: TruckLoad3DViewProps) {
@@ -243,12 +265,12 @@ export default function TruckLoad3DView({
               return lane.stacks.map((stack) => {
                 const stackCenterZFt = (stackZStartIn + stack.heightIn / 2) / IN_PER_FT;
                 stackZStartIn += stack.heightIn + bufferIn;
-                const thicknessFt = stack.thicknessIn / IN_PER_FT;
                 const centerYFtFromBottom = computeCenterYFtFromBottom(stack, bufferIn, dunnageGapIn, panelTypeById);
                 const n = stack.panelIds.length;
                 return stack.panelIds.map((panelId, indexFromTop) => {
                   const centerYFt = centerYFtFromBottom[n - 1 - indexFromTop]!;
-                  const color = NAMED_PANEL_TYPE_COLORS[panelTypeById.get(panelId) ?? "standard"];
+                  const thicknessFt = (stack.panelThicknessesIn?.[indexFromTop] ?? stack.thicknessIn) / IN_PER_FT;
+                  const color = panelColorById?.get(panelId) ?? NAMED_PANEL_TYPE_COLORS[panelTypeById.get(panelId) ?? "standard"];
                   const widthFt = (panelWidthById.get(panelId) ?? stack.widthIn) / IN_PER_FT;
                   const depthFt = (panelHeightById.get(panelId) ?? panelHeightIn) / IN_PER_FT;
                   // Only the topmost panel of each stack ever has its own top
@@ -266,7 +288,7 @@ export default function TruckLoad3DView({
                     <mesh key={panelId} position={[laneCenterXFt, centerYFt, stackCenterZFt]} geometry={wedgeGeometry}>
                       {!wedgeGeometry && <boxGeometry args={[widthFt, thicknessFt, depthFt]} />}
                       <meshStandardMaterial color={color} side={wedgeGeometry ? THREE.DoubleSide : THREE.FrontSide} />
-                      <TruckPanelLabel text={panelId} widthFt={widthFt} thicknessFt={thicknessFt} depthFt={depthFt} isTopOfStack={isTopOfStack} />
+                      <TruckPanelLabel text={panelLabelById?.get(panelId) ?? panelId} widthFt={widthFt} thicknessFt={thicknessFt} depthFt={depthFt} isTopOfStack={isTopOfStack} />
                     </mesh>
                   );
                 });

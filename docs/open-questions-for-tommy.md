@@ -86,8 +86,9 @@ is one hop away. When one is answered, strike it here AND in its source.
 - [ ] **Buck windows** — flagged with no spec behind it. What is one?
       → [[buck-window-design-option-flagged]]
 
-- [ ] **Shipping bundles: is a bundle three panels deep?** Your 2026-11-04
-      interview item.
+- [x] ~~**Shipping bundles: is a bundle three panels deep?**~~ ANSWERED
+      2026-12-13: 3 by default, 3–8 on a dial, same height for floors, walls
+      and roof. Built 2026-12-13–14, and the trailer is loaded from them.
       → [[shipping-bundle-three-deep]]
 
 - [ ] **Truck-bed dimensions are placeholders** and the packing rule is not
@@ -127,58 +128,48 @@ is one hop away. When one is answered, strike it here AND in its source.
       packet, though it physically sits under it. One `roof-bearing` phase
       covers both. → [[shop-packet-install-order]]
 
-## The truck's install order is not the app's install order (2026-12-14)
+## ~~The truck's install order is not the app's install order~~ ANSWERED 2026-12-14
 
-Found while building the bundles. There are **two orders** in this app and they
-do not agree:
+> *"I am not tied to how the app has previously bundled up/stacked panels —
+> what we are doing now should change shipping arrangements because shipping is
+> based on bundles and we just defined bundles."*
 
-| | `computeInstallSequence` | `computePanelLoadOrder` |
-| --- | --- | --- |
-| used by | numbering, fabrication sheets, bundles | the truck loading + 3D truck view |
-| ring walk | interior → exterior (your 2026-12-12 answer) | exterior → interior (the old reading) |
-| phases | floor, wall, roof bearing, roof | none — wall panels only |
-| storeys | all of them | ground only |
-| decks | yes | **not at all** |
+Built the same day. The trailer is loaded from the bundles, which come from
+`computeInstallSequence`, so there is one order now. `computePanelLoadOrder`
+and `partitionLongHeaders` are no longer called from the app.
 
-So the shop is told one order and the trailer is packed in another, and the
-trailer is packed without any floor or roof deck panels in it.
-
-**Nothing was changed about it in this stride** — reconciling them means
-deciding whether the trailer should simply be loaded in install order (which is
-what the bundles already are), and that changes truck counts and therefore the
-shipping figure. Your call.
+⚠ **Your truck count went up, and it should have.** A Tiny House went from
+2 trucks to 3 — because eleven of its twenty-one bundles are floor decks, roof
+decks and beams that *were never on a truck at all before*. The old figure was
+not a better price, it was a short load.
 
 ### Two smaller ones from the same stride
 
-- **Should a trailer stack round DOWN to a whole number of bundles**, so a
-  strap is never split across two stacks? A 5-panel bundle in a 6-panel stack
-  currently is. It costs trucks.
-- **The bundle height does not persist** with a project (same as the truck bed
-  and the miles). Reopening comes back at 3. Want it saved?
+- [x] ~~**Should a trailer stack round DOWN to a whole number of bundles?**~~
+      Moot: it now stacks whole bundles only, and a strap is never split.
+- [ ] **The bundle height does not persist** with a project (same as the truck
+      bed and the miles). Reopening comes back at 3. Want it saved?
 
-## Does a bundle want a panel-COUNT cap as well as a layer cap? (2026-12-14)
+## ~~Does a bundle want a panel-COUNT cap as well as a layer cap?~~ ANSWERED 2026-12-14
 
-Measured on the Tiny House at your default of 3 layers: **20 bundles, holding
-between 1 and 12 panels each.** The 12 is not a bug — every one of those parts
-is genuinely small, and it is your own *"or more if multiple small panels take
-the place of a full sized panel"* doing exactly what you asked. Bundle 13 holds:
+> *"No cap, as the kids say, for #1. I would like bundles to be as dense as
+> reasonably doable."*
 
-| | |
-| --- | --- |
-| 1 | safety-gap strip (3/4in) |
-| 7 | gable ends, 1'9½" to 4'11⅛" |
-| 1 | sill, 2'8" |
-| 1 | header, 3'4" |
-| 2 | more gable ends |
+No cap. Nothing to build — the layer-area rule was already the only limit.
+The Shipping panel now prints your sentence, so nobody adds one later by
+accident.
 
-That is one strap with twelve parts in it. It is all one phase and one storey,
-so it is a real shop day — but it is twelve pieces, not three.
+⚠ The honest limit of the rule still stands and is still printed there: a
+layer fills by *face area*, so four gable ends of mixed widths pass the test
+without necessarily tessellating into one 4x8 footprint. It is a capacity, not
+a packing plan, and the shop lays the layer out.
 
-⚠ **And the honest limit of the rule:** a layer fills by *face area*, so four
-gable ends of mixed widths pass the test without necessarily tessellating into
-one 4x8 footprint. The app says so in the Shipping panel, in those words — it
-is a capacity, not a packing plan.
+## Bundle height applies to every phase alike (2026-12-14) — no question left
 
-**The question:** do you want a second cap — say "no more than N parts in a
-strap regardless of area" — or is a twelve-part strap of short gable ends
-exactly right? It is one line either way, and I did not guess.
+> *"I like the options of 3-8 tall bundles because I am aware that the thickness
+> can change. For now we can assume floors walls and roof should be treated
+> equally as far as bundle height."*
+
+That is what the dial already did: one height, every phase. Recorded here
+because the *"for now"* is a real hinge — if a floor deck ever wants its own
+height, it is a per-phase map in `computePanelBundles`, not a rewrite.

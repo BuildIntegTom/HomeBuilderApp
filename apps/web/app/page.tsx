@@ -56,16 +56,16 @@ import {
   simpleRoofPlanes,
   wallTopsOpenToRoof,
   GABLE_SHED_SNAP_THRESHOLD_IN,
-  computePanelLoadOrder,
+  chunkIntoStacks,
   computePanelsPerStack,
   computePierGrid,
   computeRidgeLine,
   computeRoofBearingSegments,
   computeSillRunWidths,
-  computeTruckLoads,
+  computeTruckLoadsFromStacks,
   computeWallVerticalBandsForSlotWithMaxHeight,
   effectiveZonesForSlot,
-  partitionLongHeaders,
+  packBundlesIntoStacks,
   dragWallBounded,
   editWallLength,
   footprintIsAllRightAngles,
@@ -141,7 +141,6 @@ import {
   type BoxBeamCoverage,
   type CornerId,
   type Footprint,
-  type PanelGroup,
   type PanelPlacementResult,
   type PanelSlot,
   type PanelSlotZone,
@@ -245,6 +244,7 @@ import {
   BUNDLE_HEIGHT_DEFAULT,
   BUNDLE_HEIGHT_MAX,
   BUNDLE_HEIGHT_MIN,
+  bundleFreightList,
   bundleablePanelsFromAssemblies,
   bundleNumberByPanelKey,
   computePanelBundles,
@@ -703,7 +703,7 @@ import CourtyardPanel from "./CourtyardPanel";
 import OctagonRingPreview from "./OctagonRingPreview";
 import RoofTrussLayoutView from "./RoofTrussLayoutView";
 import PanelLegend from "./PanelLegend";
-import { NAMED_PANEL_TYPE_COLORS, PANEL_TYPE_LABELS } from "./panelColors";
+import { ASSEMBLY_COLORS, DECK_PANEL_COLORS, NAMED_PANEL_TYPE_COLORS, PANEL_TYPE_LABELS } from "./panelColors";
 /* B25 — one derived name per fabrication sheet, the shop's own sheet order,
    and the band colour, all from `panelColors.ts`. See that module's own doc
    comment for why the name is never stored and why the type blocks are gone. */
@@ -11233,20 +11233,6 @@ export default function LayoutEditor() {
      They need every one of those member sets to exist first, so they now sit
      just below the last of them — see `fabricatedExtraMembers`. */
 
-  // Shipping (Tommy: "how many trucks will be needed to transport this
-  // project, how should they be stacked, and how should those stacks be
-  // put into the truck") — the whole loading sequence (main panels AND
-  // header/sill panels together) follows the same "point of least
-  // accessibility" concept the safety/gap panel placement already uses
-  // (computePanelLoadOrder rotates the wall ring to start there — Tommy:
-  // "If the PLA is on the top left (NW) then that panel on the corner is
-  // the top of the first stack"). A header/sill only splits into its own
-  // stack when it can't safely support (or be supported by) its neighbor
-  // in the sequence (Tommy: "we cannot stack panels that are like 10% or
-  // more bigger than the top panel") — see chunkIntoStacksSmart in
-  // truckLoads.ts — so it still ships as close as possible to where it's
-  // actually needed, instead of being batched into one separate
-  // biggest-to-smallest pile at the end of the shipment.
   // Loose jack-stud lumber (Tommy: "jack studs can be piled up together and
   // stacked 90 degrees hot dog rotation") — not a flat wall panel, so each
   // window/door opening's own jack studs ship as their own small, thin
@@ -11281,148 +11267,6 @@ export default function LayoutEditor() {
     return refs;
   }, [allInstances, jackStudConfig, thicknessIn, doorRoughOpeningHeightIn]);
 
-  const shippingPanelTypeById = useMemo(() => {
-    const map = new Map<string, NamedPanelType>();
-    for (const inst of allInstances) map.set(inst.name, inst.panelType);
-    for (const ref of shippingJackStudRefs) map.set(ref.id, "jack-stud");
-    return map;
-  }, [allInstances, shippingJackStudRefs]);
-
-  // Each instance's own real width/height (Tommy: "windows and column
-  // panels are not loading correctly... they are mostly loading as big
-  // blocks") — a header/sill is far shorter than a full wall panel, so the
-  // 3D truck view needs each panel's own true dimensions instead of a
-  // shared stack/uniform-height assumption. Same formula fastenerWeightKgFor
-  // and the Shop Drawing weight breakdown already use per instance.
-  const shippingPanelHeightById = useMemo(() => {
-    const map = new Map<string, number>();
-    const mainHeightIn = wallHeightFt * 12;
-    for (const inst of allInstances) {
-      if (inst.panelType === "sill") {
-        map.set(inst.name, inst.sillHeightIn ?? sillDefaultHeightIn.value);
-      } else if (inst.panelType === "header") {
-        map.set(
-          inst.name,
-          inst.sourceSlotType === "door"
-            ? doorHeaderHeightIn
-            : computeHeaderHeightIn(mainHeightIn, (inst.sillHeightIn ?? sillDefaultHeightIn.value) + (inst.windowHeightIn ?? standardWindowHeightDefaultIn.value)),
-        );
-      } else if (inst.panelType === "gable") {
-        // A gable tile's own real built height is its rise above the eave
-        // (Tommy: "windows and column panels are not loading correctly...
-        // loading as big blocks" — same bug, unaddressed for gable until
-        // now: it was falling into the `mainHeightIn` catch-all below,
-        // the full flat wall height, instead of its own real short rise).
-        // Same formula panelFabricationGroups' own panelHeightInFor
-        // already uses for gable (line ~3460), so board-footage/pricing
-        // and shipping packing can never disagree.
-        map.set(inst.name, gableLocalTallerHeightIn(inst.leftEdgeHeightIn, inst.rightEdgeHeightIn, inst.sourceSlotType, gableEaveHeightIn));
-      } else {
-        map.set(inst.name, mainHeightIn);
-      }
-    }
-    for (const ref of shippingJackStudRefs) map.set(ref.id, ref.heightIn);
-    return map;
-  }, [allInstances, wallHeightFt, doorHeaderHeightIn, gableEaveHeightIn, shippingJackStudRefs]);
-
-  // Gable panels' own real sloped edges (Tommy: "gable end panels are still
-  // showing up as boxes... their trapezoidal shape should be carried to the
-  // 3d box and shipping truck logistics engine") — same local-rise formula
-  // shippingPanelHeightById's own "gable" branch above already uses, kept
-  // per-edge (not maxed together) so TruckLoad3DView can render the real
-  // slope instead of a flat-topped box.
-  const shippingGableEdgeHeightsById = useMemo(() => {
-    const map = new Map<string, { leftIn: number; rightIn: number }>();
-    for (const inst of allInstances) {
-      if (inst.panelType !== "gable") continue;
-      map.set(inst.name, {
-        leftIn: gableLocalEdgeHeightIn(inst.leftEdgeHeightIn, inst.sourceSlotType, gableEaveHeightIn),
-        rightIn: gableLocalEdgeHeightIn(inst.rightEdgeHeightIn, inst.sourceSlotType, gableEaveHeightIn),
-      });
-    }
-    return map;
-  }, [allInstances, gableEaveHeightIn]);
-
-  const shippingPanelWidthById = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const inst of allInstances) map.set(inst.name, inst.widthIn);
-    for (const ref of shippingJackStudRefs) map.set(ref.id, ref.widthIn);
-    return map;
-  }, [allInstances, shippingJackStudRefs]);
-
-  const shippingLoadOrderIndex = useMemo(() => {
-    const map = new Map<string, number>();
-    if (!footprint) return map;
-    computePanelLoadOrder(footprint, overlayWallSlots, leastAccessibleCorner).forEach((entry, i) =>
-      map.set(`${entry.wallId}:${entry.slotIndex}`, i),
-    );
-    return map;
-  }, [footprint, overlayWallSlots, leastAccessibleCorner]);
-
-  // Every non-jack-stud instance (main panels AND header/sill together —
-  // jack studs aren't part of `allInstances`, they're built separately
-  // above), sorted purely by load order — chunkIntoStacksSmart (via
-  // useCompatibilityStacking below) is what decides whether a header/sill
-  // gets diverted into its own stack, not this sort. Each ref's own `kind`
-  // (header/sill/other) is what lets truckLoads.ts apply the relaxed
-  // header/sill support rule and the never-bottom rule (see
-  // partitionLongHeaders/chunkIntoStacksSmart's own doc comments).
-  const shippingCombinedPanelRefs = useMemo(
-    () =>
-      allInstances
-        .slice()
-        .sort(
-          (a, b) =>
-            (shippingLoadOrderIndex.get(`${a.wallId}:${a.slotIndexInWall}`) ?? 0) -
-            (shippingLoadOrderIndex.get(`${b.wallId}:${b.slotIndexInWall}`) ?? 0),
-        )
-        .map((inst) => ({
-          id: inst.name,
-          widthIn: inst.widthIn,
-          heightIn: shippingPanelHeightById.get(inst.name),
-          kind: inst.panelType === "header" ? ("header" as const) : inst.panelType === "sill" ? ("sill" as const) : ("other" as const),
-        })),
-    [allInstances, shippingLoadOrderIndex, shippingPanelHeightById],
-  );
-
-  // Longer headers (Tommy: "longer headers should probably be stacked
-  // separately") never merge into the main run at all — see
-  // partitionLongHeaders's own doc comment for the footprint-bloat problem
-  // this also fixes.
-  const { mainRun: shippingMainRunRefs, longHeaders: shippingLongHeaderRefs } = useMemo(
-    () => partitionLongHeaders(shippingCombinedPanelRefs, standardWidthIn),
-    [shippingCombinedPanelRefs, standardWidthIn],
-  );
-
-  const selectedTruck = truckBedTypes.value.find((t) => t.id === selectedTruckBedId) ?? truckBedTypes.value[0]!;
-  const shippingTruckDims: TruckDims = {
-    lengthIn: selectedTruck.interiorLengthIn,
-    widthIn: selectedTruck.interiorWidthIn,
-    heightIn: selectedTruck.interiorHeightIn,
-  };
-  const shippingGroups: PanelGroup[] = [
-    { panels: shippingMainRunRefs, thicknessIn, defaultHeightIn: wallHeightFt * 12, useCompatibilityStacking: true },
-    { panels: shippingLongHeaderRefs, thicknessIn, defaultHeightIn: wallHeightFt * 12, useCompatibilityStacking: true },
-    { panels: shippingJackStudRefs, thicknessIn: jackStudThicknessIn(jackStudConfig), defaultHeightIn: wallHeightFt * 12 },
-  ];
-  /* ⚠⚠ **The bundle height is deliberately NOT applied here, and the reason
-     is in his own sentence.** *"I prefer to work in smaller bundles cuz I can
-     always stack them on top of each other."* A bundle is a strapped LIFT; the
-     trailer stacks lifts. Capping the trailer's usable height at 3 panels
-     would have halved what fits and **doubled the truck count, and with it
-     `shippingCost`** — a real invoice, moved by a misreading. A stack of 6 is
-     two bundles of 3, and that is what he described.
-
-     ⚠ Open question logged for him: whether the trailer's stack should be
-     rounded DOWN to a whole number of bundles so a strap is never split
-     across two stacks (a 5-panel bundle in a 6-panel stack is). That costs
-     trucks, so it is his call, not an optimisation to make quietly. */
-  const truckLoads = computeTruckLoads(shippingGroups, shippingTruckDims, shippingStackBufferIn.value, {
-    dunnageGapIn: headerSillDunnageGapIn.value,
-  });
-  const shippingTruckCount = truckLoads.length;
-  const shippingCost = shippingTruckCount * shippingMiles * shippingRatePerMile;
-  const shippingPanelsPerStack = computePanelsPerStack(shippingTruckDims.heightIn, thicknessIn, shippingStackBufferIn.value);
 
   // Plaster Master (Tommy: "total materials and total price for plaster
   // options... link whether this turns on or off to the exterior or
@@ -14564,6 +14408,152 @@ export default function LayoutEditor() {
   /** ⚠ Plain destructuring, not a second memo — see the note above. */
   const panelBundles = panelBundleMaps.bundles;
   const bundleNumberByKey = panelBundleMaps.numberByKey;
+
+  /* ═══════════ Shipping ═══════════
+
+     Tommy: *"how many trucks will be needed to transport this project, how
+     should they be stacked, and how should those stacks be put into the
+     truck"*.
+
+     ⚠⚠ **A trailer carries BUNDLES, as of 2026-12-14 — his call:**
+
+     > *"I am not tied to how the app has previously bundled up/stacked panels
+     > — what we are doing now should change shipping arrangements because
+     > shipping is based on bundles and we just defined bundles."*
+
+     What that replaced, and why it had to go: until today the truck packed
+     `allInstances` in `computePanelLoadOrder`'s own exterior-to-interior wall
+     walk, ground storey only — **with no floor or roof deck panel in it at
+     all**, no beams, no truss plates. It had disagreed with
+     `computeInstallSequence` since 2026-12-12 and the divergence was logged
+     rather than fixed, because reconciling it moves truck counts and
+     therefore `shippingCost`. His sentence above is the authorisation to move
+     them. One order now feeds both the shop packet and the trailer.
+
+     The two levels, from his earlier *"I prefer to work in smaller bundles cuz
+     I can always stack them on top of each other"*:
+
+       - a BUNDLE is a strapped lift, 3 layers by default — `computePanelBundles`;
+       - a STACK is however many whole bundles ride on each other inside the
+         trailer's own clear height — `packBundlesIntoStacks`.
+
+     A strap is never split across two stacks. Loose jack-stud lumber is the
+     one thing that is not in a bundle (it is not a panel), so it keeps its own
+     count-chunked stacks and is appended after the bundle columns.
+
+     ⚠ `computePanelLoadOrder` and `partitionLongHeaders` are no longer called
+     from this app. Both stay exported and tested in geometry — the rotation
+     concept is referenced from `installRingOrder.ts` — but a long header now
+     rides in its own bundle's layer instead of being batched to the end of the
+     shipment. */
+
+
+  const selectedTruck = truckBedTypes.value.find((t) => t.id === selectedTruckBedId) ?? truckBedTypes.value[0]!;
+  const shippingTruckDims: TruckDims = {
+    lengthIn: selectedTruck.interiorLengthIn,
+    widthIn: selectedTruck.interiorWidthIn,
+    heightIn: selectedTruck.interiorHeightIn,
+  };
+
+  /* The trailer's own view of every bundle — one box per LAYER, not per panel
+     (see `BundleFreight`). Plain, not memoised, exactly as the whole shipping
+     calculation has always been: it is a few array walks over a list that is
+     already memoised, and a dependency array over `shippingTruckDims` (rebuilt
+     every render) is how an exhaustive-deps finding gets added for nothing. */
+  const shippingBundleFreight = bundleFreightList(panelBundles);
+  const shippingBundleStacks = packBundlesIntoStacks(shippingBundleFreight, shippingTruckDims.heightIn, shippingStackBufferIn.value);
+
+  const shippingJackStudThicknessIn = jackStudThicknessIn(jackStudConfig);
+  const shippingJackStudPerStack = computePanelsPerStack(shippingTruckDims.heightIn, shippingJackStudThicknessIn, shippingStackBufferIn.value);
+  const shippingJackStudStacks =
+    shippingJackStudPerStack > 0
+      ? chunkIntoStacks(shippingJackStudRefs, shippingJackStudPerStack, wallHeightFt * 12, shippingJackStudThicknessIn)
+      : [];
+
+  const truckLoads = computeTruckLoadsFromStacks(
+    [...shippingBundleStacks, ...shippingJackStudStacks],
+    shippingTruckDims,
+    shippingStackBufferIn.value,
+  );
+  const shippingTruckCount = truckLoads.length;
+  const shippingCost = shippingTruckCount * shippingMiles * shippingRatePerMile;
+  /* ⚠ A count of FULL WALL PANELS in the trailer's height, which is what the
+     panel reports and what the bundle arithmetic below the table divides. It
+     is not how any one stack is actually built any more — a bundle column's
+     layers have their own depths. */
+  const shippingPanelsPerStack = computePanelsPerStack(shippingTruckDims.heightIn, thicknessIn, shippingStackBufferIn.value);
+
+  /* Every panel the trailer can be asked about, flattened out of the bundles,
+     plus the instance it came from where there is one. ⚠ Keyed by `panelKey`
+     (`Wall panel|N1`), because that is the id a bundle entry carries — the
+     old by-instance-name maps could not answer for a deck panel or a beam,
+     neither of which is in `allInstances` at all. */
+  const shippingInstanceByName = useMemo(() => {
+    const map = new Map<string, (typeof allInstances)[number]>();
+    for (const inst of allInstances) map.set(inst.name, inst);
+    return map;
+  }, [allInstances]);
+
+  const shippingBoxMaps = useMemo(() => {
+    const typeById = new Map<string, NamedPanelType>();
+    const colorById = new Map<string, string>();
+    const widthById = new Map<string, number>();
+    const heightById = new Map<string, number>();
+    const gableEdgesById = new Map<string, { leftIn: number; rightIn: number }>();
+    for (const bundle of panelBundles) {
+      for (const panel of bundle.layers.flat()) {
+        const inst = shippingInstanceByName.get(panel.name);
+        widthById.set(panel.key, panel.widthIn);
+        heightById.set(panel.key, panel.heightIn);
+        if (inst) {
+          typeById.set(panel.key, inst.panelType);
+          colorById.set(panel.key, NAMED_PANEL_TYPE_COLORS[inst.panelType]);
+          /* A gable tile's real sloped wedge (Tommy: *"gable end panels are
+             still showing up as boxes... their trapezoidal shape should be
+             carried to the 3d box and shipping truck logistics engine"*) —
+             each edge's own local rise above the eave, same formula the
+             fabrication groups use. */
+          if (inst.panelType === "gable") {
+            gableEdgesById.set(panel.key, {
+              leftIn: gableLocalEdgeHeightIn(inst.leftEdgeHeightIn, inst.sourceSlotType, gableEaveHeightIn),
+              rightIn: gableLocalEdgeHeightIn(inst.rightEdgeHeightIn, inst.sourceSlotType, gableEaveHeightIn),
+            });
+          }
+        } else {
+          /* ⚠ Not a wall-ring instance: a deck panel, a safety-gap strip, a
+             ring roof panel, a beam or a truss plate. None of these is a
+             `NamedPanelType`, so the colour comes from the two maps that own
+             them (his *"floors should be dark grey and roofs light brown"*
+             and *"box beam green and truss plate blue"*). */
+          colorById.set(
+            panel.key,
+            panel.family === "Roof bearing"
+              ? ASSEMBLY_COLORS["truss-plate"]
+              : panel.family === "Mid-wall beam" || panel.family === "Ridge beam" || panel.family === "Ridge post"
+                ? ASSEMBLY_COLORS["box-beam"]
+                : DECK_PANEL_COLORS[panel.phase === "floor" ? "floor" : "roof"],
+          );
+        }
+      }
+    }
+    for (const ref of shippingJackStudRefs) {
+      typeById.set(ref.id, "jack-stud");
+      colorById.set(ref.id, NAMED_PANEL_TYPE_COLORS["jack-stud"]);
+      widthById.set(ref.id, ref.widthIn);
+      heightById.set(ref.id, ref.heightIn);
+    }
+    return { typeById, colorById, widthById, heightById, gableEdgesById };
+  }, [panelBundles, shippingInstanceByName, shippingJackStudRefs, gableEaveHeightIn]);
+
+  /** What each box prints: the layer's own label (`N1`, or `N1 +2`), never the
+   *  `family|name` key behind it. A jack stud keeps its own ref id, which is
+   *  already shop-readable (`N3 JS1`). Plain, for the same reason the freight
+   *  list above it is. */
+  const shippingPanelLabelById = new Map<string, string>();
+  for (const freight of shippingBundleFreight) {
+    freight.panelIds.forEach((id, i) => shippingPanelLabelById.set(id, freight.layerLabels[i] ?? id));
+  }
+
 
   /**
    * What every fabrication sheet needs to print its numbers honestly: whether
@@ -25942,7 +25932,7 @@ export default function LayoutEditor() {
                       </td>
                     </tr>
                     <tr>
-                      <td>Panels per stack (height-wise)</td>
+                      <td>Full wall panels per stack (height-wise)</td>
                       <td>{shippingPanelsPerStack} panels tall, face to face, at {formatLengthIn(thicknessIn, unitSystem)} thick each</td>
                     </tr>
                     {/* ⚠ **HIS BUNDLE — a strapped lift and a shop day, 2026-12-13.**
@@ -25976,6 +25966,19 @@ export default function LayoutEditor() {
                           : `${panelBundles.length} (${Math.min(
                               ...panelBundles.map((b) => b.panelCount),
                             )}–${Math.max(...panelBundles.map((b) => b.panelCount))} panels each)`}
+                      </td>
+                    </tr>
+                    {/* ⚠ What actually goes on the trailer since 2026-12-14: whole
+                        strapped bundles, stacked on each other. A column can hold
+                        several bundles, and never a part of one. */}
+                    <tr>
+                      <td>Strapped stacks on the trailer</td>
+                      <td>
+                        {shippingBundleStacks.length === 0
+                          ? "—"
+                          : `${shippingBundleStacks.length} (${shippingBundleStacks.length === 1 ? "1 column" : "columns"} of whole bundles${
+                              shippingJackStudStacks.length > 0 ? `, plus ${shippingJackStudStacks.length} of loose jack studs` : ""
+                            })`}
                       </td>
                     </tr>
                     <tr>
@@ -26030,12 +26033,21 @@ export default function LayoutEditor() {
                   the one closest to the point of least accessibility on top, broken at every change of phase and
                   storey. A layer holds one full-size panel&apos;s worth of face, so small panels ride together
                   (a window&apos;s header and its own sill share a layer); that is a <em>capacity</em>, not a
-                  packing plan, and the shop still lays the layer out. The <strong>trailer stack</strong> above is
-                  separate and deliberately uncapped by this number: bundles stack on each other, so a stack of{" "}
-                  {shippingPanelsPerStack} is {Math.floor(shippingPanelsPerStack / bundleHeight)} bundle
-                  {Math.floor(shippingPanelsPerStack / bundleHeight) === 1 ? "" : "s"} of {bundleHeight}. Bundle
-                  numbers are derived from the install order and <strong>recompute whenever the design changes</strong>
-                  — they go on the strap tag, never on the panel.
+                  packing plan, and the shop still lays the layer out. There is no cap on how many panels a layer
+                  may hold — Tommy, 2026-12-14: <em>&quot;No cap... I would like bundles to be as dense as
+                  reasonably doable.&quot;</em>
+                </p>
+                <p className={styles.note}>
+                  <strong>The trailer carries whole bundles.</strong> Bundles stack on each other up to the
+                  trailer&apos;s own clear height and a strap is never split across two stacks, so a column is some
+                  whole number of bundles — {Math.floor(shippingPanelsPerStack / bundleHeight)} of them where the
+                  panels are full wall panels {Math.floor(shippingPanelsPerStack / bundleHeight) === 1 ? "is" : "are"} all
+                  that fit. Floor, wall and roof bundles are all {bundleHeight} layers tall; the layers themselves are
+                  whatever depth those panels really are. Each box in the views below is one <em>layer</em>, labelled{" "}
+                  <code>N1 +2</code> where the layer holds three panels — the per-panel manifest is on the fabrication
+                  sheets, which each print the bundle they are strapped into. Bundle numbers are derived from the
+                  install order and <strong>recompute whenever the design changes</strong> — they go on the strap tag,
+                  never on the panel.
                 </p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 16, marginTop: 12 }}>
                   {truckLoads.map((load, i) => (
@@ -26045,10 +26057,12 @@ export default function LayoutEditor() {
                       truck={shippingTruckDims}
                       panelHeightIn={wallHeightFt * 12}
                       bufferIn={shippingStackBufferIn.value}
-                      panelTypeById={shippingPanelTypeById}
-                      panelWidthById={shippingPanelWidthById}
-                      panelHeightById={shippingPanelHeightById}
-                      panelGableEdgeHeightsById={shippingGableEdgeHeightsById}
+                      panelTypeById={shippingBoxMaps.typeById}
+                      panelWidthById={shippingBoxMaps.widthById}
+                      panelHeightById={shippingBoxMaps.heightById}
+                      panelGableEdgeHeightsById={shippingBoxMaps.gableEdgesById}
+                      panelLabelById={shippingPanelLabelById}
+                      panelColorById={shippingBoxMaps.colorById}
                       dunnageGapIn={headerSillDunnageGapIn.value}
                       displayName={`Truck ${i + 1} of ${shippingTruckCount}`}
                     />

@@ -265,3 +265,58 @@ two bundles of 3, which is what he described, and the panel now states it.
    put the floor phase first, and it has never seen an upper storey or a deck
    panel at all. The shop bundle uses the current order; the trailer uses the
    old one. See `docs/open-questions-for-tommy.md`.
+
+---
+
+## Stride 4 — the trailer carries bundles ✅ BUILT 2026-12-14
+
+His answer to the three questions stride 3 left him:
+
+> *"No cap, as the kids say, for #1. I would like bundles to be as dense as
+> reasonably doable."*
+>
+> *"I am not tied to how the app has previously bundled up/stacked panels —
+> what we are doing now should change shipping arrangements because shipping is
+> based on bundles and we just defined bundles."*
+>
+> *"I like the options of 3-8 tall bundles... For now we can assume floors walls
+> and roof should be treated equally as far as bundle height."*
+
+Two of the three needed no code. The middle one replaced the whole shipping
+input.
+
+### Built
+
+- `packBundlesIntoStacks` (geometry) — whole bundles stacked into trailer
+  columns, never split, bearing checked one-directionally
+  (`STACK_SAFETY_TOLERANCE`, both dimensions, because a column fills downward).
+- `computeTruckLoadsFromStacks` (geometry) — the lane/row/trailer half of
+  `computeTruckLoads`, split out so pre-built stacks reach it.
+  `computeTruckLoads` delegates to it; a parity test pins that nothing moved.
+- `BundleFreight` / `bundleFreight` / `bundleFreightList` (panel-catalog) —
+  the trailer's view of a bundle: one box per LAYER, labelled `N1 +2`.
+- `PanelStack.panelThicknessesIn` — a column's entries are no longer one
+  depth. `TruckLoad3DView` reads it, plus two new optional props
+  (`panelLabelById`, `panelColorById`) so a deck or a beam renders in its own
+  colour instead of borrowing a wall panel's.
+- `page.tsx`: four by-instance-name maps became one `shippingBoxMaps` keyed by
+  `panelKey`, because a deck panel and a beam are not in `allInstances` at all.
+
+### Fixed in passing — ⚠⚠ the 4-layer bundle
+
+`closeBundle` closes the open layer first, and the full-bundle check ran while
+a part-filled layer was still in hand, so a 3-layer bundle shipped 4 layers
+(one shipped 5). Invisible to all 24 of stride 3's tests, every one of which
+used panels that exactly fill a layer. Costed a truck: 46.5in of strap stacks
+two-deep in a 94in trailer envelope, 62in does not.
+
+### Measured — Tiny House, 100in box van
+
+21 bundles (none over 3 layers), 17 trailer columns + 1 of loose jack studs,
+**3 trucks**, up from 2 — because 11 of the 21 bundles are decks and beams
+that were never on a truck before.
+
+### Still his
+
+- Should the bundle height persist with the project? (The truck bed and the
+  miles do not either.)

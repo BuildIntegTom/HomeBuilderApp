@@ -53,6 +53,18 @@ export interface PanelStack {
    * stud stick are wildly different thicknesses, so every stack in a load
    * carries its own, rather than one shipment-wide uniform value. */
   thicknessIn: number;
+  /** ⚠ **Per-panel thickness, top first, parallel to `panelIds` — only set
+   * when a stack's own panels do NOT all share one thickness.**
+   *
+   * Every stack `chunkIntoStacks`/`chunkIntoStacksSmart` builds comes from
+   * one `PanelGroup`, so every panel in it is the same depth and
+   * `thicknessIn` alone describes it. A stack built by
+   * `packBundlesIntoStacks` does not: a bundle column can hold a 16in wall
+   * panel and a 7.25in deck strip, and its `thicknessIn` is their SUM, not
+   * any one panel's own depth. A reader that renders or measures individual
+   * panels (TruckLoad3DView does both) must prefer this when it is present,
+   * and may fall back to `thicknessIn` only when it is absent. */
+  panelThicknessesIn?: number[];
 }
 
 /** What used to be one `PanelStack` slot in a row, generalized to hold 2+
@@ -602,6 +614,156 @@ export function packLanesWithLookahead(
   return rows;
 }
 
+/** One strapped bundle, ready to be loaded as a unit (see
+ * `computePanelBundles` in panel-catalog's `panelBundles.ts` — that is where
+ * a bundle is derived from the install order; this is only the trailer's own
+ * view of one). Deliberately a minimal shape, with no dependency on
+ * panel-catalog: the trailer does not care which phase a bundle came from or
+ * which panels are in which layer, only how big the strap is. */
+export interface StackableBundle {
+  /** For the lane/row label and for tracing a stack back to its strap. */
+  number: number;
+  /** Top first — the same order the bundle itself holds, which is install
+   * order (lowest install step on top). */
+  panelIds: string[];
+  /** Per-panel thickness, parallel to `panelIds` — a bundle's layers are
+   * genuinely different depths once decks, beams and wall panels can share
+   * a shipment. */
+  panelThicknessesIn: number[];
+  /** The strap's own footprint, from the bundle's widest/deepest member. */
+  widthIn: number;
+  heightIn: number;
+  /** The strap's own total face-to-face thickness — `PanelBundle`'s own
+   * `stackThicknessIn`, which sums the DEEPEST member of each layer, not
+   * every member (two panels side by side in one layer are one layer
+   * thick). */
+  thicknessIn: number;
+}
+
+/**
+ * ⚠⚠ **Bundles are what a trailer carries, as of 2026-12-14.** Tommy:
+ *
+ * > *"I am not tied to how the app has previously bundled up/stacked panels
+ * > — what we are doing now should change shipping arrangements because
+ * > shipping is based on bundles and we just defined bundles."*
+ *
+ * and, earlier, the sentence that says why a bundle is not itself the whole
+ * stack:
+ *
+ * > *"I prefer to work in smaller bundles cuz I can always stack them on top
+ * > of each other."*
+ *
+ * So there are two levels, not one. A BUNDLE is a strapped lift of (by
+ * default) 3 layers. A STACK is however many whole bundles ride on top of
+ * each other inside the trailer's own height. This function does the second
+ * level: it walks the bundles in install order and merges consecutive ones
+ * into one column while both of these hold —
+ *
+ *  - the column's own total thickness, plus one `bufferIn` clear top and
+ *    bottom, still fits `truckHeightIn` (the same envelope
+ *    `computePanelsPerStack` measures, stated in inches instead of a panel
+ *    count because a bundle column's members are no longer one thickness);
+ *  - the next bundle can actually BEAR what is already in the column.
+ *
+ * ⚠ That second rule is one-directional, and getting it symmetric costs
+ * real trucks. A column fills downward: the first bundle (lowest install
+ * step) rides on TOP so it comes off first, and each next bundle is slid
+ * UNDERNEATH. So the arriving bundle is the new bottom and has to carry
+ * everything above it — Tommy: *"smaller panels can always be on top of
+ * bigger panels, just not under."* A WIDER or DEEPER bundle underneath is
+ * always safe (no overhang); a smaller one is refused once it is more than
+ * 10% under in either dimension, the same `STACK_SAFETY_TOLERANCE` that
+ * `canSupport` applies panel-to-panel. The symmetric `isWidthCompatible`
+ * band was tried here first and left 19 columns for 20 bundles on a Tiny
+ * House — almost nothing stacked, half the trailer height wasted, a truck
+ * added to the invoice for nothing.
+ *
+ * ⚠ A column is NOT broken by a change of phase or storey. The BUNDLE is
+ * (see `computePanelBundles`), which is what keeps a floor strap and a wall
+ * strap separate; stacking two of them in one trailer column is just
+ * loading, and the install order still comes off the top first.
+ *
+ * **A strap is never split across two stacks.** That is the whole point of
+ * working in bundles, and it is why this measures in inches and merges whole
+ * bundles rather than counting panels: a bundle that cannot share a column
+ * with its neighbour gets its own column, and a bundle thicker on its own
+ * than the trailer's own clear height still ships — alone, in its own
+ * column, exactly the way `packLanesWithLookahead` already lets a stack
+ * wider than the trailer take a row to itself rather than vanishing.
+ *
+ * Order is preserved throughout: columns come out in bundle order, and a
+ * column's panels come out top first, so the first panel off the first
+ * strap is still the first panel installed.
+ */
+export function packBundlesIntoStacks(bundles: StackableBundle[], truckHeightIn: number, bufferIn: number): PanelStack[] {
+  const usableHeightIn = truckHeightIn - 2 * bufferIn;
+  const stacks: PanelStack[] = [];
+  let open: PanelStack | null = null;
+
+  for (const bundle of bundles) {
+    if (bundle.panelIds.length === 0) continue;
+    const fits =
+      open !== null &&
+      open.thicknessIn + bundle.thicknessIn <= usableHeightIn &&
+      isValidDimension(bundle.widthIn) &&
+      isValidDimension(bundle.heightIn) &&
+      bundle.widthIn >= open.widthIn * STACK_SAFETY_TOLERANCE &&
+      bundle.heightIn >= open.heightIn * STACK_SAFETY_TOLERANCE;
+    if (open !== null && fits) {
+      open.panelIds.push(...bundle.panelIds);
+      open.panelThicknessesIn!.push(...bundle.panelThicknessesIn);
+      open.widthIn = Math.max(open.widthIn, bundle.widthIn);
+      open.heightIn = Math.max(open.heightIn, bundle.heightIn);
+      open.thicknessIn += bundle.thicknessIn;
+      continue;
+    }
+    open = {
+      panelIds: [...bundle.panelIds],
+      panelThicknessesIn: [...bundle.panelThicknessesIn],
+      widthIn: bundle.widthIn,
+      heightIn: bundle.heightIn,
+      thicknessIn: bundle.thicknessIn,
+    };
+    stacks.push(open);
+  }
+
+  return stacks;
+}
+
+/**
+ * Lane/row/trailer packing for stacks that are ALREADY built — the second
+ * half of `computeTruckLoads`, split out on 2026-12-14 so bundle columns
+ * (`packBundlesIntoStacks`) can reach it without being re-chunked by panel
+ * count. `computeTruckLoads` itself now calls this after chunking its
+ * groups, so the two paths can never drift: there is one packer.
+ */
+export function computeTruckLoadsFromStacks(
+  stacks: PanelStack[],
+  truck: TruckDims,
+  bufferIn: number,
+  opts: { lookaheadWindow?: number } = {},
+): TruckLoad[] {
+  if (stacks.length === 0) return [];
+
+  const allRows = packLanesWithLookahead(stacks, truck.widthIn, bufferIn, opts.lookaheadWindow);
+
+  const loads: TruckLoad[] = [];
+  let currentLoad: PanelLane[][] = [];
+  let usedLengthIn = bufferIn;
+  for (const row of allRows) {
+    const rowCostIn = Math.max(...row.map((lane) => lane.depthIn)) + bufferIn;
+    if (usedLengthIn + rowCostIn > truck.lengthIn && currentLoad.length > 0) {
+      loads.push({ rows: currentLoad });
+      currentLoad = [];
+      usedLengthIn = bufferIn;
+    }
+    currentLoad.push(row);
+    usedLengthIn += rowCostIn;
+  }
+  if (currentLoad.length > 0) loads.push({ rows: currentLoad });
+  return loads;
+}
+
 /**
  * The full stacking plan across however many trucks are needed (Tommy:
  * "how many trucks will be needed to transport this project, how should
@@ -646,23 +808,5 @@ export function computeTruckLoads(
         : chunkIntoStacks(group.panels, panelsPerStack, group.defaultHeightIn, group.thicknessIn)),
     );
   }
-  if (allStacks.length === 0) return [];
-
-  const allRows = packLanesWithLookahead(allStacks, truck.widthIn, bufferIn, opts.lookaheadWindow);
-
-  const loads: TruckLoad[] = [];
-  let currentLoad: PanelLane[][] = [];
-  let usedLengthIn = bufferIn;
-  for (const row of allRows) {
-    const rowCostIn = Math.max(...row.map((lane) => lane.depthIn)) + bufferIn;
-    if (usedLengthIn + rowCostIn > truck.lengthIn && currentLoad.length > 0) {
-      loads.push({ rows: currentLoad });
-      currentLoad = [];
-      usedLengthIn = bufferIn;
-    }
-    currentLoad.push(row);
-    usedLengthIn += rowCostIn;
-  }
-  if (currentLoad.length > 0) loads.push({ rows: currentLoad });
-  return loads;
+  return computeTruckLoadsFromStacks(allStacks, truck, bufferIn, opts);
 }
