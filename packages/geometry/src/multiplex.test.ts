@@ -112,7 +112,7 @@ describe("⚠ the outline geometry walks straight past it", () => {
     expect(fp.walls.map((w) => wallCompassDirection(w, fp))).toEqual(["N", "E", "S", "W"]);
   });
 
-  it("⚠ B35 numbers it LAST — 'out to in', and a dividing wall is innermost", () => {
+  it("⚠⚠ B35 numbered it LAST; 2026-12-12 numbers it FIRST — and a dividing wall is innermost either way", () => {
     /* ⚠ **This test asserted the opposite for an hour, and the change is the
        point.** When the centre wall first existed there was no answer to
        where it belonged in the install order, so the honest assertion was
@@ -121,15 +121,24 @@ describe("⚠ the outline geometry walks straight past it", () => {
        out INTERLEAVED with the north wall's — 0022, 0035, 0037, 0040 — which
        would have sent a crew back and forth across the building.
 
-       His own clause answers it: a dividing wall is inside every ring. */
+       His own clause answers it: a dividing wall is inside every ring.
+
+       ⚠⚠ **WHICH END "inside" LANDS ON FLIPPED ON 2026-12-12.** Asked which
+       of his two phrasings stood — "from out to in" (2026-11-16) or "interior
+       to exterior" (2026-12-12) — he chose interior FIRST, so the centre
+       wall's `C1`-`C33` now number ahead of every outline panel instead of
+       after them. The thing this test was written to pin is unchanged and is
+       the half that matters: the dividing wall is a BLOCK of its own, not
+       interleaved. */
     const order = installRingWallOrder(fp, "A");
     expect(order.size).toBe(5);
     const centre = order.get(MULTIPLEX_CENTRE_WALL_ID)!;
     expect(centre).toBeDefined();
-    /* Past the one ring the outline has, so every outline panel numbers
-       first. */
+    /* ⚠ Ahead of the one ring the outline has, so every dividing-wall panel
+       numbers first. */
+    expect(centre.ringIndex).toBe(0);
     for (const wall of fp.walls) {
-      expect(order.get(wall.id)!.ringIndex, wall.id).toBeLessThan(centre.ringIndex);
+      expect(order.get(wall.id)!.ringIndex, wall.id).toBeGreaterThan(centre.ringIndex);
     }
   });
 });

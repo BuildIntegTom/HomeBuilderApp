@@ -74,9 +74,30 @@ describe("what counts as the document", () => {
     // panel's LENGTH, the real sloped area that feeds the price, and how far
     // the inner ring stands above the outer one. Before it existed every
     // courtyard in the app was drawn at the catalog default.
-    expect(all.length).toBe(86);
-    // ...77 -> 78 document keys. (The two Tip4urTime keys above are not.)
-    expect(DOCUMENT_KEYS.length).toBe(78);
+    // 86 -> 87 on 2026-12-10: `openingsEnabled`, whether this project sells
+    // window and door openings at all (his *"We are not selling any window or
+    // door packages, just walls and beam boxes for this project"*).
+    // Classified `document`, and this one needs its reason spelled out,
+    // because it is the only scope switch that REWRITES THE SLOTS: turning it
+    // off turns every window and door into a standard panel of the same
+    // width, parking the original in `PanelSlot.suppressedOpening`. The slots
+    // are `document` already, so marking this `transient` would have let one
+    // Ctrl+Z put the checkbox back while every window stayed suppressed —
+    // the one state of the three that is not a building anybody drew. The box
+    // and the openings it parks have to travel together.
+    // 87 -> 88 on 2026-12-11: `excludedWallIds`, the walls this project draws
+    // but does not supply (his 2026-12-09 *"2x6 walls run the other way, and
+    // they are out of our scope"*, for Coventry's two long glass faces).
+    // Classified `document` like the three switches above it, and it is the
+    // OPPOSITE of `openingsEnabled` in the one way that matters here: it
+    // rewrites no slot at all. An excluded wall keeps every panel it had so it
+    // can still be edited while out of scope, and the exclusion is applied
+    // downstream at `allPanelInstances`. So this array IS the whole state and
+    // nothing has to travel with it — but it still belongs in undo, because
+    // unchecking a wall moves the panel count, the weight and the price.
+    expect(all.length).toBe(88);
+    // ...79 -> 80 document keys. (The two Tip4urTime keys above are not.)
+    expect(DOCUMENT_KEYS.length).toBe(80);
   });
 
   it("where the user is standing is NOT the document", () => {

@@ -36,7 +36,17 @@ import { panelKey } from "./panelKey";
  * ## ⚠ The order is HIS, and most of it already existed
  *
  * *"From point of least accessability, clockwise, from out to in, from bottom
- * to top."* Taken one clause at a time:
+ * to top."* — his 2026-11-16 words, quoted as he said them.
+ *
+ * ⚠⚠ **TWO CLAUSES OF THAT QUOTE ARE SUPERSEDED, 2026-12-12.** He asked for
+ * *"interior to exterior, first story to second story and beyond, then after
+ * walls comes floor and then roof panels. Well I guess maybe would make more
+ * sense for floor to be first"* — so the ring walk is **reversed** and the
+ * FLOOR leads the phases. The quote above stays because it is what the
+ * ordering was built from and three of its clauses still hold; read it against
+ * the per-clause notes below, which are current.
+ *
+ * Taken one clause at a time:
  *
  * - **Point of least accessibility** is already a real, user-set, persisted
  *   field (`leastAccessibleCorner`) that already drives the truck load order —
@@ -46,15 +56,19 @@ import { panelKey } from "./panelKey";
  * - **Clockwise** is already the walk direction. `wallCompassDirection` treats
  *   screen-up as North and a rectangle is built `A(0,0) → B(w,0) → C(w,d) →
  *   D(0,d)`, which on a y-down plan is clockwise as drawn.
- * - **Out to in** is ring-major: the outer ring finishes before an inner one
- *   starts. It only means anything on a courtyard or concentric building. ⚠ On
- *   those, the inner ring **winds the other way**, which is the trap that made
- *   compass directions come out backwards on an inner ring in October — so the
- *   caller resolves "clockwise" in PLAN and hands over an index, and nothing
- *   here counts windings.
+ * - **In to out** is ring-major: ⚠⚠ **REVERSED 2026-12-12** on his
+ *   *"interior to exterior"*, asked and confirmed. The interior dividing walls
+ *   number first, then a courtyard's inner ring, then the building's own
+ *   outline. It reads as the same rule as the clause beside it: you number
+ *   first what you can reach last. ⚠ On a courtyard the inner ring **winds the
+ *   other way**, which is the trap that made compass directions come out
+ *   backwards on an inner ring in October — so the caller resolves "clockwise"
+ *   in PLAN and hands over an index, and nothing here counts windings.
  * - **Bottom to top** is two nested things: the stories, and then the bands
  *   within a slot (a sill before the header above it, a mid-wall beam's lower
- *   piece before its upper).
+ *   piece before its upper). ⚠ The storey half measured NOTHING until
+ *   2026-12-12 — every wall panel was handed `0` because only the ground
+ *   storey reached the export seam at all.
  *
  * ⚠ **And the PHASE comes first, ahead of all of it** — because the sequence
  * is an install order, and his packet order (2026-11-04) is floor sheets,
@@ -73,7 +87,9 @@ import { panelKey } from "./panelKey";
 
 /**
  * The install phases, in order. ⚠ **His packet order, not a guess** —
- * *"floor sheets first, walls, truss plate, roof last"* (2026-11-04).
+ * *"floor sheets first, walls, truss plate, roof last"* (2026-11-04), and
+ * confirmed again on 2026-12-12: *"would make more sense for floor to be
+ * first if the project contains them."*
  */
 export const INSTALL_PHASE_ORDER = ["floor", "wall", "roof-bearing", "roof"] as const;
 
@@ -112,9 +128,35 @@ export interface InstallSequenceItem {
    * drop it back to rank 0; it will slot in beside the panels it ties.
    */
   groupRank?: number;
-  /** 0 = the ground story. Bottom to top. */
+  /**
+   * ⚠⚠ **A SORT RANK, NOT THE PHYSICAL STOREY — and the distinction is why
+   * there are two fields here (2026-12-12).**
+   *
+   * 0 = the ground storey, bottom to top. ⚠ But a **gable row is given
+   * `stories.length`** by `page.tsx` so the whole row sorts above the top
+   * storey's wall panels, which is also the order it is built in — and
+   * `stories.length` is not a storey anybody stands on. Reusing this for
+   * `panelKey` would give a gable tile a key naming a storey that does not
+   * exist, which would then match nothing in the panel-number ledger and
+   * leave every gable tile unnumbered.
+   *
+   * So: **`storyRank` sorts, `storyIndex` identifies.**
+   */
+  storyRank?: number;
+  /**
+   * ⚠ **The PHYSICAL storey, for `panelKey` — 0 is the ground floor.**
+   *
+   * A panel's name is not unique across storeys (both floors have an `N3`),
+   * so this is what keeps `computeInstallSequence` from giving one install
+   * step to two panels — and what makes the step this module returns findable
+   * under the same key `panelNumberKeys` builds.
+   */
   storyIndex?: number;
-  /** 0 = the outer ring. Out to in. */
+  /**
+   * ⚠ 0 = the INTERIOR dividing walls; the outer ring is last. **Reversed
+   * 2026-12-12** on his answer — see `installRingWallOrder`, which is the one
+   * place that works this out.
+   */
   ringIndex?: number;
   /** Position in the ring AFTER it has been rotated to start at the
    *  least-accessible corner, walking clockwise in plan. */
@@ -148,7 +190,8 @@ function rankOf(item: InstallSequenceItem): number[] {
   return [
     phaseRank(item.phase),
     item.groupRank ?? 0,
-    item.storyIndex ?? 0,
+    /* ⚠ The RANK, not the physical storey — see `storyRank`'s own note. */
+    item.storyRank ?? 0,
     item.ringIndex ?? 0,
     item.wallIndex ?? 0,
     item.slotIndex ?? 0,
@@ -181,19 +224,57 @@ export function compareInstallSequence(a: InstallSequenceItem, b: InstallSequenc
  * ⚠ **A duplicate key keeps its FIRST position rather than overwriting.** Two
  * items that key the same are the same panel as far as every consumer is
  * concerned, and taking the later one would mean the number on the drawing and
- * the number on the sheet could differ for one panel. It cannot happen today —
- * names are unique within a family — but it is the kind of thing that becomes
- * possible when a pipeline is added.
+ * the number on the sheet could differ for one panel.
+ *
+ * ⚠⚠ **It STOPPED being hypothetical on 2026-12-12 and the key had to grow.**
+ * The note here used to say it could not happen because *"names are unique
+ * within a family"*. They are not: `allPanelInstances` counts its series per
+ * storey, so a two-storey building has an `N3` on each floor in the one
+ * `"Wall panel"` family. The moment an upper storey reached the export seam,
+ * sixty-odd upper panels would have silently taken the ground floor's steps
+ * and been skipped by this map — numbered nowhere, drawn nowhere. `storyIndex`
+ * is in the key for that reason, and this guard is back to being a guard
+ * against a future pipeline rather than against the present.
  */
 export function computeInstallSequence(items: readonly InstallSequenceItem[]): Map<string, number> {
   const ordered = [...items].sort(compareInstallSequence);
   const byKey = new Map<string, number>();
   let n = 1;
   for (const item of ordered) {
-    const key = panelKey(item.family, item.name, item.pipelineIndex);
+    const key = panelKey(item.family, item.name, item.pipelineIndex, item.storyIndex);
     if (byKey.has(key)) continue;
     byKey.set(key, n);
     n += 1;
+  }
+  return byKey;
+}
+
+/**
+ * ⚠⚠ **EACH KEY'S INSTALL PHASE — the input the number BLOCKS need (2026-12-13).**
+ *
+ * > *"one idea is we could assign floor panels range to be 1-199, wall panels
+ * > to be 200-499, and roof panels to be 500-999"* — Tommy, 2026-12-13
+ *
+ * `computeInstallSequence` throws the phase away: it returns step numbers, and
+ * a step number cannot say which block a panel belongs in. Rather than widen
+ * that return type and touch every caller, this walks the same items and
+ * answers the one extra question.
+ *
+ * ⚠ **Sorted with `compareInstallSequence` first, so "first wins" on a
+ * duplicate key means exactly what it means over there.** Two items sharing a
+ * key but disagreeing about their phase would otherwise resolve differently in
+ * the two functions, and a panel would be numbered out of the block its own
+ * install step sits in.
+ */
+export function computeInstallPhaseByKey(
+  items: readonly InstallSequenceItem[],
+): Map<string, InstallPhase> {
+  const ordered = [...items].sort(compareInstallSequence);
+  const byKey = new Map<string, InstallPhase>();
+  for (const item of ordered) {
+    const key = panelKey(item.family, item.name, item.pipelineIndex, item.storyIndex);
+    if (byKey.has(key)) continue;
+    byKey.set(key, item.phase);
   }
   return byKey;
 }

@@ -2234,6 +2234,127 @@ returns `[]` with the toggle off, which is the app's default. No test swept
 that toggle. Filed as its own task; the toggle being off by default is the
 only reason no shipped building has it.
 
+## Recorded exception, 2026-12-11 — per-wall scope, +2 (`preserve-manual-memoization` 91 → 93)
+
+**123 → 125.** No correctness rule moved: `exhaustive-deps` 11, `refs` 2,
+`set-state-in-effect` 4, `no-unescaped-entities` 15, `no-unused-vars` 0 — all
+byte-identical to HEAD. pmm 93 confirms the family ran.
+
+Attributed by the flagged-SOURCE-LINE multiset diff against a real lint of
+`HEAD:apps/web/app/page.tsx`, which printed **+6 / −4**. Four of those cancel
+and the cancellations are the instructive half:
+
+| added | removed | net | why |
+|---|---|---|---|
+| `}, [… roofBearingModel, excludedWallIds]);` | same array without it | **0** | a dep array gained a value and its COUNT did not move |
+| `[footprint, thicknessIn, standardWidthIn, …]` ×2 | same ×2 | **0** | ditto |
+| `}, [… wallSeamStudXs, excludedWallIds]);` ×3 | same ×3 | **0** | ditto |
+| `secondStory,` | `[footprint, secondStory, standardWidthIn, …]` | **0** | the array was REFORMATTED to multi-line, so the flagged line TEXT changed while the finding did not |
+
+⚠ **That last row is a trap worth naming**: wrapping a dep array onto
+several lines makes every one of its findings read as removed-and-added with
+different text. Read the multiset, and expect a reformat to look like churn.
+
+**The two that are genuinely new, named individually:**
+
+- **`scopeExclusionNote`** (`}, [projectScope, overlayWallSlots]);`) —
+  `projectScope` **BECAME a flagged value**, because its memo now reads
+  `excludedWallIds`.
+- **`holdDownPreSpecReviewEntries`**
+  (`}, [wallHeightFt, stories.length, baseWallSlots, shopDrawings]);`) — the
+  same propagation one step further out, through `allInstances` →
+  `shopDrawings`. **Neither array's own text changed**; a value inside it did.
+
+That is the 2026-11-17 / 2026-11-18 mechanism exactly (*"X BECAME a flagged
+value, and then cost one in each dep array that touches it"*).
+
+⚠ **Why this is RECORDED and not FIXED, unlike `foundationType` and
+`roofFormFromProfile`.** Both of those were fixed because a value was escaping
+into an imported function **where it did not need to** — a pure function taking
+the plain `useState` id removed the escape and was better code. Here there is
+no such extraction: `excludedWallIds` is plain state that genuinely must reach
+`allPanelInstances` and `projectScope`, and **dropping either dependency raises
+`exhaustive-deps`, which may never rise.** This is the 2026-11-15 ridge-beam
+trade — *"not a choice between +1 and 0 … one rationed error against one
+banned one"* — twice.
+
+⚠ **And `no-unused-vars` went 1 → 0 on a real leftover**, not a silencing:
+`isHoldDownPanelGroup` and its `HOLD_DOWN_PANEL_TYPE_IDS`, both dead since the
+hold-down pre-spec moved from per-PANEL to per-SEGMENT. Its doc comment
+explained why a `big-header`, header, sill and gable cap are excluded —
+knowledge its successor `SEGMENT_MEMBER_TYPES` did not carry — so that moved
+across before the delete. **An unused symbol's COMMENT can outlive its code.**
+
+⚠ **One run was wasted by editing `page.tsx` while it was in flight**, which
+this file already warns about from the `git stash` direction. Any edit under a
+running gate, not just a checkout, makes the result measure a tree that no
+longer exists. Freeze the tree, then start the run.
+
+## 2026-12-11, hold-downs on every storey + the exportable sheet: ZERO delta on top of the per-wall-scope +2
+
+**125 problems against `HEAD:apps/web/app/page.tsx`'s 123** — the SAME 125 the
+per-wall-scope entry above already recorded, so **this stride added nothing**.
+Every correctness rule byte-identical: `exhaustive-deps` 11, `refs` 2,
+`set-state-in-effect` 4, `no-unescaped-entities` 15, `no-unused-vars` 0. pmm
+**91 → 93** confirms the family ran on both sides; stderr the one benign Babel
+note on each. ⚠ The tree carries BOTH strides (nothing is committed), so the
+HEAD comparison measures the two together and the attribution below is what
+separates them.
+
+The flagged-SOURCE-LINE multiset diff printed **+9 / −7**, and six of those
+cancel as text-identical arrays that gained `excludedWallIds`. What is left:
+
+| | reading |
+|---|---|
+| `+1 }, [projectScope, overlayWallSlots]);` | `scopeExclusionNote` — **the per-wall-scope stride's**, already recorded |
+| `+1 secondStory,` / `−1 [footprint, secondStory, standardWidthIn, …]` | the multi-line REFORMAT of `secondStoryAllInstances`' array — also already recorded |
+| `+1 stories,` | the per-wall-scope stride's SECOND finding, **moved**: it was on `holdDownPreSpecReviewEntries`' old single-line array, which this stride replaced; it now sits on `holdDownPreSpecs`' multi-line one |
+
+⚠ **A finding can MOVE between arrays and read as new.** The old
+`}, [wallHeightFt, stories.length, baseWallSlots, shopDrawings]);` is gone and
+shows no `−1`, because its replacement flags under different text. Count the
+rule first; only then chase identities, or a relocation looks like a regression
+and a cancellation looks like churn.
+
+⚠ **TWO NEW `useMemo`s COST ZERO, and the big one is the instructive half.**
+`shopDrawingsByStory` wraps the app's largest derivation (every panel type's
+instances, per storey) and its dep array lists **fourteen** values — all plain
+state or unflagged memos, so it is free. The 2026-11-15 rule holding yet again:
+**the cost is one per ALREADY-FLAGGED value a dep array touches, and nothing
+for the memo itself, however much work it does.**
+
+⚠ **And `topPlateBearing` is a memo with a genuinely EMPTY dep array** — it
+closes over nothing but module constants — which is the cheapest shape there
+is and is why the `Fc⊥` seat is computed in a memo rather than at module scope.
+⚠ It is NOT a module-scope const on purpose: `PLATE_2X4_WIDTH_IN` comes from
+`@building-integrity/panel-catalog`, and this file's Turbopack rule says a
+catalog value is read inside a function or a component, never at module scope.
+
+⚠ **THE BROWSER FOUND BOTH REAL DEFECTS AGAIN, and one of them was
+arithmetic.** `tsc` (both projects), 308 test files / 6,145 tests and this lint
+all passed on a sheet that said a 20ft wall was 10ft tall. A dividing wall
+carrying the roof is built up to it (`roofBearingModel`), so the Four-plex's
+second-storey `CTR` is a 20ft element standing on a 10ft storey: `h/b` read
+**1.25 where its own geometry says 2.75**, understating every uplift on that
+row by half — **while the dead load beside it was already right**, because that
+comes from the instances and they are built to the real height. A row whose
+weight knew and whose height did not. The reusable rule: **a storey height is
+not a wall height.** Read `roofBearingModel`, the same source `strawWeight`
+uses.
+
+⚠ **The second was prose that pointed at the wrong NDS clause.** A 12in bearing
+gives `Cb = 1.0` because it is LONG, and the note beside it explained the
+member-END rule. Both are 1.0 and the reasons are opposite. **Branch a note on
+whether the credit was given, not on one of the conditions that could have
+given it** — and the test pins all three branches, including that the
+long-bearing one does not mention the end.
+
+⚠ **THE JSX LEADING-SPACE TRAP BIT THREE TIMES IN ONE SHEET** — `A segmentis`,
+`1150psi`, `applied.NDS`. Two of the three were after a `</strong>`, which is
+the variant worth naming: the space sits at the start of the next source line
+and JSX trims it. `{" "}` at the end of the line before. Found by reading the
+rendered text, as every previous instance of it was.
+
 ## ⚠⚠ A SWEEP IS ONLY EVIDENCE IF IT COMPOSES THE ROW THE WAY page.tsx DOES (2026-12-07)
 
 Stride 5's first sweep of every octagon this app can draw reported **11,112
@@ -2307,3 +2428,359 @@ page index now reads a unit-formatted name, so leaving it out would have raised
 delta**, both rows the same `preserve-manual-memoization` text one column
 apart — the code-frame gutter re-padding this file already documents. **Per-rule
 counts first; the message diff only to attribute a count that actually moved.**
+
+## 2026-12-12, one number every storey: ZERO delta on top of the two strides already in the tree
+
+**125 problems against `HEAD:apps/web/app/page.tsx`'s 123** — the SAME 125 the
+per-wall-scope entry and the hold-down entry above already recorded, so **this
+stride added nothing.** Every correctness rule byte-identical:
+`exhaustive-deps` **11**, `refs` **2**, `set-state-in-effect` **4**,
+`no-unescaped-entities` **15**. pmm **91 → 93** confirms the family ran on both
+sides; stderr the one benign Babel note on each. HEAD reproduced its recorded
+baseline exactly on the first try (123 / pmm 91) at
+`--stack-size=8000 --max-old-space-size=12288`.
+
+The flagged-SOURCE-LINE multiset diff printed **+9 / −7**, and the attribution
+is entirely into entries already written:
+
+| | net | reading |
+|---|---|---|
+| `[footprint, thicknessIn, standardWidthIn, …]` ×2, with/without `excludedWallIds` | **0** | the per-wall-scope stride's; text changed, count did not |
+| `}, [stories, thicknessIn, densityLbFt#, roofBearingModel(, excludedWallIds)]);` | **0** | ditto |
+| `}, [… wallSeamStudXs(, excludedWallIds)]);` ×3 | **0** | ditto |
+| `+1 secondStory,` / `−1 [footprint, secondStory, standardWidthIn, …]` | **0** | `secondStoryAllInstances`' array REFORMATTED to multi-line — already recorded |
+| `+1 }, [projectScope, overlayWallSlots]);` | +1 | `scopeExclusionNote` — **already recorded**, per-wall scope |
+| `+1 stories,` | +1 | `holdDownPreSpecs`' array — **already recorded**, hold-downs |
+
+⚠ **SIX of the nine additions CANCEL, which is the thing to read first.** An
+array that gains a dependency without gaining a finding appears as a removed
+line and an added line with the same count; a MULTI-LINE REFORMAT does the
+same. Count the rule, then the multiset, and only then chase identities — this
+file already says so twice and it held a third time.
+
+⚠⚠ **A WIDE SEAM COST NOTHING, and the dep arrays are why.** This stride
+widened `panelFabricationGroups` and `fastenerItemTotals` from one storey to
+all of them, which meant adding `shopDrawingsByStory` and `stories` to one dep
+array and `secondStoryAllInstances` to three more. **None of those four arrays
+appears in the diff at all** — every value added is plain state or an unflagged
+memo. The 2026-11-15 rule holding yet again: **one per ALREADY-FLAGGED value a
+dep array touches, and nothing otherwise.** A new per-storey helper
+(`storyWallHeightInFor`, a plain arrow inside an existing memo) is likewise
+free, because it is not a memo and has no array.
+
+⚠ **THE BROWSER FOUND BOTH REAL DEFECTS AGAIN — and both were PRE-EXISTING,
+surfaced by the new requirement rather than introduced.** `tsc` (four
+projects), 308 files / 6,158 tests and this lint all passed on a shop packet
+where six parts had been issued numbers no sheet showed, and four more numbers
+were each shared by two different parts.
+
+1. ⚠⚠ **A FAMILY STRING IS HALF OF `panelKey`.** The deck safety-gap sheets
+   passed `withPanelTags("Floor safety gap" / "Roof safety gap", …)` while the
+   export descriptor says `panelType: "Deck safety gap"`. The ledger stamped
+   `0263`–`0268` and every one of those sheets fell back to a plain name.
+   **Both halves were silently self-consistent**, which is exactly why nothing
+   failed. If a part's number is missing, suspect the FAMILY before the name.
+2. ⚠ **A roof gap strip's name carried no plane suffix.**
+   `planFloorRoofPanelRun` numbers `R1, R2, R3 …` across a plane's panels AND
+   its gap slots from ONE index, restarting per plane and per slope band. The
+   PANEL branch has carried the facing since bands were added — **its own
+   comment warns about this exact failure** — and the GAP branch, a hundred
+   lines earlier in the same loop, never got it. Two sheets of different cut
+   lengths each listed `R2`, `R5`, `R15`, `R18`. One `nameFor` now serves both.
+
+⚠ **The same call site also passed `location:`, a key
+`PanelFabricationInstanceRef` does not have.** `withPanelTags`' generic passes
+an unknown key straight through, so the run number was dropped **with no type
+error** on the way to a sheet that renders `note`. A generic that widens `T`
+is a generic that stops excess-property checking from helping you.
+
+⚠ **How both were found, which is the transferable part: scrape every numbered
+chip off the Print page and ask two questions a person would ask** — *is every
+number on a sheet, and does any number appear twice?* Neither is expressible as
+a wrong value, so no test was looking. Final reading on the two-storey
+Four-plex: **347 chips, numbers 1–347, zero duplicates, zero gaps, zero sheets
+without numbers.**
+
+⚠ **A GUARD ASSERTION EARNED ITS KEEP IMMEDIATELY.** The first draft of the new
+gap-name test measured a building with **no gap strips in it at all** — a gap
+is only planned when `leastAccessibleCorner` is given (`deckGapEndForAxis`
+returns undefined without it and `safetyGapEnd` is omitted entirely), and
+`deckPanelTakeoff.test.ts`'s shared `input()` does not pass one. The
+`expect(roofGaps.length).toBeGreaterThan(1)` beside the real assertion is what
+turned a vacuous pass into a failure. **A test for a conditional part needs an
+assertion that the part exists.**
+
+⚠ **One field used for two purposes is one field too few, and no gate can see
+it.** `InstallSequenceItem.storyIndex` was the SORT key, and a gable row is
+handed `stories.length` so it sorts above the top storey — one past the top
+floor, **not a storey anybody stands on**. Feeding that to `panelKey` would
+have named a floor that does not exist and left **every gable tile
+unnumbered**, matching nothing `panelNumberKeys` built. Split into `storyRank`
+(sorts) and `storyIndex` (identifies), with a test asserting the inflated rank
+does NOT reach the key. Found by reading the two uses of one field.
+
+⚠ **And the defect this nearly introduced: a STOREY height is not a WALL
+height** — the same sentence the 2026-12-11 hold-down entry above records, one
+day later in a different memo. `panelFabricationGroups` read `wallHeightFt *
+12`, the GROUND storey's. Widening it without `storyWallHeightInFor` would have
+GROUPED a second-storey standard panel at the ground's height, so one sheet
+would have claimed two different parts. `heightOverrideIn` does not cover it —
+it is set only where a Mid-Wall Bond Beam has banded the wall.
+
+⚠ **MERGED PER TYPE, not concatenated per storey.** Mapping
+`shopDrawingsByStory` per storey would have built a separate group map each and
+emitted two *"Standard Panel 48in"* sheets for one part — grouping on physical
+identity is what keeps a Tiny House at a dozen sheets instead of 74. The
+storeys are merged before grouping, zipped by INDEX off the one
+`SHOP_DRAWING_PANEL_TYPES` array so a mismatch throws rather than silently
+dropping a type.
+
+⚠ **A React `key` goes stale when a list's scope widens.** The fabrication
+sheet's copy chips were keyed `inst.name`, which stopped being unique on the
+sheet the moment one sheet covered two storeys. A duplicate key renders — it
+does not throw — so nothing would have said so.
+
+
+## 2026-12-12, the number on every drawing, coloured by direction: ZERO delta, measured on the FOUR drawing files rather than on `page.tsx`
+
+> *"I suppose this is me proposing to homogenize our naming convention across
+> the board on shops, plan, etc, to be 0001 and then with a color associating
+> cardinal direction."* — Tommy, 2026-12-12
+
+**`page.tsx` was not touched at all**, which is the whole reason this stride
+cost one six-minute gate run instead of two. The four drawing surfaces already
+hold `PanelInstance`s, and an instance has carried its own `direction` since
+B35 — so the colour needed **no new map, no new memo and no new prop out of
+`page.tsx`**. Check what the leaf component already has before threading
+anything down; the expensive file was never in the path.
+
+The gate was therefore run on the changed files only, HEAD's copies beside
+them (`git show HEAD:… > app/__head_X.tsx`):
+
+| rule | HEAD | now |
+|---|---|---|
+| `@typescript-eslint/no-unused-vars` | 4 | **4** |
+| `react-hooks/exhaustive-deps` | 1 | **1** |
+| `react-hooks/refs` | 27 | **27** |
+| `react-hooks/set-state-in-effect` | 4 | **4** |
+| TOTAL | 36 | **36** |
+
+⚠ **`preserve-manual-memoization` is absent from BOTH runs and that is not a
+bailout** — all 91 live in `page.tsx`, which is in neither. The tell that the
+compiler family ran here is **`react-hooks/refs` reporting 27**: it is a
+compiler rule, so a bailout would have zeroed it. When the usual pmm check does
+not apply because the run excludes `page.tsx`, say which compiler rule you read
+instead.
+
+⚠ **The three NEW files contributed nothing**, including a component with JSX
+and a test file. 309 test files / 6,169 tests, four `tsc` projects clean.
+
+### What was actually built, and the one part of his proposal that was declined
+
+⚠⚠ **`combinedPanelLabel` returns ONE string, and once a project has numbers
+that string IS the number — so the plan, the elevation and the 3D view had
+been showing the location nowhere at all.** Not a regression: B36 stride 3 made
+the number the label on purpose, and the shop sheet has a second field beside
+its chip to put the location in. The four drawings had no second field, so they
+silently dropped it. `panelLabelParts` returns `{ primary, secondary, series }`
+and is what all four read now.
+
+⚠ **ONE function, FOUR renderers, THREE painting idioms.** The rule (glyph in
+the direction colour, white halo *behind* it) is stated once in
+`compassLabelColor.ts` and each surface implements it in its own idiom, because
+none of the three defaults to a halo:
+
+| surface | the halo |
+|---|---|
+| SVG (printed plan, elevation) | `paintOrder="stroke"` — without it the white stroke eats half the glyph |
+| Konva (interactive plan) | `fillAfterStrokeEnabled` — the same failure |
+| drei `<Text>` (3D) | `outlineWidth`/`outlineColor` is already a true halo |
+
+⚠ **Konva has no `<tspan>`, so the subscript's `x` is an ESTIMATE
+(`NUMBER_ADVANCE_EM = 0.58`) and that is acceptable only because of what the
+string is.** A panel number is digits, and Arial's digits are tabular — one
+advance for all ten. A real measured width is only available from an imperative
+ref after a frame, i.e. a re-render to place a label. The failure mode is
+cosmetic crowding, never wrong information; it is named and commented rather
+than left as a magic number.
+
+⚠ **The 3D subscript stacks UNDER the number where the 2D ones sit beside
+it**, and that is forced rather than inconsistent: `PanelLabel` is
+centre-anchored and troika measures its own text, so there is no x to put a
+second token at. **The right face gets no subscript at all** — it is the panel
+seen edge-on across 15 1/2in and already carries the smallest of the three font
+sizes.
+
+⚠⚠ **HE PROPOSED DROPPING THE COMPASS LETTER AND KEEPING ONLY THE COLOUR.
+Declined, with measurements, and the record is in `compassLabelColor.ts`
+beside the rule it tested.** Three findings, any one of which is enough:
+(1) under deuteranopia this palette collapses into two clusters — NE/S/SW into
+one olive, N/E/SE/W into one blue-grey — which survives on a rectangle and does
+**not** on an octagon, and this app draws octagons; (2) on the Tiny House
+**36 of 82 numbered parts have no direction at all**, so the colour channel is
+silent on 44% of a packet; (3) a direction's panels are **not one contiguous
+run of numbers** (`N@14, E@24, S@30, W@40, E@46, W@53` — E and W each appear
+twice, because a wall's raked row installs after every ground row), so colour
+cannot be read as "go down the line of blue, then the line of green". **What
+changed is the letter's RANK, not its presence.**
+
+⚠ **And a live defect found while measuring this, which is NOT fixed and is
+the thing that deserves the next stride.** `PanelNumberLedger.codesByKey` is
+keyed on the panel's *derived location* (`"Standard Panel|N3"`). Insert a panel
+upstream and the series shifts, so the key `|N3` now names a **different
+physical panel** — measured on a throwaway probe: issue `N1..N5` as
+`0001..0005`, insert at slot 2, re-stamp, and every key still resolves while
+the panel that was `N2` now wears `0003`, a number already stencilled on
+something else. The ledger kept its promise never to touch an existing key; the
+keys stopped naming the same parts. ⚠ **His proposal makes it UNDETECTABLE**:
+today a sheet carries `0003` and `N3`, so a mismatch against the plan is
+visible to a person. Options written up for him; the discriminator is that
+`retileWithOpenings` rebuilds slot arrays on a resize (preserving openings and
+braced decisions, not slot identity), so **any per-slot identity dies on a
+resize and only a geometric RECONCILIATION survives one.**
+
+## 2026-12-13, the type letter and the four number blocks
+
+Two strides on one day, both his. Stride 3 (bundles) is written up and not built.
+
+### The ROLE/TREATMENT split
+
+> *"braced is almost a subtype... Also, the way I want to build headers is
+> basically braced."* — Tommy
+
+He is right and the code had already found it: `panelType === "braced"` stopped
+meaning "has bracing" when patterned panels began counting for shear. So
+`panelTypeLetter.ts` gives a panel **one role letter plus zero or more
+treatment letters** — `PB` is a standard panel carrying bracing, `H` needs no
+`B` because a header is braced by construction.
+
+⚠ **`braced` maps to `P`, not to its own letter.** Encoding bracing in the role
+would atomise a Carrot spanning five panels into five unrelated claims. The
+pattern stays a wall-level fact drawn across the elevation.
+
+⚠ **`B` is read from the FIELDS and the Nailer is the named exception.** A
+Nailer pair sets `bracePairPattern` and braces nothing (*"the same as a
+standard panel with nailer added"*). The shear total learned this the expensive
+way and now counts from each panel's members; a label renders on four surfaces
+every frame and cannot afford that, so the exception is written down in
+`panelTreatmentLetters` rather than discovered. **A new pattern must be added
+to that list or it silently prints a bare `P`.**
+
+⚠ **The letter rides on `primary`, not `secondary`.** `primary` is what gets
+stencilled — his standard is that the number and the letter go on the physical
+panel and the location is a fact about the drawing. Which meant the
+`secondary` test had to move from `primary === location` to
+`identity === location`, or an un-issued panel printed `N3 P` with `N3` again
+under it.
+
+### The four blocks
+
+`PANEL_NUMBER_BLOCKS`: floor 1–199, wall 200–599, roof bearing 600–699, roof
+700–999, and `formatPanelNumber` pads to **three**, because the blocks spend
+the leading digit on the phase.
+
+⚠ **His draft was 1–199 / 200–499 / 500–999 and the measurements say that is
+backwards.** Walls are the largest family on every template (Tiny House 51
+wall / 13 floor / 12 roof; The Tank 68 / 25 / 48); the roof only overtakes the
+floor once the roof is peaked. Counts in
+`docs/queue-2026-12-13-panel-numbering-scheme.md`.
+
+⚠⚠ **`projectFile.ts` is where `nextSeqByPhase` would have been LOST.** The
+ledger is normalised field by field there, so a field the package type gains
+and that normaliser does not is dropped on load — every block would restart at
+its own start and reissue numbers already painted on panels. The normaliser now
+spreads instead of listing fields. **Any future ledger field has the same
+trap.**
+
+⚠ **The designing path had to learn blocks too.** `panelNumbering` used the
+raw install step, so an un-issued drawing would have read `001` and then
+jumped to `243` the moment somebody pressed Issue. `panelBlockNumberByKey` and
+`stampPanelNumbers` share `keysInInstallOrder` and both start each phase at its
+block start, so the moment of issue stays invisible; pinned by a test.
+
+⚠ **An overflow is reported, never absorbed, and NOT through `toReviewLog`'s
+usual meaning.** A full block keeps counting and spills into the next range,
+because refusing to number a real panel is worse. `panelNumbering` returns
+`overflowPhases` and `page.tsx` raises a Review Log line — which still has to
+wear `pending-BI-confirmation`, since that filter drops everything else.
+
+### ⚠⚠ A pre-block ledger can already occupy a block
+
+Found reviewing my own stride, not by a test failing. The obvious seed — start
+each phase at its block start — collides the moment a project numbered BEFORE
+the blocks ran past 199: those numbers are one run from 1, so a 250-panel
+project already owns 200–250, and the first new wall panel would have been
+stamped `200` on top of one that is already wearing it. **The single failure
+the whole module exists to prevent, arriving through the door of the thing
+meant to organise it.**
+
+`nextSeqForPhase` now seeds a fresh phase AFTER the highest number already
+sitting inside its block, and `stampPanelNumbers` carries a growing `taken` set
+and steps over stragglers one at a time. Both halves are needed — the seed for
+a contiguous legacy run, the step for a ledger with holes.
+
+⚠ Numbers are compared as NUMBERS, not strings: a ledger written before
+2026-12-13 pads to four and one written after pads to three, so `"0200"` and
+`"200"` are the same number and a string compare would have missed the
+collision entirely.
+
+### The memo split in `page.tsx`
+
+`computeInstallSequence` returns steps and throws the phase away. Rather than
+widen its return type and touch six call sites, the one memo that did the
+eight-pipeline join now returns **both maps** — `{ steps, phases }` — and the
+two locals are plain destructuring off it, so `installSequence` keeps its name
+and nothing downstream changed.
+
+⚠ **I wrote it as three memos first and the lint caught it**: items in one
+memo, two thin memos deriving the maps, which cost two
+`preserve-manual-memoization` findings for no benefit. ⚠ Rebuilding the items
+a second time would have run the whole eight-pipeline join twice per render,
+which is why the naive "just add a second memo" shape is wrong too.
+
+### ⚠⚠ `preserve-manual-memoization` does NOT count memos — measured
+
+Three shapes of this one memo, same file, same lint invocation, everything
+else identical:
+
+| shape | pmm |
+| --- | --- |
+| HEAD (returns one Map) | 91 |
+| three memos (items + two derived) | 93 |
+| **one memo returning `{ steps, phases }`** | **92** |
+| probe: one memo returning one Map, phases unused | **93** |
+
+That last row is the surprise and the reason to write this down. The probe
+differs from the shipped file in **exactly one thing** — whether the memo
+returns the object or the single map — and returning the OBJECT scores one
+BETTER. So the finding count is not "one per `useMemo`", and a shape that looks
+cheaper by eye can lint worse.
+
+⚠ **Do not chase this number by reasoning about it. Measure the shape you are
+about to ship, and do not assume reverting a shape lowers it.**
+
+The shipped +1 over HEAD could not be attributed to any single edit of this
+stride, and page.tsx carries four earlier uncommitted strides whose own pmm
+contribution was never measured. It is accepted rather than explained. Every
+rule in the never-rise set — `exhaustive-deps` 11, `refs` 2,
+`set-state-in-effect` 4, `no-unescaped-entities` 15 — is **+0** against HEAD,
+and `preserve-manual-memoization` is deliberately not in that set.
+
+### Verified
+
+| check | result |
+|---|---|
+| `tsc` apps/web, geometry, panel-catalog, calc-engine | all clean |
+| `page.tsx` lint vs its HEAD copy | 124 vs 123 — every never-rise rule +0, the +1 is `preserve-manual-memoization`; see the section above |
+| full `vitest run` | **311 files, 6207 tests passed** (+2 files, +38 tests over the 309/6169 baseline — the two new test files exactly) |
+| browser, printed plan | 28 labels, all `0NNN C N1` → `200 C N1` form; wall panels all in the 200s; `H+S` on every window tile; `Z` on every safety gap |
+| browser, Review Log | *"82 panel numbers are PROVISIONAL … each phase inside its own block — floor 1–199, wall 200–599, roof bearing 600–699, roof 700–999"* |
+| browser, sheet titles | `3'3" Header 48"` — the `(Lintel)` is gone |
+| line endings | 0 CR bytes in all 17 touched files |
+
+⚠ **Plan-view label density, measured rather than guessed.** On the Tiny
+House's 28 labels: number alone **14** overlapping pairs, number + letter
+**18**, number + subscript **18**, number + letter + subscript **24**. So the
+letter costs exactly what the subscript costs, and the sheet was already
+crowded before either. Stacking the subscript onto a second line was measured
+too and only moved 24 → 23, so it was not done.

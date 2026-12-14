@@ -112,3 +112,42 @@ export function computeWallVerticalBandsForSlotWithMaxHeight(
   }
   return result;
 }
+
+/**
+ * ⚠⚠ **HOW MUCH OF A SLOT'S STOREY IS ACTUALLY BUILT AS PANEL — 2026-12-09,
+ * and it is a PRICE question before it is a geometry one.**
+ *
+ * A beam or a spanning header does not sit beside the panels, it sits
+ * INSTEAD of them: `computeWallVerticalBandsForSlot` hands back the stacked
+ * gaps around it, and the sum of those gaps is less than the storey by
+ * exactly the assembly heights that cover this slot.
+ *
+ * ⚠ **It existed as a defect for as long as mid-wall beams have.** The
+ * price charged every slot at its STORY's height and then charged the beam
+ * AGAIN as a shop item, so a ring beam's own band was paid for twice.
+ * Measured on Coventry's main bar: 196.8ft of wall x a 10.5in box-beam
+ * assembly = **172 sq ft billed twice, about $4,305**. Adding six ring beams
+ * moved the panel weight (7,520.1 lb -> 7,412.1 lb, the panels really did
+ * get shorter) and left the billed area at 4,172 sq ft, unmoved — which is
+ * the symptom in one line.
+ *
+ * ⚠ **The beams are NOT undercharged by this.** They are shop items priced
+ * off their own stock at material x 2.2, which on that same building worked
+ * out at **$59.17 per sq ft of beam face — 2.37x the $25 panel rate**. Tommy,
+ * 2026-12-09: *"beams should cost more because they are more expensive
+ * material. Hopefully they are more than 28/sq ft."* They are. So taking the
+ * band out of the panel rate removes a duplicate, it does not discount a beam.
+ *
+ * ⚠ **Zero beams returns the storey height exactly**, by the same arithmetic
+ * rather than by a special case, so an unbeamed building cannot drift.
+ */
+export function builtPanelHeightInForSlot(
+  slotIndex: number,
+  storyHeightIn: number,
+  beams: MidWallBeamGeometry[],
+): number {
+  return computeWallVerticalBandsForSlot(slotIndex, storyHeightIn, beams).reduce(
+    (sum, band) => sum + (band.topIn - band.bottomIn),
+    0,
+  );
+}

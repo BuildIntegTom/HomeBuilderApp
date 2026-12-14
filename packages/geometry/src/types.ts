@@ -122,6 +122,14 @@ export type PanelSlotType =
  * `PanelSlot.bracedPattern`. */
 export type BracePattern = "chevron" | "hatch";
 
+/**
+ * A window or door parked while the project's `openings` scope is off. See
+ * `PanelSlot.suppressedOpening` and `projectScope.ts`.
+ */
+export interface SuppressedOpening {
+  slot: PanelSlot;
+}
+
 export interface PanelSlot {
   type: PanelSlotType;
   widthIn: number;
@@ -297,6 +305,25 @@ export interface PanelSlot {
    * that predates the editor and every one nobody has opened.
    */
   editedMembers?: StoredPanelMemberSpec[];
+  /**
+   * ⚠⚠ **THE WINDOW OR DOOR THIS STANDARD PANEL USED TO BE** — present only
+   * while the project's `openings` scope switch is off.
+   *
+   * His 2026-12-10 scope ask needed window and door openings to leave a
+   * project entirely: *"not included in any count nor shown in the model nor
+   * shop drawings"*. `"window"` and `"door"` are read in 69 places with no
+   * chokepoint between them, so the switch changes the MODEL instead of
+   * threading a flag to all 69 — the slot becomes a `standard` panel and its
+   * original self is parked here. Every reader is then right without being
+   * told, because the building really has no opening in it.
+   *
+   * ⚠ **It is the whole slot, not a copy of its interesting fields**, so an
+   * opening field added later survives the round trip for free. Only
+   * `projectScope.ts` ever reads or writes it; nothing else should branch on
+   * it, and in particular **nothing may price, draw or count it** — that is
+   * the entire point of it being here rather than in the slot's own `type`.
+   */
+  suppressedOpening?: SuppressedOpening;
   /**
    * What the user called this panel in the editor — *"as well as recategorize
    * it or name it"*. Shown wherever the panel is identified, alongside its

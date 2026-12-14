@@ -23,6 +23,7 @@ import {
   type JackStudConfig,
 } from "@building-integrity/panel-catalog";
 import { gableWindowFit } from "./gableProfilePoints";
+import { panelGroupTypeCode } from "./panelTypeLetter";
 
 /** Every real structural panel this app can name/count — header and sill
  * are derived from window/door slots (see allPanelInstances), not their
@@ -95,6 +96,28 @@ export interface PanelInstance {
    * point of the stride is that they are different facts.
    */
   indexInSeries: number;
+  /**
+   * ⚠⚠ **WHICH STOREY THIS PANEL IS ON — 0 is the ground floor. Added
+   * 2026-12-12.**
+   *
+   * ⚠ **Absent means the ground floor**, which is every instance this
+   * function has ever produced: `allPanelInstances` is called once per storey
+   * and has no idea which one it is being called for, so the CALLER tags the
+   * upper storey's list. One place does it (`secondStoryAllInstances` in
+   * `page.tsx`) rather than this signature growing a thirteenth positional
+   * argument.
+   *
+   * ⚠ **It exists because a NAME is not unique across storeys.** The series
+   * counters restart per call, so a two-storey building has an `N3` on each
+   * floor. Until 2026-12-12 only the ground storey reached the export seam and
+   * the two never met; now they do, and `panelKey` needs the storey or one
+   * number covers two panels. See `instanceLookupKey`.
+   *
+   * ⚠ A third storey would need its own tag at its own call site. There are
+   * two today (`Story.id` is `"ground" | "second"`), so this is complete
+   * rather than partial — but it is the line to change, not a loop to write.
+   */
+  storyIndex?: number;
   wallId: string;
   panelType: NamedPanelType;
   widthIn: number;
@@ -438,6 +461,27 @@ export function allPanelInstances(
    * not answered here.
    */
   seamStudXsByWallId?: Record<string, number[][]>,
+  /**
+   * ⚠⚠ **WALLS THIS PROJECT IS NOT SUPPLYING — 2026-12-11, for
+   * Coventry's long glass faces. See `ProjectScope.excludedWallIds`.**
+   *
+   * A wall named here produces **no instances at all**: nothing to
+   * fabricate, count, weigh, price, sheet, draw in 3D or export. The wall
+   * itself is untouched — it stays in the footprint, the building closes,
+   * the roof spans it and the neighbours' corner panels are unaffected.
+   *
+   * ⚠ **This is the ONE place it is enforced, and that is the design.**
+   * Both wall loops below open with `wallSlots[wall.id] ?? []`, so a wall
+   * yielding nothing already produces nothing — the same shape an `"open"`
+   * slot has always had. Skipping here means every downstream reader is
+   * correct without being told, including ones not yet written. Do not add
+   * a second filter upstream; a wall must keep its slots so it can still be
+   * EDITED while it is out of scope.
+   *
+   * Absent means every wall is in scope, so every existing caller is
+   * unaffected.
+   */
+  excludedWallIds?: ReadonlySet<string>,
 ): PanelInstance[] {
   const instances: PanelInstance[] = [];
   /* ⚠ Keyed on the SERIES label, not the compass direction, so an interior
@@ -521,6 +565,8 @@ export function allPanelInstances(
   };
 
   for (const wall of footprint.walls) {
+    /* ⚠ Out of scope: drawn, but not ours to build. See `excludedWallIds`. */
+    if (excludedWallIds?.has(wall.id) === true) continue;
     const slots = wallSlots[wall.id] ?? [];
     const direction = wallCompassDirection(wall, footprint);
     const boxBeamCoverage = boxBeamCoverageByWallId?.[wall.id];
@@ -874,19 +920,78 @@ export function allPanelInstances(
    * claim of *"a wall can be interior"*.
    */
   for (const [index, wall] of (footprint.interiorWalls ?? []).entries()) {
+    /* ⚠ Out of scope. Safe to skip BEFORE the series is taken, because
+       `interiorWallSeries` is a pure function of the wall's position in the
+       list and not of how many in-scope walls came before it — so excluding
+       one interior wall cannot renumber the others. Pinned by a test. */
+    if (excludedWallIds?.has(wall.id) === true) continue;
     const series = interiorWallSeries(index);
     const slots = wallSlots[wall.id] ?? [];
     /* ⚠ **B34 stride 3b — a wall that carries the roof is taller than its
        story**, and how much taller is not this function's business to work
        out: see `interiorBearingWallsByWallId`. */
     const bearing = interiorBearingWallsByWallId?.[wall.id];
+    /* ⚠ **A BOND BEAM CROSSES AN INTERIOR WALL TOO — 2026-12-09, for
+       Coventry's ring beam.**
+
+       > *"I believe this would mean it is an lvl inside wythe and an lvl
+       > outside wythe with 3/4\" plywood skins on top and bottom."*
+       > — Tommy, 2026-12-09, which is `buildBoxBeamMembers` verbatim.
+
+       This read `[]` until today, and the branch below pushed one instance
+       per slot whatever was on the wall. So a Mid-Wall Bond Beam placed on an
+       interior wall — a control that wall's own Elevation view has offered
+       since B34 — **banded nothing**: the panels above and below it stayed
+       one panel, and a user got a drawing of a beam with no joint under it.
+       A perimeter ring beam that stops at the first cross-wall is not a ring. */
+    const midWallBeams = midWallBeamsByWallId?.[wall.id] ?? [];
     for (let slotIndexInWall = 0; slotIndexInWall < slots.length; slotIndexInWall++) {
       const slot = slots[slotIndexInWall]!;
       /* Same rule as the outline loop: a framed void fabricates nothing. */
       if (slot.type === "open") continue;
       if (!SIMPLE_NAMED_TYPES.has(slot.type)) continue;
       if (bearing === undefined) {
-        pushInstance(series, wall.id, slot.type as NamedPanelType, slot.widthIn, slotIndexInWall);
+        /* ⚠ **No beam on this wall is today's path, untouched.** Routing an
+           unbeamed wall through the splitter would set `heightOverrideIn` on
+           every panel of every Multiplex, which every reader downstream
+           prefers over `wallHeightFt * 12` — the same number by a different
+           road, and a different road is how a float drifts. */
+        if (midWallBeams.length === 0 || storyHeightIn === undefined) {
+          pushInstance(series, wall.id, slot.type as NamedPanelType, slot.widthIn, slotIndexInWall);
+          continue;
+        }
+        /* `Infinity` for the course limit, not `maxPanelHeightIn`: banding an
+           interior wall by HEIGHT is `interiorBearingWallBuilds`' job and only
+           a roof-bearing wall has an answer for how tall it really is. This
+           branch splits for the beam and for nothing else. */
+        const beamBands = computeWallVerticalBandsForSlotWithMaxHeight(
+          slotIndexInWall,
+          storyHeightIn,
+          midWallBeams,
+          Infinity,
+          panelHeightInRange.minIn,
+        );
+        for (const band of beamBands) {
+          pushInstance(
+            series,
+            wall.id,
+            slot.type as NamedPanelType,
+            slot.widthIn,
+            slotIndexInWall,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            band.topIn - band.bottomIn,
+            beamBands.length > 1 ? band.bandIndex : undefined,
+          );
+        }
         continue;
       }
       /* ⚠ **The SAME band splitter the outline uses**, with the wall's own
@@ -904,7 +1009,10 @@ export function allPanelInstances(
       const bands = computeWallVerticalBandsForSlotWithMaxHeight(
         slotIndexInWall,
         bearing.panelTopIn,
-        [],
+        /* ⚠ Was `[]`. A beam's own `heightIn` is measured from this story's
+           floor and so is `panelTopIn`, so the two share an origin and a
+           roof-bearing wall bands for its beam AND its courses in one pass. */
+        midWallBeams,
         bearing.courseMaxHeightIn,
         panelHeightInRange.minIn,
       );
@@ -980,14 +1088,44 @@ export function allPanelInstances(
  * answers — it would read as a number for the panels that have one and as a
  * location for the panels that do not, in one string.
  */
+/**
+ * ⚠⚠ **THE KEY EVERY BY-NAME INSTANCE MAP USES — `"0|N3"`, `"1|N3"` — added
+ * 2026-12-12.**
+ *
+ * Three maps are keyed this way: a panel's NUMBER (for every drawing), its
+ * compass DIRECTION (for the chip colour) and its POSITION in the install
+ * order (`installSequenceItems`). All three hold `PanelInstance`s or instance
+ * names and nothing else — they do not know which export family a panel
+ * belongs to, which is why they are keyed by name rather than by `panelKey`.
+ * That was unambiguous for as long as only the ground storey had numbers.
+ *
+ * ⚠ **It is not any more, and the failure is a WRONG number rather than a
+ * missing one.** `FootprintCanvas` is handed `secondStoryAllInstances` when
+ * the second storey is the viewed one, and `Building3DView` draws both
+ * storeys from one map. With names alone, every upper-storey panel on the
+ * plan and in the model would be labelled with the GROUND panel of the same
+ * name — confidently, silently, and on the drawing a crew reads.
+ *
+ * ⚠ **Build the map with this function and read it with this function.** Both
+ * sides calling one formula is the whole protection; a map built with a
+ * template literal somewhere else is how the two come to disagree, and a
+ * disagreement here reads as "no number" at best.
+ */
+export function instanceLookupKey(inst: { name: string; storyIndex?: number }): string {
+  return `${inst.storyIndex ?? 0}|${inst.name}`;
+}
+
 export function combinedPanelLabel(
   instances: PanelInstance[],
-  /** Each instance's panel number by `name` — see `panelNumbering`. */
+  /** Each instance's panel number by `instanceLookupKey` — see
+   *  `panelNumbering`. ⚠ Keyed by name AND storey since 2026-12-12; a
+   *  name-only map silently labels an upper-storey panel with the ground
+   *  panel's number. */
   panelNumberByName?: ReadonlyMap<string, string>,
 ): string {
   if (instances.length === 0) return "";
   if (panelNumberByName !== undefined) {
-    const numbers = instances.map((inst) => panelNumberByName.get(inst.name));
+    const numbers = instances.map((inst) => panelNumberByName.get(instanceLookupKey(inst)));
     /* ⚠ Sorted, where the series-index branch below keeps instance order. A
        window slot's header and sill arrive header-first, which read as
        `0019+0018` on the plan — a descending pair looks like a typo, and the
@@ -1020,4 +1158,91 @@ export function exportGroupLabel(
   const location = combinedPanelLabel(instances);
   const numbered = combinedPanelLabel(instances, panelNumberByName);
   return numbered === location ? location : `${numbered}_${location}`;
+}
+
+/**
+ * ⚠⚠ **A PANEL'S LABEL, AS TWO TOKENS AND A COLOUR — 2026-12-12.**
+ *
+ * > *"I think it makes the most sense for each panel to show it's name and the
+ * > lettering be colored as to indicate which side it's on: blue north, etc.
+ * > ... I think having the 0043 is a must on all sheets so the subscript,
+ * > double name I think is a good way to describe these panels."*
+ * > — Tommy, 2026-12-12
+ *
+ * `combinedPanelLabel` above answers *"what is the one string for this
+ * rectangle"*, and when the project has numbers that string is the NUMBER and
+ * the location is gone. That was right for a chip on a shop sheet, which has a
+ * second field beside it; it is wrong for the plan, the elevation and the 3D
+ * view, which had only the one string and therefore showed only the number.
+ *
+ * This returns both, plus the series label the colour comes from, so all four
+ * drawing surfaces can render the same thing:
+ *
+ * | field | the Tiny House, issued | the same, un-issued |
+ * | --- | --- | --- |
+ * | `primary` | `"0018"` | `"N3"` |
+ * | `secondary` | `"N3"` | `""` |
+ * | `series` | `"N"` | `"N"` |
+ *
+ * ⚠ **`primary` is never empty and `secondary` may always be.** A caller
+ * renders `primary` and treats `secondary` as an optional subscript — so a
+ * project with no numbers, a panel drawn since the issue, and a sheet rendered
+ * with no project context all degrade to exactly today's single location
+ * label rather than to a blank.
+ *
+ * ⚠ **`secondary` is OMITTED when it would equal `primary`**, which is that
+ * un-issued case. Printing `N3` twice, once large and once small, reads as a
+ * rendering fault rather than as a panel.
+ *
+ * ⚠ **`series` is `undefined` when the instances in the group do not agree on
+ * one**, rather than taking the first one's. One drawn rectangle covers a
+ * window's header and its sills, which always share a wall — so in practice
+ * they agree; the guard is there because a wrong colour is a worse answer than
+ * a neutral one, and this is the one place a group could ever straddle two
+ * walls. See `seriesLabelColor`, which paints `undefined` plainly neutral.
+ */
+export interface PanelLabelParts {
+  /** The dominant token — the number(s) where there are any, else the
+   *  location. Never empty for a non-empty group. */
+  primary: string;
+  /** The subordinate token — the location, or `""` when `primary` IS the
+   *  location. */
+  secondary: string;
+  /** The wall series the colour comes from, or `undefined` when the group
+   *  does not agree on one. */
+  series: WallSeriesLabel | undefined;
+  /**
+   * ⚠ **The type code, ALREADY INCLUDED at the end of `primary`** — exposed
+   * separately only for a consumer that wants the letter on its own (a shop
+   * chip, a legend row). A renderer drawing `primary` must NOT print this
+   * again beside it.
+   */
+  typeCode: string;
+}
+
+export function panelLabelParts(
+  instances: PanelInstance[],
+  /** Each instance's panel number by `instanceLookupKey` — the same map
+   *  `combinedPanelLabel` takes. */
+  panelNumberByName?: ReadonlyMap<string, string>,
+): PanelLabelParts {
+  const location = combinedPanelLabel(instances);
+  const identity = combinedPanelLabel(instances, panelNumberByName);
+  const first = instances[0]?.direction;
+  const series = first !== undefined && instances.every((inst) => inst.direction === first) ? first : undefined;
+  /* ⚠ **The letter rides on `primary`, not on `secondary`, because `primary`
+     is what gets STENCILLED.** His 2026-12-13 standard: the number plus the
+     letter are sprayed onto the physical panel, and the location subscript is
+     a fact about the drawing, which the panel in the yard knows nothing
+     about. So `0043 P` is the panel and `N3` is where it goes.
+
+     ⚠ It rides on the un-numbered fallback too (`N3 P`). A letter that
+     appeared only after issue would read as a drawing that changed its own
+     notation, and the shop would have no way to tell which it was holding. */
+  const typeCode = panelGroupTypeCode(instances);
+  const primary = typeCode === "" ? identity : `${identity} ${typeCode}`;
+  /* ⚠ Compared on `identity`, NOT on `primary`: `primary` now carries the
+     letter, so `primary === location` is never true and an un-issued panel
+     would print `N3 P` with `N3` again underneath it. */
+  return { primary, secondary: identity === location ? "" : location, series, typeCode };
 }

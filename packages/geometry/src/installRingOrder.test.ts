@@ -9,6 +9,13 @@ import type { Footprint } from "./types";
 
 /* ──────────────────────────────────────────────────────────────────────────
    B35 — "FROM POINT OF LEAST ACCESSABILITY, CLOCKWISE, FROM OUT TO IN"
+        ⚠⚠ ...AND SINCE 2026-12-12, FROM *IN* TO OUT
+
+   He was asked which of his two phrasings stood — 2026-11-16's "from out to
+   in" or 2026-12-12's "interior to exterior" — with the old reasoning quoted
+   back at him, and chose **interior first**. So a dividing wall is ringIndex
+   0, a courtyard's inner ring is next, and the building's own outline numbers
+   LAST. The PLA rotation and the clockwise walk are untouched.
 
    The two outer clauses of his panel-numbering order. ⚠ These are the tests
    that pin the PLA rotation, which cannot be exercised in the browser without
@@ -44,7 +51,11 @@ describe("⚠ clockwise is already the walk, and screen-up is North", () => {
     const order = installRingWallOrder(rect, "A");
     expect(order.size).toBe(rect.walls.length);
     expect([...order.values()].map((p) => p.wallIndex).sort()).toEqual([0, 1, 2, 3]);
-    expect([...order.values()].every((p) => p.ringIndex === 0)).toBe(true);
+    /* ⚠ **ONE, not zero** — index 0 is the interior dividing walls' slot, which
+       exists whether or not a building has any. A box's outline is its only
+       ring and still numbers behind that slot, which is what keeps a Multiplex
+       and a plain box giving the outline the same ring index. */
+    expect([...order.values()].every((p) => p.ringIndex === 1)).toBe(true);
   });
 });
 
@@ -69,16 +80,19 @@ describe("⚠ the point of least accessibility ROTATES the walk", () => {
   });
 });
 
-describe("⚠ out to in — the outer ring finishes before an inner one starts", () => {
+describe("⚠⚠ IN to out — the inner ring finishes before the outer one starts (2026-12-12)", () => {
   const courtyard = addCourtyard(buildRectangleFootprint(40, 40), 10);
 
-  it("a courtyard building has two rings, outer first", () => {
+  it("a courtyard building has two rings, INNER first", () => {
     if (isOffsetRefusal(courtyard)) throw new Error(`courtyard refused: ${courtyard.reason}`);
     const order = installRingWallOrder(courtyard, "A");
     const rings = [...order.values()].map((p) => p.ringIndex);
-    expect(new Set(rings)).toEqual(new Set([0, 1]));
-    /* Every wall placed, and the outer ring's indices all come before the
-       inner ring's in the sort, which is what ring-major means. */
+    /* ⚠ 1 and 2, not 0 and 1: index 0 belongs to the interior dividing walls
+       whether or not this building has any, so a Multiplex and a plain box
+       give the outline the same ring indices. */
+    expect(new Set(rings)).toEqual(new Set([1, 2]));
+    /* Every wall placed, and the inner ring's indices all come before the
+       outer ring's in the sort, which is what ring-major means. */
     expect(order.size).toBe(courtyard.walls.length);
   });
 
@@ -90,10 +104,19 @@ describe("⚠ out to in — the outer ring finishes before an inner one starts",
     if (isOffsetRefusal(courtyard)) throw new Error("courtyard refused");
     const order = installRingWallOrder(courtyard, "A");
     /* The four walls of the original 40x40 are still in the footprint and are
-       the outer ring, so each of them must be ringIndex 0. */
+       the outer ring, so each of them must be the LAST ring index — 2 here,
+       behind the dividing walls' slot and the courtyard's own ring. */
     const outerIds = buildRectangleFootprint(40, 40).walls.map((w) => w.id);
     for (const id of outerIds) {
-      expect(order.get(id)?.ringIndex, id).toBe(0);
+      expect(order.get(id)?.ringIndex, id).toBe(2);
+    }
+    /* ⚠ And the courtyard's walls are genuinely ahead of them, which is the
+       half that would have passed on the old code too if the number alone
+       were checked. */
+    const innerIds = courtyard.walls.filter((w) => !outerIds.includes(w.id)).map((w) => w.id);
+    expect(innerIds.length).toBeGreaterThan(0);
+    for (const id of innerIds) {
+      expect(order.get(id)?.ringIndex, id).toBe(1);
     }
   });
 
@@ -110,7 +133,7 @@ describe("⚠ out to in — the outer ring finishes before an inner one starts",
       expect(atC.get(id)?.wallIndex, id).toBe(atA.get(id)?.wallIndex);
     }
     /* While the OUTER ring did move, which is what makes that a real check. */
-    const outerId = courtyard.walls.find((w) => atA.get(w.id)?.ringIndex === 0)!.id;
+    const outerId = courtyard.walls.find((w) => atA.get(w.id)?.ringIndex === 2)!.id;
     expect(atC.get(outerId)?.wallIndex).not.toBe(atA.get(outerId)?.wallIndex);
   });
 });

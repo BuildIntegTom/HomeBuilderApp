@@ -1508,7 +1508,12 @@ export const panelTypes: PanelTypeDef[] = [
   },
   {
     id: "header",
-    label: "Header (Lintel)",
+    /* ⚠ **"(Lintel)" dropped 2026-12-13, on his word.** *"lets do that except
+       without lintels - use h for headers... I don't use that term around
+       here"*. It is the EU/UK word; this shop is in Missouri and says header.
+       The parenthetical had been carrying a translation nobody here needed,
+       and it printed on every fabrication sheet title. */
+    label: "Header",
     description:
       "Above-opening beam-bearing panel. Gets a Plywood Jack Stud (\"jack sheet\") on each side of the rough " +
       "opening — 3/4in plywood, panel-depth wide, full rough-opening height, screwed to the adjacent wall panel " +
@@ -2571,15 +2576,80 @@ export const plasterLaborRatesRef = {
     status: "confirmed" as const,
     note: "Spreadsheet: each RO's own edge/trim area = # ROs x 15 sqft, subtracted from the room's total to get the open \"field\" area.",
   },
+  /**
+   * ⚠⚠ **RAISED FROM 0.02 TO 0.055 ON 2026-12-11, AT HIS CALL, BECAUSE
+   * 0.02 WAS A DRYWALL RATE AND THIS IS PLASTER.**
+   *
+   * > *"This .02 or 0.04 seems slim ... these quotes so far seem small"*
+   *
+   * His spreadsheet's Time table said 0.02, and it was `confirmed` on that
+   * basis for five months. He was right to doubt it. 0.02 hr/sqft is **1.2
+   * minutes a square foot for a COMPLETE TWO-COAT SIDE** — it lands almost
+   * exactly on the Craftsman 2018 figure for drywall *hung, taped, three-coated
+   * AND sanded* (0.018), i.e. a whole wall assembly in less time than the
+   * plastering trade takes for one coat.
+   *
+   * What the published rates say, per sq ft:
+   *
+   * | scope | hr/sqft |
+   * |---|---|
+   * | drywall finishing, fast production, all coats | 0.006-0.010 |
+   * | drywall HUNG + taped + 3 coats + sanded (Craftsman) | 0.018 |
+   * | drywall finishing, conservative guide | 0.035-0.055 |
+   * | hand plastering, general | 0.029-0.040 |
+   * | stucco SCRATCH COAT only, 3-man crew 400-600 sqft/day | 0.040-0.060 |
+   * | venetian / veneer finishes | 0.060-0.180 |
+   *
+   * ⚠ **THE ARGUMENT THAT SETTLED IT IS HIS OWN MATERIAL VOLUME, not the
+   * cost guides.** 1,200 sqft at 3/4in in two coats is **75 cu ft of mixed
+   * plaster, about 3.7 TONS**. At 0.02 the app allowed 24 hours for that — 310
+   * lb mixed, hauled and troweled every hour for three days before any
+   * screeding. Drywall mud over the same area is roughly a quarter-ton. **Ten
+   * times the material mass at a drywall labor rate** is the whole reason the
+   * quote read low.
+   *
+   * ⚠ **0.055 INCLUDES A ~30% CREDIT FOR LAYING FLAT, which is his point and
+   * it is a real one** — *"we will apply the plaster flat which is ergonomic
+   * for sure"*. Flat work removes scaffold and ladder repositioning, overhead
+   * reach and **sag** (so passes can be loaded heavier), and lets a straightedge
+   * screed the panel instead of floating a vertical wall; panelizing adds the
+   * repetition of one motion a few hundred times on screed rails. It does NOT
+   * reduce mixing, hauling, placing or curing, and it ADDS panel handling,
+   * stacking and drying that a site plasterer never has — so the credit is
+   * about 1.4x, not the 3x the old figure implied. 0.055 still sits BELOW the
+   * stucco scratch-coat rate for a single coat.
+   *
+   * ⚠ **IT IS PER SIDE AND COVERS BOTH COATS**, not per coat —
+   * `plasterLaborHoursPerSide` is computed once and multiplied by the active
+   * side count. Read that before comparing this against any per-coat figure.
+   *
+   * ⚠ **`confirmed` because HE CHOSE IT**, 2026-12-11, from the researched
+   * options above — the derivation is this app's research, the decision is
+   * Building Integrity's. On 1,200 sqft it takes the job from 24 hrs / $1,800
+   * to **66 hrs / $4,950**, and the all-in from $1.78 to **$4.41/sqft**, which
+   * is inside the $2-10/sqft plastering actually goes for where $1.78 was not.
+   *
+   * ⚠ **STILL TWO COATS, AND HIS SCHEDULE IS THREE** — a third pass is not
+   * in this figure. See the three-coat schedule note in the spec.
+   */
   fieldHrsPerSqFt: {
-    value: 0.02,
+    value: 0.055,
     status: "confirmed" as const,
-    note: "Spreadsheet's own Time table: field-area hours = field sqft x 0.02.",
+    note:
+      "HIS CALL 2026-12-11, raised from his spreadsheet's 0.02 after he flagged it as slim. Per SIDE, covering "
+      + "BOTH coats. 0.02 was a drywall-finishing rate (it matches Craftsman's 0.018 for drywall hung, taped, "
+      + "three-coated and sanded); published hand-plastering rates are 0.029-0.040 and a stucco scratch coat "
+      + "alone is 0.040-0.060. 0.055 is the vertical plastering range less ~30% for flat, panelized, repetitive "
+      + "application, and still under the scratch-coat rate for one coat. The clincher was his own volume: 75 cu "
+      + "ft (~3.7 tons) of plaster on 1,200 sqft, which 0.02 gave 24 hours to mix, haul and place.",
   },
   edgeHrsPerSqFt: {
-    value: 0.04,
+    value: 0.11,
     status: "confirmed" as const,
-    note: "Spreadsheet's own Time table: edge-area (near ROs) hours = edge sqft x 0.04 — double the field rate, slower detail/cutting-in work.",
+    note:
+      "Double the field rate — the spreadsheet's own relationship, preserved through the 2026-12-11 raise "
+      + "(0.02/0.04 became 0.055/0.11). Edge is trim and cutting-in near rough openings, which is the one part "
+      + "of a panel that is NOT helped by laying flat, so the doubling is if anything conservative now.",
   },
 };
 
@@ -2620,9 +2690,16 @@ export const plasterPriceDefaults = {
     note: "Derived from a typical $5-15 straw bale (~5.25 cu ft for a standard 14x18x36in 2-string bale) — the spreadsheet never gives chopped straw its own bag/bale purchase unit, so this app prices it directly by the cu ft.",
   },
   laborRatePerHour: {
-    value: 45,
-    status: "pending-BI-confirmation" as const,
-    note: "Mid-range for skilled natural-plaster labor — published rates for plastering generally run ~$30-100/hr depending on region and finish difficulty.",
+    value: 75,
+    status: "confirmed" as const,
+    note:
+      "⚠ HIS OWN BILLED RATE, 2026-12-11: \"Billed rate should be $75/hr\" — so this is the one price on "
+      + "this page that is Building Integrity's and not researched. It was $45 and "
+      + "`pending-BI-confirmation` (a mid-point of a published ~$30-100/hr range) until he said so. "
+      + "⚠ IT MATTERS MORE THAN EVERY MATERIAL PRICE COMBINED: labor is about 84% of an interior clay "
+      + "plaster job at this rate (1,200 sq ft of two-coat 3/4in clay is $1,800 of labor against $337 of "
+      + "material), so the figures the other defaults here carry move the total by a few percent and this "
+      + "one moves it by two thirds. Confirming it is what took the Plaster Master from an estimate to a quote.",
   },
 };
 

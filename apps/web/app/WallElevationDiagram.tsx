@@ -46,7 +46,8 @@ function formatEighthsIn(valueIn: number): string {
 }
 import { MemberElevationShapes } from "./MemberElevationShapes";
 import { NAMED_PANEL_TYPE_COLORS } from "./panelColors";
-import { combinedPanelLabel, type PanelInstance } from "./panelInstances";
+import { combinedPanelLabel, panelLabelParts, type PanelInstance } from "./panelInstances";
+import PanelIdLabelSvg from "./PanelIdLabelSvg";
 import { capGableTileHeights, GABLE_SHED_SNAP_THRESHOLD_IN, gableWindowFit, matchStandardPitchIn12, resolveGableProfilePoints } from "./gableProfilePoints";
 import {
   BIG_HEADER_BEAM_MIN_HEIGHT_IN,
@@ -1713,26 +1714,30 @@ export default function WallElevationDiagram({
         const rowWallHeightIn = heightOverrideForSlotBand?.(i, band, isTopmostForSlot) ?? band.topIn - band.bottomIn;
         const localYPx = (localHeightIn: number) => yPx(rowFloorHeightIn + band.bottomIn + localHeightIn);
         const isGenuinelyUnaffectedBand = entry.bands.length === 1 && entry.bands[0]!.bottomIn === 0 && entry.bands[0]!.topIn === storyHeightIn;
-        const panelLabel = combinedPanelLabel(
-          instancesForSlotBand(instancesBySlot, wall.id, i, isGenuinelyUnaffectedBand ? undefined : band.bandIndex),
-          panelNumberByName,
+        /* ⚠ **The NUMBER and its location, coloured by the wall's compass
+           direction — 2026-12-12.** `combinedPanelLabel` is still read, for
+           the emptiness test only: it returns `""` for an empty group, and
+           `panelLabelParts` has no single string to test. */
+        const labelInstances = instancesForSlotBand(
+          instancesBySlot,
+          wall.id,
+          i,
+          isGenuinelyUnaffectedBand ? undefined : band.bandIndex,
         );
+        const panelLabel = combinedPanelLabel(labelInstances, panelNumberByName);
         if (panelLabel && showPanelLabels) {
           const labelXPx = xPx((x0 + x1) / 2);
           const labelYPx = localYPx(rowWallHeightIn) + 12;
           elements.push(
-            <text
+            <PanelIdLabelSvg
               key={`label-${story}-${bandIndex}-${i}`}
+              parts={panelLabelParts(labelInstances, panelNumberByName)}
               x={labelXPx}
               y={labelYPx}
               fontSize={7}
-              fontWeight={600}
               textAnchor="middle"
-              fill="#333"
               transform={`rotate(-90 ${labelXPx} ${labelYPx})`}
-            >
-              {panelLabel}
-            </text>,
+            />,
           );
         }
         if (zone.type === "window") {

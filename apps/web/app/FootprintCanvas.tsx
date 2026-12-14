@@ -57,7 +57,8 @@ import {
   wallPointsPx,
   type DragPoint,
 } from "./canvasGeometry";
-import { allPanelInstances, combinedPanelLabel, type PanelInstance } from "./panelInstances";
+import { allPanelInstances, panelLabelParts, type PanelInstance, type PanelLabelParts } from "./panelInstances";
+import PanelIdLabelKonva from "./PanelIdLabelKonva";
 import { PANEL_TYPE_COLORS as SLOT_COLORS } from "./panelColors";
 
 const CANVAS_WIDTH = 720;
@@ -321,8 +322,8 @@ export default function FootprintCanvas({
       list.push(inst);
       grouped.set(key, list);
     }
-    const map = new Map<string, string>();
-    for (const [key, instances] of grouped) map.set(key, combinedPanelLabel(instances, panelNumberByName));
+    const map = new Map<string, PanelLabelParts>();
+    for (const [key, instances] of grouped) map.set(key, panelLabelParts(instances, panelNumberByName));
     return map;
   }, [panelInstances, footprint, wallSlots, standardWidthIn, jackStudConfig, panelNumberByName]);
 
@@ -1118,16 +1119,7 @@ export default function FootprintCanvas({
                         />
                       )}
                       {showPanelLabels && panelName && (
-                        <Text
-                          x={labelX + 2}
-                          y={labelY - 11}
-                          text={panelName}
-                          fontSize={9}
-                          fill="#fff"
-                          stroke="#333"
-                          strokeWidth={0.6}
-                          listening={false}
-                        />
+                        <PanelIdLabelKonva parts={panelName} x={labelX + 2} y={labelY - 11} fontSize={9} />
                       )}
                     </Group>
                   );
@@ -1167,16 +1159,7 @@ export default function FootprintCanvas({
                       />
                     )}
                     {showPanelLabels && panelName && (
-                      <Text
-                        x={2}
-                        y={labelLocalY}
-                        text={panelName}
-                        fontSize={9}
-                        fill="#fff"
-                        stroke="#333"
-                        strokeWidth={0.6}
-                        listening={false}
-                      />
+                      <PanelIdLabelKonva parts={panelName} x={2} y={labelLocalY} fontSize={9} />
                     )}
                     {/* The safety-gap panel is only 3/4in wide (well under a
                         pixel at typical zoom) — Tommy: "they are kinda hard

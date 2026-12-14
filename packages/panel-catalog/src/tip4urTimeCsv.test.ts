@@ -27,6 +27,24 @@ const stamp = (assemblies: ExportableAssembly[], ledger: PanelNumberLedger = EMP
   stampPanelNumbers(panelNumberKeys(assemblies), ledger, new Map());
 const numbers = (ledger: PanelNumberLedger) => new Map(Object.entries(ledger.codesByKey));
 
+/**
+ * ⚠ **READ A CELL BY ITS HEADER, never by its position.** Columns are
+ * APPENDED to this file on purpose — that is what keeps it readable by a crew
+ * app written before the column existed (see `TIP4URTIME_HEADERS`) — so any
+ * assertion anchored to "last" or "second-last" is an assertion that breaks on
+ * the next append. Two of them already have: `endsWith(",1,7")` and
+ * `.at(-2)`, both on 2026-12-12 when `Storey` arrived.
+ *
+ * `lines` includes the two preamble rows, so the column header is `lines[2]`
+ * and `rowIndex` is the raw line index the callers already use.
+ */
+function cell(lines: readonly string[], rowIndex: number, header: string): string {
+  const columns = lines[2]!.split(",");
+  const at = columns.indexOf(header);
+  if (at < 0) throw new Error(`no column named ${header} in: ${lines[2]}`);
+  return lines[rowIndex]!.split(",")[at]!;
+}
+
 /** Only the fields this export reads; `members` is irrelevant here and a
  *  single empty one keeps the fixtures about the thing being tested. */
 function assembly(
@@ -203,7 +221,7 @@ describe("⚠ the file's own shape", () => {
     expect(lines[0]).toBe("Project,Rogers-Sehorn ADU");
     expect(lines[1]).toBe("Project ID,abc-123");
     expect(lines[2]).toBe(
-      "Panel code,Panel type,Label,Width (in),Height (in),Sq ft,Counts as panel,Install step",
+      "Panel code,Panel type,Label,Width (in),Height (in),Sq ft,Counts as panel,Install step,Storey",
     );
   });
 
@@ -230,8 +248,10 @@ describe("⚠ the file's own shape", () => {
        ⚠ **And the code reads `0001`, not `P-0001`** — B36 stride 2. The prefix
        existed while this was a join key nobody saw; it is now the token the
        shop stencils, and his shop has no hyphen stencil. */
-    expect(lines[3]).toBe("0001,Standard Panel,N1,48,96,32,1,");
-    expect(lines[4]).toBe("0002,Standard Panel,N2,48,96,32,1,");
+    /* ⚠ The `1` after the blank is `Storey`, appended 2026-12-12 — 1-based,
+       because it is printed for a person and a builder says "first floor". */
+    expect(lines[3]).toBe("001,Standard Panel,N1,48,96,32,1,,1");
+    expect(lines[4]).toBe("002,Standard Panel,N2,48,96,32,1,,1");
   });
 
   it("⚠ carries the install STEP when one is handed in — B35, unpadded by B36", () => {
@@ -249,8 +269,12 @@ describe("⚠ the file's own shape", () => {
     })
       .trimEnd()
       .split(CRLF);
-    expect(withSequence[3]!.endsWith(",1,7")).toBe(true);
-    expect(withSequence[4]!.endsWith(",1,8")).toBe(true);
+    /* ⚠ **NOT `endsWith`.** `Storey` was appended after `Install step` on
+       2026-12-12, and this assertion is the one that broke — exactly as the
+       note on the Safety Gap test below predicted. Read the column by its
+       HEADER, which is the only form that survives the next append. */
+    expect(cell(withSequence, 3, "Install step")).toBe("7");
+    expect(cell(withSequence, 4, "Install step")).toBe("8");
   });
 
   it("⚠ the two columns mean OPPOSITE things, and now they do not even LOOK alike", () => {
@@ -258,16 +282,16 @@ describe("⚠ the file's own shape", () => {
        what a crew's pay hangs on. The install step renumbers the moment the
        design changes. A crew app sorts by one and joins on the other; swapping
        the roles is the one mistake that would cost somebody money, and the
-       four-digit string versus the plain integer is what makes that visible on
+       zero-padded string versus the plain integer is what makes that visible on
        the row rather than only in a doc comment. */
     const sequence = new Map([[panelKey("Wall panel", "N1", 0), 7]]);
     const rows = tip4urTimePanels(assemblies, numbers(ledger), sequence);
-    expect(rows[0]!.code).toBe("0001");
+    expect(rows[0]!.code).toBe("001");
     expect(rows[0]!.installStep).toBe(7);
     /* And a panel the sequence has not placed keeps its number and gets no
        invented position — null, not 0, which would sort first and read as
        "install this before everything else". */
-    expect(rows[1]!.code).toBe("0002");
+    expect(rows[1]!.code).toBe("002");
     expect(rows[1]!.installStep).toBe(null);
   });
 
@@ -278,7 +302,7 @@ describe("⚠ the file's own shape", () => {
 });
 
 describe("tip4urTimeExportProblems — his acceptance check, enforced before the file leaves", () => {
-  const ok = { code: "0001", panelType: "Standard Panel", label: "N1", widthIn: 48, heightIn: 96, sqFt: (48 * 96) / 144, countsAsPanel: true, installStep: 1 };
+  const ok = { code: "001", panelType: "Standard Panel", label: "N1", widthIn: 48, heightIn: 96, sqFt: (48 * 96) / 144, countsAsPanel: true, installStep: 1, storey: 1 };
 
   it("passes a sound export", () => {
     expect(tip4urTimeExportProblems({ projectName: "P", projectId: "id", panels: [ok] })).toEqual([]);
@@ -347,21 +371,21 @@ describe("⚠ a Safety Gap is claimable, earns its square footage, and is NOT a 
   it("writes 0 in the last column for the gap and the beam, 1 for the panel", () => {
     const csv = buildTip4urTimeCsv({ projectName: "P", projectId: "id", panels });
     const lines = csv.trimEnd().split("\r\n");
-    /* ⚠ `Counts as panel` is no longer the LAST column — `Install step`
-       follows it — so these read the counts column by position rather than
-       by being last. A test that asserts "ends with" is a test that breaks
-       every time a column is appended, and appending is how this file stays
-       readable by a crew app that predates the column. */
-    const countsCell = (line: string) => line.split(",").at(-2);
-    expect(countsCell(lines[3]!)).toBe("1");
+    /* ⚠⚠ `Counts as panel` is neither the last column nor the second-last
+       one. It was last, then `Install step` followed it, then `Storey`
+       followed that (2026-12-12) — and the `at(-2)` this test used to work
+       around the FIRST append broke on the second. Appending is how this
+       file stays readable by a crew app that predates a column, so the
+       assertion has to be append-proof: read it by its HEADER. */
+    expect(cell(lines, 3, "Counts as panel")).toBe("1");
     /* \u26a0 **12.92, AND IT USED TO SAY 0.63 \u2014 his 2026-11-15 answer, in one
        row.** This line is the acceptance check for the whole change: *"Its
        row should show about 12.9 in Sq ft (not 0.63) and 0 in Counts as
        panel."* The two dimensions beside it are unchanged and deliberately
        do not multiply out to it \u2014 the missing factor is the 15.5in through
        the wall, which is not a column. */
-    expect(lines[4]).toBe("0002,Safety Gap,N2,0.75,120,12.92,0,");
-    expect(countsCell(lines[5]!)).toBe("0");
+    expect(lines[4]).toBe("002,Safety Gap,N2,0.75,120,12.92,0,,1");
+    expect(cell(lines, 5, "Counts as panel")).toBe("0");
   });
 
   it("still carries a real square footage, because a crew earns it \u2014 now the SHEET's", () => {

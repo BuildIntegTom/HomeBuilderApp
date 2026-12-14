@@ -9,8 +9,51 @@ import { compassLabelColor } from "./compassLabelColor";
 import type { ViewerRole } from "./viewerRole";
 import styles from "./PanelFabricationPage.module.css";
 
+/**
+ * ⚠ **One identity per copy, for the React key AND for anything else that has
+ * to tell two copies apart** — `"0|N3"`. `name` alone stopped being unique on
+ * a sheet in 2026-12-12, when one sheet began covering both storeys, and a
+ * duplicate React key in a list is the quiet kind of bug: it renders.
+ */
+function refKey(inst: { name: string; storyIndex?: number }): string {
+  return `${inst.storyIndex ?? 0}|${inst.name}`;
+}
+
+/**
+ * ⚠ **The storey as a reader wants it — `""` on the ground floor.**
+ *
+ * Blank rather than `"1F"` for the ground, because every single-storey
+ * building in this app is a ground-floor building and a marker on every chip
+ * would be noise on the common case. 1-based where it IS printed: a builder
+ * says "second floor", not "floor one".
+ */
+function storeyTag(inst: { storyIndex?: number }): string {
+  const index = inst.storyIndex ?? 0;
+  return index <= 0 ? "" : ` ${index + 1}F`;
+}
+
 export interface PanelFabricationInstanceRef {
   name: string;
+  /**
+   * ⚠⚠ **WHICH STOREY THIS COPY IS ON — 0 is the ground floor. Added
+   * 2026-12-12, when a sheet first covered more than one floor.**
+   *
+   * A Shop Fabrication page gathers every panel that is physically identical,
+   * and a panel does not become a different part by standing one floor higher
+   * — so from 2026-12-12 one sheet's copy list spans the building's storeys.
+   * Two things then break without this field:
+   *
+   * 1. ⚠ **`name` is not unique on the sheet.** `allPanelInstances` counts its
+   *    series per storey, so both floors have an `N3`. Two chips reading `N3`
+   *    with different numbers tell a reader nothing, and the React `key` for
+   *    the list was `inst.name`.
+   * 2. ⚠ **A crew needs the floor.** The number says WHICH panel; the location
+   *    chip says where on the plan. Neither says how high.
+   *
+   * ⚠ Absent reads as the ground floor, which is every pipeline but the walls
+   * and was every panel in this app before that date.
+   */
+  storyIndex?: number;
   isSafetyOctCorner?: boolean;
   /** Where this instance goes, in words, when its own name does not say.
    *
@@ -233,16 +276,22 @@ export default function PanelFabricationPage({
                   const color = compassLabelColor(inst.direction);
                   return (
                     <li
-                      key={inst.name}
+                      key={refKey(inst)}
                       className={styles.instanceChip}
                       style={{ background: color.background, color: color.foreground }}
                       title={`Panel ${inst.panelNumber ?? "(not yet numbered)"} at ${inst.name}${
-                        inst.direction ? ` · ${inst.direction} wall — ${color.note}` : ""
-                      }${inst.installStep !== undefined ? ` · install step ${inst.installStep}` : ""}`}
+                        (inst.storyIndex ?? 0) > 0 ? ` on storey ${(inst.storyIndex ?? 0) + 1}` : ""
+                      }${inst.direction ? ` · ${inst.direction} wall — ${color.note}` : ""}${
+                        inst.installStep !== undefined ? ` · install step ${inst.installStep}` : ""
+                      }`}
                     >
                       <span className={styles.instanceChipNumber}>{inst.panelNumber ?? "—"}</span>
                       <span className={styles.instanceChipName}>
                         {inst.name}
+                        {/* ⚠ Part of WHERE IT GOES, not part of the name — the
+                            same rule the number/location split follows. Blank
+                            on the ground floor. */}
+                        {storeyTag(inst)}
                         {inst.isSafetyOctCorner && " (safety-oct-corner)"}
                       </span>
                     </li>
@@ -261,9 +310,9 @@ export default function PanelFabricationPage({
                   .sort((a, b) => a - b)
                   .map((step) => `step ${step}`)
                   .join(", ")}
-                {panelNumbers ? ` of ${panelNumbers.installStepTotal}` : ""} — counted from the point of least
-                accessibility, clockwise, out to in, bottom to top. <strong>This order is not the number</strong>: it
-                recomputes whenever the design changes.
+                {panelNumbers ? ` of ${panelNumbers.installStepTotal}` : ""} — floor panels first, then the walls
+                from the point of least accessibility, clockwise, interior to exterior, first storey upward, then the
+                roof. <strong>This order is not the number</strong>: it recomputes whenever the design changes.
               </p>
             )}
             <p className={styles.note}>
@@ -293,9 +342,10 @@ export default function PanelFabricationPage({
         ) : (
           <p className={styles.note}>
             {instances.map((inst, i) => (
-              <span key={inst.name}>
+              <span key={refKey(inst)}>
                 {i > 0 && ", "}
                 {inst.name}
+                {storeyTag(inst)}
                 {inst.isSafetyOctCorner && " (safety-oct-corner)"}
               </span>
             ))}
@@ -310,8 +360,12 @@ export default function PanelFabricationPage({
             {instances
               .filter((inst) => inst.note)
               .map((inst) => (
-                <li key={`note-${inst.name}`}>
-                  <strong>{inst.name}</strong>: {inst.note}
+                <li key={`note-${refKey(inst)}`}>
+                  <strong>
+                    {inst.name}
+                    {storeyTag(inst)}
+                  </strong>
+                  : {inst.note}
                 </li>
               ))}
           </ul>

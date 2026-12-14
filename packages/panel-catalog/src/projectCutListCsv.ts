@@ -19,7 +19,7 @@ export interface ExportableAssembly {
   panelType: string;
   /**
    * ⚠ **The app's own descriptive name for this KIND of panel** — "Standard
-   * Panel", "Corner Panel", "Window Header (Lintel)", "Box Beam", "Floor
+   * Panel", "Corner Panel", "Window Header", "Box Beam", "Floor
    * Panel" — as distinct from `panelType`, which is the coarse family the cut
    * list groups by, and from `label`, which also carries the size.
    *
@@ -61,6 +61,28 @@ export interface ExportableAssembly {
    * truncating it would silently drop panels from a crew's pay.
    */
   instanceNames: readonly string[];
+  /**
+   * ⚠⚠ **Which STOREY each copy is on, parallel to `instanceNames` — 0 is the
+   * ground floor. Added 2026-12-12.**
+   *
+   * ⚠ **Optional, and absent reads as "all of them are on the ground"**,
+   * which is true of every pipeline but the wall panels: a deck, a beam, a
+   * truss plate and a roof panel each belong to one level of the building by
+   * construction. Only the walls stack, and only they supply this.
+   *
+   * ⚠ **It exists because a panel's NAME is not unique across storeys.**
+   * `allPanelInstances` counts its series per storey, so a two-storey
+   * building has an `N3` on each floor. `panelKey` needs the storey or the two
+   * take one number — *"a crew would be paid once for two panels."* See
+   * `assemblyPanelKeys`, the one formula that reads this.
+   *
+   * ⚠ The length is the same as `instanceNames`' by construction in
+   * `toExportableAssemblies`, which maps both off the same `instances` array.
+   * A reader indexes it rather than zipping, so a short one would read
+   * `undefined` and fall back to the ground rather than throwing — the safe
+   * direction, but not a licence to build one by hand.
+   */
+  instanceStoryIndices?: readonly number[];
   /**
    * ⚠ **Whether these pieces count toward the building's PANEL COUNT** — not
    * whether they are fabricated, shipped, claimable or paid for, all of which

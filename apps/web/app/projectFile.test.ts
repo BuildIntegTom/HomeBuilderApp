@@ -129,6 +129,71 @@ describe("serializeProject / parseProjectFile round-trip", () => {
   });
 
   /**
+   * ⚠⚠ **HIS 2026-12-10 OPENINGS SCOPE SWITCH SURVIVES A SAVE AND A
+   * RELOAD — and it takes TWO things to be saved, not one.**
+   *
+   * > *"We are not selling any window or door packages, just walls and beam
+   * > boxes for this project."*
+   *
+   * Switching openings off rewrites the slots: each window becomes a
+   * `standard` panel carrying its original self in
+   * `PanelSlot.suppressedOpening`. So the parked openings live in
+   * `baseWallSlots`, and the checkbox's own position lives in
+   * `openingsEnabled`. Saving one without the other is the failure this
+   * guards — a file with suppressed slots and a checked box would reopen
+   * claiming to sell windows it has already turned into solid panels, and one
+   * with the box unchecked and the capsules dropped would have deleted the
+   * client's openings for good.
+   */
+  it("round-trips a parked window, capsule and checkbox together", () => {
+    const parked: PanelSlot = {
+      type: "standard",
+      widthIn: 48,
+      suppressedOpening: {
+        slot: { type: "window", widthIn: 48, heightIn: 36, sillHeightIn: 30, anchorOffsetIn: 263.5 },
+      },
+    };
+    const state = makeState({
+      openingsEnabled: false,
+      baseWallSlots: { A: [{ type: "corner", widthIn: 15.5 }, parked] },
+    });
+
+    const result = parseProjectFile(JSON.stringify(serializeProject(state)));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.state.openingsEnabled).toBe(false);
+    const reloaded = result.state.baseWallSlots.A![1]!;
+    expect(reloaded.type).toBe("standard");
+    expect(reloaded.widthIn).toBe(48);
+    /* The whole capsule, field for field — this is what makes re-checking the
+       box put the window back exactly where it was. */
+    expect(reloaded.suppressedOpening?.slot).toEqual({
+      type: "window",
+      widthIn: 48,
+      heightIn: 36,
+      sillHeightIn: 30,
+      anchorOffsetIn: 263.5,
+    });
+  });
+
+  /**
+   * ⚠ **ABSENT MEANS FULL SCOPE**, which is what every file saved before
+   * 2026-12-10 meant. Reading an absent key as `false` would reinterpret every
+   * stored building as one with no openings for sale — and because the flag
+   * is optional, no version bump and no migration stands between an old file
+   * and this code path.
+   */
+  it("reads a file written before the openings switch as selling openings", () => {
+    const file = serializeProject(makeState()) as { state: Record<string, unknown> };
+    delete file.state.openingsEnabled;
+    const result = parseProjectFile(JSON.stringify(file));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.openingsEnabled ?? true).toBe(true);
+  });
+
+  /**
    * The roof's own envelope assembly, 2026-11-01, also deliberately NOT a
    * version bump.
    *

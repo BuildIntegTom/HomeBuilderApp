@@ -1,4 +1,5 @@
-import { panelKey } from "./panelKey";
+import { assemblyPanelKeys } from "./panelKey";
+import { INSTALL_PHASE_ORDER, type InstallPhase } from "./installSequence";
 
 /**
  * ⚠ **ONE NUMBER PER PANEL — `0001`, `0002`, … — B36 stride 2, 2026-11-18.**
@@ -74,21 +75,133 @@ export interface PanelNumberLedger {
    * historical; the thing is a panel number.
    */
   codesByKey: Record<string, string>;
-  /** The next number to issue. ⚠ Monotonic — see the doc comment above. */
+  /** The next number to issue. ⚠ Monotonic — see the doc comment above.
+   *
+   * ⚠ **Only used when no phase map is supplied.** Since 2026-12-13 the live
+   * path counts per phase (`nextSeqByPhase`); this stays the counter for a
+   * caller that has no phases, and for every project file written before the
+   * blocks existed. */
   nextSeq: number;
+  /**
+   * ⚠⚠ **ONE COUNTER PER INSTALL PHASE — the number BLOCKS, 2026-12-13.**
+   *
+   * > *"one idea is we could assign floor panels range to be 1-199, wall
+   * > panels to be 200-499, and roof panels to be 500-999"* — Tommy
+   *
+   * ⚠ **Optional, and absent means the legacy single counter**, which is
+   * byte-identical to every project file already written. The same reasoning
+   * that keeps `codesByKey` under its old name: a field an older build does
+   * not know about must not change what that build reads.
+   *
+   * ⚠ **`projectFile.ts` must carry it.** The ledger is normalised there
+   * field by field, so a field this type gains and that normaliser does not
+   * is silently dropped on load — and a dropped counter restarts every block
+   * at its start and collides with numbers already issued.
+   */
+  nextSeqByPhase?: Partial<Record<InstallPhase, number>>;
+}
+
+/**
+ * ⚠⚠ **THE FOUR BLOCKS — his 2026-12-13 idea, sized to the measurements.**
+ *
+ * | | | largest measured need |
+ * | --- | --- | --- |
+ * | 001-199 | floor | 25 (The Tank) |
+ * | 200-599 | wall, gables included | 68 (The Tank) |
+ * | 600-699 | roof bearing | — |
+ * | 700-999 | roof | 48 (The Tank) |
+ *
+ * ⚠ **His own proposal gave the roof the largest block and the walls the
+ * smallest, and the measurements say that is backwards.** Walls are the
+ * largest family on every template; the roof overtakes the floor only once
+ * the roof is peaked rather than shed. See
+ * `docs/queue-2026-12-13-panel-numbering-scheme.md` for the counts.
+ *
+ * ⚠ **A block can overflow, and the overflow is REPORTED, never absorbed.**
+ * Numbering simply continues past the end — spilling into the next block's
+ * range — because refusing to number a real panel is worse. `panelNumbering`
+ * returns the phases it happened to.
+ */
+export const PANEL_NUMBER_BLOCKS: Record<InstallPhase, { start: number; end: number }> = {
+  floor: { start: 1, end: 199 },
+  wall: { start: 200, end: 599 },
+  "roof-bearing": { start: 600, end: 699 },
+  roof: { start: 700, end: 999 },
+};
+
+/**
+ * ⚠ **The phase a key takes when the install sequence never placed it.**
+ *
+ * `installOrder` already has this case and answers it with `Infinity` — sort
+ * it last rather than drop it. A number needs a block, not a sort position,
+ * so the answer here is the wall block: it is the largest, and walls are the
+ * overwhelming majority of what this app builds. Numbering a stray panel into
+ * the commonest block is recoverable; leaving it unnumbered is not.
+ */
+const FALLBACK_PHASE: InstallPhase = "wall";
+
+/** Every number already handed out, as numbers. ⚠ Parsed rather than compared
+ *  as strings, because a ledger written before 2026-12-13 pads to four and one
+ *  written after pads to three — `"0042"` and `"042"` are the same number and
+ *  reusing it would be the same failure either way. */
+function usedNumbers(ledger: PanelNumberLedger): Set<number> {
+  const used = new Set<number>();
+  for (const code of Object.values(ledger.codesByKey)) {
+    const n = Number(code);
+    if (Number.isFinite(n)) used.add(n);
+  }
+  return used;
+}
+
+/**
+ * ⚠⚠ **A LEDGER WRITTEN BEFORE THE BLOCKS CAN ALREADY OCCUPY ONE.**
+ *
+ * The obvious seed — "start this phase at its block start" — collides the
+ * moment a pre-block project ran past 199: its numbers are a single run from
+ * 1, so a 250-panel project already owns 200–250, and the first new wall panel
+ * would have been stamped `200` on top of one. That is the single failure this
+ * whole module exists to prevent, arriving by the back door of the thing meant
+ * to organise it.
+ *
+ * So a phase with no counter yet starts **after the highest number already
+ * sitting inside its block**, and `stampPanelNumbers` then steps over any
+ * stragglers one at a time. Both halves are needed: the seed handles the
+ * contiguous legacy run, the step handles a ledger with holes in it.
+ */
+function nextSeqForPhase(ledger: PanelNumberLedger, phase: InstallPhase): number {
+  const stored = ledger.nextSeqByPhase?.[phase];
+  if (stored !== undefined) return stored;
+  const block = PANEL_NUMBER_BLOCKS[phase];
+  let start = block.start;
+  for (const n of usedNumbers(ledger)) {
+    if (n >= block.start && n <= block.end && n >= start) start = n + 1;
+  }
+  return start;
 }
 
 export const EMPTY_PANEL_NUMBER_LEDGER: PanelNumberLedger = { codesByKey: {}, nextSeq: 1 };
 
 /**
- * ⚠ **Four digits, 1-based.** He wrote both `0000` and `0001`; it starts at
- * **0001**, because `0000` reads as "unset" wherever it turns up and a crew
- * should never see a panel that looks unassigned.
+ * ⚠ **THREE digits since 2026-12-13, four before it.** *"I think we could
+ * perhaps default to using 3 digits just to save on stencil paint."* — Tommy.
  *
- * Zero-padded to four so the numbers sort lexically and line up in a column on
- * a printed sheet. ⚠ A building past 9999 panels simply gets a fifth digit
- * rather than wrapping or truncating — the padding is for reading, and
- * silently reusing `0001` is the one thing that must not happen.
+ * Three is exactly the space the blocks need: `PANEL_NUMBER_BLOCKS` spends the
+ * leading digit on the phase, so `001`-`999` is the whole range and a fourth
+ * digit would have nothing to say.
+ *
+ * ⚠ **A number already stored keeps the width it was written with.** This
+ * formats; it does not rewrite `codesByKey`. A project issued before this
+ * change reads `0042` beside a newly issued `243`, and that mix is the honest
+ * state of that project rather than a silent renumber.
+ *
+ * ⚠ 1-based. He wrote both `0000` and `0001`; it starts at **1**, because a
+ * leading `0` reads as "unset" wherever it turns up and a crew should never
+ * see a panel that looks unassigned.
+ *
+ * Zero-padded so the numbers sort lexically and line up in a column on a
+ * printed sheet. ⚠ A number past 999 simply gets a fourth digit rather than
+ * wrapping or truncating — the padding is for reading, and silently reusing a
+ * number is the one thing that must not happen.
  *
  * ⚠ **No prefix.** It carried `P-` while it was a crew-app join key nobody
  * saw; it is now the token stencilled on the panel, and his shop has no hyphen
@@ -96,7 +209,7 @@ export const EMPTY_PANEL_NUMBER_LEDGER: PanelNumberLedger = { codesByKey: {}, ne
  * 2026-09-24). A file written before this strips the prefix on load.
  */
 export function formatPanelNumber(n: number): string {
-  return String(n).padStart(4, "0");
+  return String(n).padStart(3, "0");
 }
 
 /** Whether this project's numbers have been issued, i.e. frozen. */
@@ -115,29 +228,97 @@ export function panelNumbersIssued(ledger: PanelNumberLedger): boolean {
  * heard of still gets a number — it sorts last, in the caller's own order,
  * because leaving a real panel unnumbered is worse than numbering it late.
  */
-export function stampPanelNumbers(
+/**
+ * ⚠ **ONE ordering, used by both paths**, because the whole continuity
+ * property depends on the designing numbers and the issued numbers landing in
+ * the same order. Two copies of this sort is how they would stop agreeing.
+ *
+ * `Infinity` rather than 0: an unplaced item sorts AFTER every placed one
+ * instead of ahead of the whole building.
+ */
+function keysInInstallOrder(
   keys: readonly string[],
-  ledger: PanelNumberLedger,
   installOrder: ReadonlyMap<string, number>,
-): PanelNumberLedger {
-  const unnumbered = keys.filter((key) => ledger.codesByKey[key] === undefined);
-  if (unnumbered.length === 0) return ledger;
+): string[] {
   const callerOrder = new Map(keys.map((key, i) => [key, i] as const));
-  const ordered = [...new Set(unnumbered)].sort((a, b) => {
-    /* `Infinity` rather than 0: an unplaced item sorts AFTER every placed one
-       instead of ahead of the whole building. */
+  return [...new Set(keys)].sort((a, b) => {
     const sa = installOrder.get(a) ?? Infinity;
     const sb = installOrder.get(b) ?? Infinity;
     if (sa !== sb) return sa - sb;
     return (callerOrder.get(a) ?? 0) - (callerOrder.get(b) ?? 0);
   });
-  let nextSeq = ledger.nextSeq;
+}
+
+/**
+ * ⚠⚠ **The numbers a project shows BEFORE it is issued, in blocks.**
+ *
+ * Until 2026-12-13 this was simply the install step, which is why the drawing
+ * read `0001` for the first floor panel. With blocks it has to be the block's
+ * own count, or the drawing would change its own notation at the moment of
+ * issue — `001` becoming `243` under a crew's hands.
+ *
+ * ⚠ **This and `stampPanelNumbers` must produce the same numbers for a project
+ * that has never been issued.** Both walk `keysInInstallOrder` and both start
+ * each phase at its block start, so they do; `panelNumber.test.ts` pins it.
+ */
+export function panelBlockNumberByKey(
+  keys: readonly string[],
+  installOrder: ReadonlyMap<string, number>,
+  phaseByKey: ReadonlyMap<string, InstallPhase>,
+): Map<string, number> {
+  const next: Partial<Record<InstallPhase, number>> = {};
+  const out = new Map<string, number>();
+  for (const key of keysInInstallOrder(keys, installOrder)) {
+    const phase = phaseByKey.get(key) ?? FALLBACK_PHASE;
+    const n = next[phase] ?? PANEL_NUMBER_BLOCKS[phase].start;
+    out.set(key, n);
+    next[phase] = n + 1;
+  }
+  return out;
+}
+
+export function stampPanelNumbers(
+  keys: readonly string[],
+  ledger: PanelNumberLedger,
+  installOrder: ReadonlyMap<string, number>,
+  /** ⚠ Omit for the pre-2026-12-13 single-counter behaviour, which is what
+   *  every test written before the blocks still exercises. */
+  phaseByKey?: ReadonlyMap<string, InstallPhase>,
+): PanelNumberLedger {
+  const unnumbered = keys.filter((key) => ledger.codesByKey[key] === undefined);
+  if (unnumbered.length === 0) return ledger;
+  const ordered = keysInInstallOrder(unnumbered, installOrder);
   const codesByKey = { ...ledger.codesByKey };
+  if (phaseByKey === undefined) {
+    let nextSeq = ledger.nextSeq;
+    for (const key of ordered) {
+      codesByKey[key] = formatPanelNumber(nextSeq);
+      nextSeq += 1;
+    }
+    return { ...ledger, codesByKey, nextSeq };
+  }
+  /* ⚠ Seeded from the LEDGER, not from the live keys: a phase's counter only
+     ever goes forward, so a deleted panel's number stays retired inside its
+     own block exactly as it did when there was one counter. */
+  const nextSeqByPhase: Partial<Record<InstallPhase, number>> = { ...ledger.nextSeqByPhase };
+  /* ⚠ Grows as we go, so two panels in one pass cannot take one number either. */
+  const taken = usedNumbers(ledger);
+  let nextSeq = ledger.nextSeq;
   for (const key of ordered) {
-    codesByKey[key] = formatPanelNumber(nextSeq);
+    const phase = phaseByKey.get(key) ?? FALLBACK_PHASE;
+    let n = nextSeqByPhase[phase] ?? nextSeqForPhase(ledger, phase);
+    /* ⚠ Steps over a number a legacy ledger already owns. See
+       `nextSeqForPhase` for the case this exists for. */
+    while (taken.has(n)) n += 1;
+    codesByKey[key] = formatPanelNumber(n);
+    taken.add(n);
+    nextSeqByPhase[phase] = n + 1;
     nextSeq += 1;
   }
-  return { codesByKey, nextSeq };
+  /* ⚠ Spread, for the same reason `projectFile.ts`'s normaliser does: a
+     field this type gains later must not be dropped by a function that
+     rebuilds the ledger from a list of names. */
+  return { ...ledger, codesByKey, nextSeq, nextSeqByPhase };
 }
 
 export interface PanelNumbering {
@@ -161,6 +342,23 @@ export interface PanelNumbering {
    * the failure a crew would feel in their pay.
    */
   retired: string[];
+  /**
+   * ⚠⚠ **Phases whose number block has been exceeded — 2026-12-13.**
+   *
+   * A block that fills does not wrap, truncate or renumber: it keeps counting
+   * and spills into the range above it, because refusing to number a real
+   * panel is the worse failure. But a spill makes the leading digit stop
+   * meaning what the legend says it means, so it has to be said out loud.
+   *
+   * ⚠ **Not a Review Log entry.** `toReviewLog` keeps only
+   * `pending-BI-confirmation` rows and drops everything else, and an overflow
+   * is an app fault, not a value awaiting Building Integrity's word. It is
+   * surfaced beside the issued/awaiting line instead.
+   *
+   * Empty whenever no phase map was supplied — the legacy single counter has
+   * no blocks to overflow.
+   */
+  overflowPhases: InstallPhase[];
 }
 
 /**
@@ -175,10 +373,15 @@ export function panelNumbering(
   liveKeys: readonly string[],
   ledger: PanelNumberLedger,
   installOrder: ReadonlyMap<string, number>,
+  /** ⚠ Omit for the pre-2026-12-13 behaviour: one run of numbers from 1, and
+   *  no blocks to report an overflow against. */
+  phaseByKey?: ReadonlyMap<string, InstallPhase>,
 ): PanelNumbering {
   const issued = panelNumbersIssued(ledger);
   const numberByKey = new Map<string, string>();
   const awaiting: string[] = [];
+  const designing =
+    issued || phaseByKey === undefined ? undefined : panelBlockNumberByKey(liveKeys, installOrder, phaseByKey);
   for (const key of liveKeys) {
     if (issued) {
       const stored = ledger.codesByKey[key];
@@ -186,15 +389,26 @@ export function panelNumbering(
       else numberByKey.set(key, stored);
       continue;
     }
-    const step = installOrder.get(key);
-    if (step !== undefined) numberByKey.set(key, formatPanelNumber(step));
+    const n = designing === undefined ? installOrder.get(key) : designing.get(key);
+    if (n !== undefined) numberByKey.set(key, formatPanelNumber(n));
   }
   const live = new Set(liveKeys);
   const retired = Object.entries(ledger.codesByKey)
     .filter(([key]) => !live.has(key))
     .map(([, number]) => number)
     .sort();
-  return { numberByKey, issued, awaiting, retired };
+  /* ⚠ Read off the numbers actually handed out, not off the ledger's
+     counters, so it covers the designing path too — a project can overrun a
+     block long before anybody presses Issue. */
+  const overflow = new Set<InstallPhase>();
+  if (phaseByKey !== undefined) {
+    for (const [key, number] of numberByKey) {
+      const phase = phaseByKey.get(key) ?? FALLBACK_PHASE;
+      if (Number(number) > PANEL_NUMBER_BLOCKS[phase].end) overflow.add(phase);
+    }
+  }
+  const overflowPhases = INSTALL_PHASE_ORDER.filter((phase) => overflow.has(phase));
+  return { numberByKey, issued, awaiting, retired, overflowPhases };
 }
 
 /**
@@ -209,13 +423,17 @@ export function panelNumbering(
  * numbering this list as it stands. Numbering it as it stands is exactly what
  * made a crew code and an install number disagree about which panel `0028`
  * was.
+ *
+ * ⚠ **The key carries the STOREY as of 2026-12-12** — see `assemblyPanelKeys`,
+ * which is the one formula this and the crew export now share. Without it a
+ * two-storey building's `N3` upstairs and `N3` downstairs take one number.
  */
 export function panelNumberKeys(
-  assemblies: readonly { panelType: string; instanceNames: readonly string[] }[],
+  assemblies: readonly {
+    panelType: string;
+    instanceNames: readonly string[];
+    instanceStoryIndices?: readonly number[];
+  }[],
 ): string[] {
-  const keys: string[] = [];
-  for (const assembly of assemblies) {
-    assembly.instanceNames.forEach((name, i) => keys.push(panelKey(assembly.panelType, name, i)));
-  }
-  return keys;
+  return assemblies.flatMap((assembly) => assemblyPanelKeys(assembly));
 }

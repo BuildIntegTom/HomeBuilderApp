@@ -16,6 +16,8 @@ export * from "./units";
 export * from "./plaster";
 export * from "./productCoverage";
 export * from "./shearDerivation";
+export * from "./holdDownPreSpec";
+export * from "./bearingPerpendicular";
 export * from "./derivationStatus";
 export * from "./referencePoints";
 export * from "./fastenerCapacity";

@@ -531,9 +531,21 @@ export interface ProjectState {
    * already follow. `panelNumber.ts` in panel-catalog is the authority on what
    * these DO — in particular that `nextSeq` never goes backwards, so a deleted
    * panel's number is never reissued to a different panel.
+   *
+   * ⚠⚠ **`nextSeqByPhase` added 2026-12-13 with the number blocks, and this
+   * file is where it would have been LOST.** The normaliser below rebuilds the
+   * ledger field by field, so a field the package type gains and this schema
+   * does not is dropped on load — every block would restart at its own start
+   * and reissue numbers that are already painted on panels. Optional, so no
+   * `PROJECT_FILE_VERSION` bump: a file written before the blocks has no
+   * counters and falls back to the block starts, which is correct for it.
+   *
+   * ⚠ Typed `Record<string, number>` rather than `InstallPhase` for the same
+   * reason the rest is spelled out: a rename in the package must not silently
+   * change what an old project means.
    */
   tip4urTimeProjectId?: string | null;
-  tip4urTimePanelCodes?: { codesByKey: Record<string, string>; nextSeq: number };
+  tip4urTimePanelCodes?: { codesByKey: Record<string, string>; nextSeq: number; nextSeqByPhase?: Record<string, number> };
   /**
    * When the numbers above were issued, ISO, or absent while they are
    * provisional. ⚠ **Optional, and therefore NOT a `PROJECT_FILE_VERSION`
@@ -552,6 +564,46 @@ export interface ProjectState {
   wallsEnabled: boolean;
   floorsEnabled: boolean;
   roofEnabled: boolean;
+  /**
+   * ⚠ **Is this project selling window and door openings? — his 2026-12-10
+   * scope switch.** *"We are not selling any window or door packages, just
+   * walls and beam boxes for this project."*
+   *
+   * ⚠ **Optional on purpose, so no `PROJECT_FILE_VERSION` bump**, the same
+   * treatment `checkedRoofInteriorIds` got. Absent means **true**, i.e. full
+   * scope, which is what every file saved before today meant — and it has to
+   * be read that way round: defaulting absent to `false` would reinterpret
+   * every stored building as one with no openings for sale.
+   *
+   * ⚠⚠ **IT IS NOT THE ONLY THING THAT HAS TO BE SAVED FOR THIS SWITCH TO
+   * SURVIVE A ROUND TRIP.** Turning it off rewrites the slots — each window
+   * becomes a `standard` panel carrying its original self in
+   * `PanelSlot.suppressedOpening` — so the slots themselves hold the parked
+   * openings and are already saved with the project. This flag is what tells
+   * the UI which way the box is set; the geometry is in the slots. Saving one
+   * without the other is the failure to watch for.
+   */
+  openingsEnabled?: boolean;
+  /**
+   * ⚠⚠ **WALLS DRAWN BUT NOT SUPPLIED — 2026-12-11, for Coventry's two
+   * long glass faces.** See `ProjectScope.excludedWallIds`.
+   *
+   * > *"A hybrid: 2x6 walls run the other way, and they are out of our
+   * > scope."* — Tommy, 2026-12-09
+   *
+   * ⚠ **UNLIKE `openingsEnabled`, THIS ONE IS THE WHOLE TRUTH.** That flag
+   * is only half a round trip, because turning openings off rewrites the
+   * SLOTS and the geometry lives there. A wall exclusion changes no slot at
+   * all — the wall keeps every panel it had so it can still be edited while
+   * out of scope, and the exclusion is applied downstream at
+   * `allPanelInstances`. So this array IS the state, and saving it is
+   * sufficient.
+   *
+   * ⚠ **Optional, and absent means every wall is in scope**, so no file
+   * written before it existed changes meaning and no migration runs. An
+   * empty array is never written — see `setWallInScope`.
+   */
+  excludedWallIds?: string[];
   /** The fourth scope-of-work branch, added in v25 (Tommy: "I would like
    * the turn off the floor and foundation tools as default for now"). New
    * projects start `false`; a v24 file, which has no such key, migrates to
@@ -707,6 +759,8 @@ const REQUIRED_STATE_KEYS: (keyof ProjectState)[] = [
   "floorsEnabled",
   "roofEnabled",
   "foundationEnabled",
+  /* ⚠ `openingsEnabled` is deliberately NOT here: it is optional, so a file
+     that predates it is not missing a required key — it predates one. */
 ];
 
 /** Keys that exist in v26 and did NOT exist in v25. The required-keys check
@@ -804,13 +858,16 @@ export function serializeProject(state: ProjectState): ProjectFile {
  * otherwise indistinguishable from a current one.
  */
 function remapLegacyPanelCodePrefix(
-  ledger: { codesByKey: Record<string, string>; nextSeq: number } | undefined,
-): { codesByKey: Record<string, string>; nextSeq: number } | undefined {
+  ledger: { codesByKey: Record<string, string>; nextSeq: number; nextSeqByPhase?: Record<string, number> } | undefined,
+): { codesByKey: Record<string, string>; nextSeq: number; nextSeqByPhase?: Record<string, number> } | undefined {
   if (!ledger) return ledger;
   const codesByKey = Object.fromEntries(
     Object.entries(ledger.codesByKey).map(([key, code]) => [key, code.startsWith("P-") ? code.slice(2) : code]),
   );
-  return { codesByKey, nextSeq: ledger.nextSeq };
+  /* ⚠ Spread, not a field list. This function rebuilds the ledger, and the
+     field list it used to carry is exactly what would have dropped
+     `nextSeqByPhase` — and the next field after it. */
+  return { ...ledger, codesByKey };
 }
 
 function remapLegacyBigHeaderBeamKind(
@@ -1329,7 +1386,7 @@ function parseDocument(raw: string, excusedStateKeys: ReadonlySet<string>): Pars
       /* B36 stride 2 — `P-0042` becomes `0042`. See the function's own note
          for why this one could be migrated exactly and stride 1's could not. */
       tip4urTimePanelCodes: remapLegacyPanelCodePrefix(
-        state.tip4urTimePanelCodes as { codesByKey: Record<string, string>; nextSeq: number } | undefined,
+        state.tip4urTimePanelCodes as { codesByKey: Record<string, string>; nextSeq: number; nextSeqByPhase?: Record<string, number> } | undefined,
       ),
       primaryCornerIds: new Set(state.primaryCornerIds as string[]),
       gableEndWallIds: new Set(state.gableEndWallIds as string[]),

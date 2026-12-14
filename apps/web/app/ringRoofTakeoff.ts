@@ -361,6 +361,26 @@ export interface RingRoofTakeoffInput {
   roofPitchIn12: number | undefined;
   /** Height of the OUTER eave above the floor, in feet — the LOW side. */
   outerEaveHeightFt: number | undefined;
+  /**
+   * ⚠⚠ **IS THIS PROJECT SELLING A ROOF? — his 2026-12-10 scope switch, and
+   * THE HALF OF IT THAT IS EASY TO MISS.**
+   *
+   * A ring roof is a second takeoff. `computeDeckPanelTakeoff` refuses a
+   * ring's roof outright and this function builds it instead, so a project
+   * scope applied only there would switch the roof off on every building
+   * EXCEPT a courtyard — where it would quietly keep selling the whole
+   * tapered fan. The two are never both non-zero, which is exactly what makes
+   * the omission invisible on any test building without a courtyard.
+   *
+   * Off, nothing is planned: no facets, no panels, no coverage, no bearing
+   * alignment. ⚠ **And `isRing` goes false with it**, which is deliberate:
+   * its one reader gates the Review Log's whole ring-roof section, and a
+   * section describing a roof nobody is buying is worse than no section. The
+   * scope note says why instead.
+   *
+   * Omitted, true — every existing caller is unchanged.
+   */
+  includeRoofPanels?: boolean;
 }
 
 const EMPTY: RingRoofTakeoff = {
@@ -387,7 +407,11 @@ function facingOf(footprint: Footprint, wallId: string): CompassDirection {
 }
 
 export function computeRingRoofTakeoff(input: RingRoofTakeoffInput): RingRoofTakeoff {
-  const { footprint, depthIn, roofPitchIn12, outerEaveHeightFt } = input;
+  const { footprint, depthIn, roofPitchIn12, outerEaveHeightFt, includeRoofPanels = true } = input;
+  /* ⚠ **SCOPE FIRST, before the pitch and the eave are even looked at** — see
+     `includeRoofPanels`. A project not selling a roof must not be told its
+     ring pitch is unresolved; there is simply no roof to take off. */
+  if (!includeRoofPanels) return EMPTY;
   if (!footprint || roofPitchIn12 === undefined || outerEaveHeightFt === undefined) return EMPTY;
 
   const planes = ringRoofSlopedPlanes(footprint, { pitchIn12: roofPitchIn12, outerEaveHeightFt });

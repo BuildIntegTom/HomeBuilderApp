@@ -1,5 +1,5 @@
 import { buildCsv } from "./csv";
-import { panelKey } from "./panelKey";
+import { assemblyPanelKeys } from "./panelKey";
 import type { ExportableAssembly } from "./projectCutListCsv";
 import { assemblyFaceSqFt } from "./shopItemFace";
 
@@ -110,9 +110,14 @@ export interface Tip4urTimePanel {
    * ⚠ **WHICH STEP OF THE INSTALL IT IS — `42`, meaning "step 42 of 134" —
    * or `null` for an item the sequence does not place.**
    *
-   * It runs from the point of least accessibility, clockwise, out to in,
-   * bottom to top (`installSequence`), which is his own order and the same one
-   * that already drives the truck load.
+   * It runs from the point of least accessibility, clockwise, **in to out**
+   * (interior walls first — his 2026-12-12 answer, reversing 2026-11-16's "out
+   * to in"), bottom to top (`installSequence`), which is his own order.
+   *
+   * ⚠ The truck load order is `computePanelLoadOrder`'s own walk and was NOT
+   * reversed with it; the two were written from the same sentence of his and a
+   * reader may reasonably expect them to share code, so it is worth saying
+   * that they do not.
    *
    * ⚠ **It is a PLAIN INTEGER, deliberately not zero-padded, and that is a
    * fix rather than a style choice.** B35 wrote it as `"0042"`, which made an
@@ -123,6 +128,20 @@ export interface Tip4urTimePanel {
    * and now the two do not even look alike.
    */
   installStep: number | null;
+  /**
+   * ⚠ **WHICH STOREY IT GOES ON — 1 for the ground floor — added 2026-12-12.**
+   *
+   * A crew app needs it for a reason the number alone cannot cover: two panels
+   * on a two-storey building are both called `N3`, one on each floor, and
+   * `label` is the only thing on this row that says WHERE. Their `code`s
+   * differ (the storey is part of `panelKey` now), so nobody is paid twice —
+   * but without this column a crew holding `0287` and reading `N3` has no way
+   * to know which floor to carry it to.
+   *
+   * ⚠ 1-based, because it is printed for a person: a builder says "first
+   * floor", not "floor zero".
+   */
+  storey: number;
 }
 
 export interface Tip4urTimeExportInput {
@@ -171,8 +190,13 @@ export function tip4urTimePanels(
 ): Tip4urTimePanel[] {
   const panels: Tip4urTimePanel[] = [];
   for (const assembly of assemblies) {
+    /* ⚠ **The SAME formula `panelNumberKeys` uses**, not a second copy of it.
+       These two were byte-identical inline expressions until the storey
+       arrived, which is exactly the shape that drifts — see
+       `assemblyPanelKeys`. */
+    const keys = assemblyPanelKeys(assembly);
     assembly.instanceNames.forEach((name, i) => {
-      const key = panelKey(assembly.panelType, name, i);
+      const key = keys[i]!;
       panels.push({
         code: numberByKey.get(key) ?? "",
         /* Null rather than a guessed step when the sequence has not heard of
@@ -184,6 +208,7 @@ export function tip4urTimePanels(
         heightIn: assembly.heightIn,
         sqFt: assemblyFaceSqFt(assembly),
         countsAsPanel: assembly.countsAsPanel,
+        storey: (assembly.instanceStoryIndices?.[i] ?? 0) + 1,
       });
     });
   }
@@ -237,12 +262,26 @@ export const TIP4URTIME_HEADERS = [
   /* ⚠ Added after his first brief, so a reader that predates it sees one
      extra column rather than a changed one. A missing column means 1. */
   "Counts as panel",
-  /* ⚠ B35, RENAMED by B36 stride 2. Still last, so an existing reader sees
-     the same column position — but it now says "step" and carries a plain
+  /* ⚠ B35, RENAMED by B36 stride 2. ⚠ **It was "still last" until 2026-12-12
+     and is not any more** — `Storey` was appended after it, which leaves this
+     column's own INDEX unchanged (the property that claim was protecting) while
+     retiring the word "last". It now says "step" and carries a plain
      integer, because "Install no" beside "Panel code" was two four-digit
      numbers for one panel with nothing to tell them apart. It is a sort key,
      not a join key: see `Tip4urTimePanel.installStep`. */
   "Install step",
+  /* ⚠⚠ **Added 2026-12-12, and APPENDED rather than inserted** — every
+     column above keeps the index it has had since B36, so a positional reader
+     is unaffected and a reader by header name finds a new one. The note on
+     "Counts as panel" above states the convention; this follows it, and it is
+     why the "Install step is still last" claim beside that column is no
+     longer true and has been corrected there.
+
+     ⚠ **CROSS-REPO: Tip4urTime's importer should learn this column.** A
+     missing one means 1 — the ground floor — which is right for every
+     single-storey project and is the whole of what the app could export
+     before today. */
+  "Storey",
 ] as const;
 
 export function buildTip4urTimeCsv(input: Tip4urTimeExportInput): string {
@@ -259,6 +298,7 @@ export function buildTip4urTimeCsv(input: Tip4urTimeExportInput): string {
       /* Blank, not 0: a zero would sort first and read as "the first thing you
          install", which is the opposite of "this has no place in the order". */
       panel.installStep ?? "",
+      panel.storey,
     ]),
     {
       /* See this module's own doc comment: a program reads this, and a BOM

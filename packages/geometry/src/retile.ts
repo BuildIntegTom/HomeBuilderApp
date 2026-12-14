@@ -61,6 +61,27 @@ export interface OpeningSeed {
    * `computeRoughOpeningWidthIn`.
    */
   windowWidthsIn: { southIn: number; elsewhereIn: number };
+  /**
+   * ⚠⚠ **IS THIS PROJECT SELLING OPENINGS AT ALL? — his 2026-12-10 scope
+   * switch, and the reason it has to be HERE rather than only on the slots.**
+   *
+   * > *"We are not selling any window or door packages, just walls and beam
+   * > boxes for this project."* — Tommy
+   *
+   * Suppressing the openings a building already has is not enough on its own:
+   * this seeder puts a fresh window and door on **every newly tiled wall**, so
+   * a resize, a redraw, a wall split or a template load would hand the project
+   * back the glazing it had just been told it is not selling. False and no
+   * anchor is seeded — the wall is tiled as solid panels from the start.
+   *
+   * ⚠ It is a separate question from the slots' own suppression because they
+   * act at different moments: this one stops openings being CREATED, and
+   * `suppressOpeningsInSlots` parks the ones already there. A project needs
+   * both, and either alone looks like it works.
+   *
+   * Omitted, true — every existing caller seeds exactly as it did.
+   */
+  seedOpenings?: boolean;
 }
 
 /**
@@ -616,7 +637,10 @@ export function retile(
       cornerMayWiden,
       gridOriginEnd,
     ).slots;
-    const seedAnchors = openingSeed ? seedDefaultOpenings(plainSlots, wall, fp, randomFn, openingSeed.windowWidthsIn) : [];
+    const seedAnchors =
+      openingSeed && openingSeed.seedOpenings !== false
+        ? seedDefaultOpenings(plainSlots, wall, fp, randomFn, openingSeed.windowWidthsIn)
+        : [];
     const slots =
       seedAnchors.length > 0
         ? retileWithOpenings(
@@ -686,7 +710,9 @@ function tileOneWallPreservingOpenings(
       gridOriginEnd,
     ).slots;
     const seedAnchors = openingSeed
-      ? seedDefaultOpenings(plainSlots, wall, fp, openingSeed.randomFn ?? Math.random, openingSeed.windowWidthsIn)
+      ? (openingSeed.seedOpenings === false
+          ? []
+          : seedDefaultOpenings(plainSlots, wall, fp, openingSeed.randomFn ?? Math.random, openingSeed.windowWidthsIn))
       : [];
     // Seeded against the plain tiling of the run that is actually BUILT
     // (`wallLengthIn` already has the stop taken out of it), so a freshly

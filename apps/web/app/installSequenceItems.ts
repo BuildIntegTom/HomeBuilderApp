@@ -1,11 +1,18 @@
 import type { InstallPhase, InstallSequenceItem } from "@building-integrity/panel-catalog";
+/* ⚠ The one formula for "which instance is this, by name" — shared with the
+   panel-number and compass-direction maps rather than copied. A second copy
+   here is how a panel gets a number from one storey and a position from the
+   other. */
+import { instanceLookupKey } from "./panelInstances";
 
 /**
  * ⚠ **TURNING THE BUILDING'S EIGHT EXPORT PIPELINES INTO ONE INSTALL ORDER —
  * B35, 2026-11-16.**
  *
  * `installSequence` (panel-catalog) sorts. `installRingWallOrder` (geometry)
- * answers *"from the point of least accessibility, clockwise, out to in"*.
+ * answers *"from the point of least accessibility, clockwise, **interior to
+ * exterior**"* — reversed 2026-12-12 on his answer, from 2026-11-16's "out to
+ * in".
  * This is the join between them: which phase each pipeline installs in, and
  * which of them carry a real position.
  *
@@ -24,7 +31,12 @@ import type { InstallPhase, InstallSequenceItem } from "@building-integrity/pane
 
 /** Where a wall panel sits, as the caller already knows it. */
 export interface WallSlotPosition {
-  storyIndex: number;
+  /** ⚠ The SORT rank, not the physical storey — a gable row is given
+   *  `stories.length` so the whole row sorts above the top storey's panels.
+   *  See `InstallSequenceItem.storyRank`. Real since 2026-12-12: it was
+   *  hardcoded to 0 for every wall panel while only the ground storey reached
+   *  the export seam, so the field existed and measured nothing. */
+  storyRank: number;
   ringIndex: number;
   wallIndex: number;
   /** ⚠ The TILE index, already unfolded — see `installSlotIndex`. */
@@ -99,8 +111,24 @@ export const UNKNOWN_FAMILY_PHASE: { phase: InstallPhase; groupRank: number } = 
 
 export interface InstallSequenceItemsInput {
   /** The export seam's own list, in its own order. */
-  assemblies: readonly { panelType: string; instanceNames: readonly string[] }[];
-  /** Wall-panel positions, by instance name. */
+  assemblies: readonly {
+    panelType: string;
+    instanceNames: readonly string[];
+    /** ⚠ Parallel to `instanceNames`; absent reads as the ground floor. See
+     *  `ExportableAssembly.instanceStoryIndices`. */
+    instanceStoryIndices?: readonly number[];
+  }[];
+  /**
+   * Wall-panel positions, keyed by `instanceLookupKey` — ⚠ **name AND
+   * storey, since 2026-12-12.**
+   *
+   * A name alone is not unique across storeys: both floors have an `N3`. With
+   * a name-only map the upper storey's panels would each take the GROUND
+   * panel's position, so a whole storey would number interleaved with the one
+   * below it — the same failure B35 measured on the Multiplex's centre wall
+   * (*"0022, 0035, 0037, 0040 … a crew would have been sent back and forth
+   * across the building"*), one axis up.
+   */
   wallPositionByName: ReadonlyMap<string, WallSlotPosition>;
   /** ⚠ Which `"Deck panel"` names are ROOF panels — from the pipeline's `kind`. */
   roofPanelNames: ReadonlySet<string>;
@@ -119,10 +147,14 @@ export function buildInstallSequenceItems(input: InstallSequenceItemsInput): Ins
     const family = assembly.panelType;
     const fallback = INSTALL_PHASE_BY_FAMILY[family] ?? UNKNOWN_FAMILY_PHASE;
 
-    for (const name of assembly.instanceNames) {
+    assembly.instanceNames.forEach((name, i) => {
       let placement: Omit<InstallSequenceItem, "family" | "name" | "pipelineIndex">;
 
-      const wall = family === "Wall panel" ? input.wallPositionByName.get(name) : undefined;
+      const storyIndex = assembly.instanceStoryIndices?.[i] ?? 0;
+      const wall =
+        family === "Wall panel"
+          ? input.wallPositionByName.get(instanceLookupKey({ name, storyIndex }))
+          : undefined;
       const roofBearing = family === "Roof bearing" ? input.roofBearingPositionByName.get(name) : undefined;
       const run = input.runPositionByFamilyAndName.get(`${family}|${name}`);
 
@@ -138,8 +170,13 @@ export function buildInstallSequenceItems(input: InstallSequenceItemsInput): Ins
         placement = { ...placement, phase: "roof" };
       }
 
-      items.push({ family, name, pipelineIndex: pipelineIndex++, ...placement });
-    }
+      /* ⚠ `storyIndex` LAST so it is never overwritten by a placement: it is
+         the physical storey and it is what `panelKey` reads, where
+         `storyRank` is only a sort field. Set on EVERY family, not just the
+         walls — a key that omits it would not match the one
+         `panelNumberKeys` builds. */
+      items.push({ family, name, pipelineIndex: pipelineIndex++, ...placement, storyIndex });
+    });
   }
 
   return items;

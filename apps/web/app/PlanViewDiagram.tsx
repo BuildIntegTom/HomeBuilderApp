@@ -13,7 +13,8 @@ import {
   wallLabelPosition,
   type DragPoint,
 } from "./canvasGeometry";
-import { combinedPanelLabel, type PanelInstance } from "./panelInstances";
+import { panelLabelParts, type PanelInstance, type PanelLabelParts } from "./panelInstances";
+import PanelIdLabelSvg from "./PanelIdLabelSvg";
 import { PANEL_TYPE_COLORS } from "./panelColors";
 
 const MARGIN_PX = 60; // room for wall dimension labels/corner markers/compass sticking out past the footprint's own bounding box
@@ -86,7 +87,7 @@ export default function PlanViewDiagram({
 
   // Same key convention as FootprintCanvas's own panelNameByKey — a window
   // slot's header+sill(s) share one rendered rect, combined into one label.
-  const panelNameByKey = new Map<string, string>();
+  const panelNameByKey = new Map<string, PanelLabelParts>();
   const grouped = new Map<string, PanelInstance[]>();
   for (const inst of allInstances) {
     const key = `${inst.wallId}-${inst.slotIndexInWall}`;
@@ -95,7 +96,7 @@ export default function PlanViewDiagram({
     else grouped.set(key, [inst]);
   }
   for (const [key, instances] of grouped) {
-    panelNameByKey.set(key, combinedPanelLabel(instances, panelNumberByName));
+    panelNameByKey.set(key, panelLabelParts(instances, panelNumberByName));
   }
 
   const isRightAngled = footprintIsAllRightAngles(footprint);
@@ -136,9 +137,7 @@ export default function PlanViewDiagram({
                 <polygon points={pointsAttr.join(" ")} fill={baseColor} stroke="#555" strokeWidth={0.5} />
                 {hatchId && <polygon points={pointsAttr.join(" ")} fill={`url(#${hatchId})`} />}
                 {panelName && (
-                  <text x={labelX + 2} y={labelY - 3} fontSize={9} fill="#fff" stroke="#333" strokeWidth={0.6}>
-                    {panelName}
-                  </text>
+                  <PanelIdLabelSvg parts={panelName} x={labelX + 2} y={labelY - 3} fontSize={9} />
                 )}
               </g>
             );
@@ -151,11 +150,7 @@ export default function PlanViewDiagram({
             <g key={key} transform={`translate(${r.x},${r.y}) rotate(${r.rotationDeg})`}>
               <rect x={0} y={localY} width={r.width} height={localHeight} fill={baseColor} stroke="#555" strokeWidth={0.5} />
               {hatchId && <rect x={0} y={localY} width={r.width} height={localHeight} fill={`url(#${hatchId})`} />}
-              {panelName && (
-                <text x={2} y={labelLocalY} fontSize={9} fill="#fff" stroke="#333" strokeWidth={0.6}>
-                  {panelName}
-                </text>
-              )}
+              {panelName && <PanelIdLabelSvg parts={panelName} x={2} y={labelLocalY} fontSize={9} />}
               {r.slot.type === "safety-gap" && (
                 <>
                   <line x1={r.width + 16} y1={-4} x2={r.width} y2={r.height / 2} stroke="#b8630f" strokeWidth={1.5} markerEnd="url(#plan-safety-gap-arrow)" />

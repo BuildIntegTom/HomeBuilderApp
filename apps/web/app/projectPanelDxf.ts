@@ -146,7 +146,7 @@ export function layOutProjectPanels(assemblies: readonly ExportableAssembly[]): 
    *
    * A 3/4in safety gap and a 25in header are real panels with 40-character
    * names under them, and on a first draft their labels ran straight through
-   * each other: *"Header (Lintel) 25⅝\"Header (Lintel) 40⅛\""*. DXF `TEXT`
+   * each other: *"Header 25⅝\"Header 40⅛\""*. DXF `TEXT`
    * has no width, so nothing in the format prevents it.
    *
    * 0.6 x the glyph height is the usual rule of thumb for a monospaced-ish

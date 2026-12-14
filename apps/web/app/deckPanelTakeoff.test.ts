@@ -1390,6 +1390,98 @@ describe("⚠⚠ rough openings: a girt in the floor panel under each jack stud"
  * `page.tsx` states it, and what is asserted is where the roof's panels
  * actually land on a building someone can draw.
  */
+describe("⚠⚠ 2026-12-12 — a part's NAME is its key, so no two parts may share one", () => {
+  /* His 2026-12-12 numbering scheme makes this load-bearing: the ledger keys a
+     part by `<family>|<name>`, so two parts wearing one name take ONE
+     four-digit number between them and the shop packet is short a part.
+
+     ⚠⚠ **The roof's GAP STRIPS were doing exactly that** — measured in the
+     browser on the two-storey Four-plex, 2026-12-12: two fabrication sheets,
+     cut lengths 134 7/16in and 125 1/8in, each listing instances `R2`, `R5`,
+     `R15` and `R18`, and the four numbers `0265`–`0268` shared between eight
+     strips. `planFloorRoofPanelRun` numbers `R1, R2, R3 …` across a plane's
+     panels AND its gap slots from one index, and that series restarts on every
+     plane — so the plane's facing is what makes the name unique. The PANEL
+     branch has carried it since bands were added; the gap branch, a hundred
+     lines earlier in the same loop, never did. Both read one `nameFor` now.
+
+     ⚠ **A GAP IS ONLY PLANNED WHEN `leastAccessibleCorner` IS GIVEN** —
+     `deckGapEndForAxis` returns undefined without it and `safetyGapEnd` is
+     then omitted entirely. The shared `input()` above does not pass one, so a
+     test that forgets it measures a building with no gap strips in it at all
+     and passes on nothing. That happened on the first draft of this block. */
+
+  const withGaps = (over: Partial<DeckPanelTakeoffInput> = {}) => {
+    const footprint = (over.footprint ?? buildRectangleFootprint(24, 16)) as NonNullable<
+      DeckPanelTakeoffInput["footprint"]
+    >;
+    return computeDeckPanelTakeoff(
+      input({ ...over, footprint, leastAccessibleCorner: footprint.corners[0]!.id }),
+    );
+  };
+
+  const uniq = (xs: readonly string[]) => [...new Set(xs)];
+  const dupesOf = (xs: readonly string[]) => uniq(xs.filter((n, i) => xs.indexOf(n) !== i));
+
+  it("⚠⚠ a PEAKED roof's gap strips carry their plane's facing — the suffix that stops the collision", () => {
+    const takeoff = withGaps();
+    const roofGaps = takeoff.safetyGaps.filter((g) => g.kind === "roof");
+    /* ⚠ The fixture has to HAVE gaps on more than one plane, or the suffix
+       assertion below is vacuous. 24 x 16 peaked plans one on each. */
+    expect(roofGaps.length).toBeGreaterThan(1);
+    /* The assertion that fails on the old code: every one of them read a bare
+       `R<n>` before 2026-12-12. ⚠ `DeckSafetyGap` carries no `facing` field of
+       its own — the panel instances do — so the NAME is the only place a strip
+       says which plane it belongs to, which is the whole reason a bare `R2`
+       was unrecoverable rather than merely terse. */
+    for (const gap of roofGaps) expect(gap.name).toMatch(/^R\d+ \([NSEW]\)$/);
+    /* And the two planes really are different planes, so the suffix is doing
+       work rather than being the same letter twice. */
+    expect(uniq(roofGaps.map((g) => g.name.slice(-2, -1)))).toHaveLength(2);
+  });
+
+  it("⚠ and the strips that reach the SHEETS are uniquely named, which is what the ledger keys", () => {
+    /* One step further down than the assertion above: `safetyGapGroups` is
+       what a fabrication sheet renders and what `panelNumberKeys` stamps, and
+       a strip's name survives into it unchanged except for a courtyard's
+       second sheet (`F13B`). This is the level the browser found it at. */
+    const takeoff = withGaps();
+    const strips = takeoff.safetyGapGroups.flatMap((g) =>
+      g.instances.map((i) => `${i.kind}|${i.name}`),
+    );
+    expect(strips.length).toBeGreaterThan(1);
+    expect(dupesOf(strips)).toEqual([]);
+  });
+
+  it("⚠ every part the takeoff places is uniquely named — panels and strips, across four shapes", () => {
+    /* Panels and strips are different FAMILIES on the export seam, so they do
+       not collide with each other — but each family must be clean inside
+       itself, and a shed, a peak and a bigger box each plan their runs
+       differently. */
+    for (const over of [
+      { roofForm: "peaked" as const },
+      { roofForm: "shed" as const },
+      { footprint: buildRectangleFootprint(36, 36), roofForm: "peaked" as const },
+      { footprint: buildRectangleFootprint(24, 36), roofForm: "peaked" as const },
+    ]) {
+      const takeoff = withGaps(over);
+      expect(dupesOf(takeoff.instances.map((i) => `${i.kind}|${i.name}`))).toEqual([]);
+      expect(dupesOf(takeoff.safetyGaps.map((g) => `${g.kind}|${g.name}`))).toEqual([]);
+    }
+  });
+
+  it("⚠ a SHED roof is ONE plane, so nothing wears a suffix it does not need", () => {
+    /* The other half of `nameFor`: a suffix nobody needs is a suffix on every
+       stencil in the shop, and his names have no hyphen and no decoration. */
+    const takeoff = withGaps({ roofForm: "shed" });
+    const roofNames = takeoff.instances.filter((i) => i.kind === "roof").map((i) => i.name);
+    const gapNames = takeoff.safetyGaps.filter((g) => g.kind === "roof").map((g) => g.name);
+    expect(roofNames.length).toBeGreaterThan(0);
+    expect(gapNames.length).toBeGreaterThan(0);
+    for (const n of [...roofNames, ...gapNames]) expect(n).toMatch(/^R\d+[A-Z]?$/);
+  });
+});
+
 describe("⚠ the gable-end inset belongs to boxes, not to mitered shapes", () => {
   const OCT = buildOctagonFootprint(16, 16);
   /** `page.tsx`'s own rule, restated: `gableEndsFullHeight && !isMiteredShape`. */

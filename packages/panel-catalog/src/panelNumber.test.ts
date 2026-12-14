@@ -39,14 +39,17 @@ const installOrder = new Map([
 ]);
 
 describe("the number as it prints", () => {
-  it("⚠ starts at 0001, not 0000 — he wrote both", () => {
-    /* `0000` reads as "unset" wherever it appears, and a crew should never be
+  it("⚠ starts at 001, not 000 — he wrote both", () => {
+    /* ⚠ THREE digits since 2026-12-13, his "save on stencil paint" — and
+       exactly the space `PANEL_NUMBER_BLOCKS` needs, since the leading digit
+       is spent on the phase. `000` reads as "unset" wherever it appears, and a
+       crew should never be
        handed a panel that looks unassigned. */
-    expect(formatPanelNumber(1)).toBe("0001");
+    expect(formatPanelNumber(1)).toBe("001");
   });
 
-  it("is zero-padded to four so a printed column lines up", () => {
-    expect([1, 12, 123, 1234].map(formatPanelNumber)).toEqual(["0001", "0012", "0123", "1234"]);
+  it("is zero-padded to three so a printed column lines up", () => {
+    expect([1, 12, 123, 1234].map(formatPanelNumber)).toEqual(["001", "012", "123", "1234"]);
   });
 
   it("⚠ a building past 9999 gets a fifth digit rather than wrapping", () => {
@@ -67,8 +70,8 @@ describe("⚠ while designing, the number is the install position and it JUMPS",
     expect(n.issued).toBe(false);
     /* ⚠ The deck is 0001/0002 and the walls follow, because the INSTALL order
        says so — not the pipeline order, which produces the walls first. */
-    expect(n.numberByKey.get(panelKey("Deck panel", "F1", 0))).toBe("0001");
-    expect(n.numberByKey.get(panelKey("Wall panel", "N1", 0))).toBe("0003");
+    expect(n.numberByKey.get(panelKey("Deck panel", "F1", 0))).toBe("001");
+    expect(n.numberByKey.get(panelKey("Wall panel", "N1", 0))).toBe("003");
     expect(n.awaiting).toEqual([]);
     expect(n.retired).toEqual([]);
   });
@@ -83,8 +86,8 @@ describe("⚠ while designing, the number is the install position and it JUMPS",
     ]);
     const before = panelNumbering(panelNumberKeys(building), EMPTY_PANEL_NUMBER_LEDGER, installOrder);
     const after = panelNumbering(panelNumberKeys(building), EMPTY_PANEL_NUMBER_LEDGER, shifted);
-    expect(before.numberByKey.get(panelKey("Wall panel", "N1", 0))).toBe("0003");
-    expect(after.numberByKey.get(panelKey("Wall panel", "N1", 0))).toBe("0009");
+    expect(before.numberByKey.get(panelKey("Wall panel", "N1", 0))).toBe("003");
+    expect(after.numberByKey.get(panelKey("Wall panel", "N1", 0))).toBe("009");
   });
 
   it("a key the sequence has not placed gets no number rather than a guessed one", () => {
@@ -118,15 +121,15 @@ describe("⚠ at issue, numbers are stamped IN INSTALL ORDER — the continuity 
        0004. */
     const keys = panelNumberKeys(building);
     const pipelineOrdered = stampPanelNumbers(keys, EMPTY_PANEL_NUMBER_LEDGER, new Map());
-    expect(pipelineOrdered.codesByKey[panelKey("Wall panel", "N1", 0)]).toBe("0001");
-    expect(pipelineOrdered.codesByKey[panelKey("Deck panel", "F1", 0)]).toBe("0004");
+    expect(pipelineOrdered.codesByKey[panelKey("Wall panel", "N1", 0)]).toBe("001");
+    expect(pipelineOrdered.codesByKey[panelKey("Deck panel", "F1", 0)]).toBe("004");
   });
 
   it("an item the sequence does not place still gets a number, and it sorts LAST", () => {
     /* Leaving a real panel unnumbered is worse than numbering it late. */
     const keys = [...panelNumberKeys(building), "Ridge beam|RB1"];
     const ledger = stampPanelNumbers(keys, EMPTY_PANEL_NUMBER_LEDGER, installOrder);
-    expect(ledger.codesByKey["Ridge beam|RB1"]).toBe("0006");
+    expect(ledger.codesByKey["Ridge beam|RB1"]).toBe("006");
   });
 
   it("nothing is issued until it is, and the ledger says which", () => {
@@ -147,7 +150,7 @@ describe("⚠ after issue a number never moves — his acceptance check, as a te
     for (const key of keys) {
       expect({ key, n: next.codesByKey[key] }).toEqual({ key, n: issued.codesByKey[key] });
     }
-    expect(next.codesByKey[panelKey("Deck panel", "R1", 0)]).toBe("0006");
+    expect(next.codesByKey[panelKey("Deck panel", "R1", 0)]).toBe("006");
   });
 
   it("re-issuing with nothing changed mints nothing and returns the SAME ledger", () => {
@@ -165,7 +168,7 @@ describe("⚠ after issue a number never moves — his acceptance check, as a te
     expect(n.numberByKey.has(panelKey("Wall panel", "N4", 3))).toBe(false);
     /* And 0004, which that panel's install step would have produced, is still
        the panel it was issued to. */
-    expect(n.numberByKey.get(panelKey("Wall panel", "N2", 1))).toBe("0004");
+    expect(n.numberByKey.get(panelKey("Wall panel", "N2", 1))).toBe("004");
   });
 
   it("⚠ a deleted panel's number is RETIRED, never reissued to a different panel", () => {

@@ -25,10 +25,15 @@ import { assemblyEnvelopeDepthIn, type ExportableAssembly, type PanelMember } fr
  * the file.
  */
 
-/** The smallest thing each of the app's six group shapes has in common. */
+/** The smallest thing each of the app's six group shapes has in common.
+ *
+ *  ⚠ `storyIndex` added 2026-12-12 and optional on purpose: only the WALL
+ *  pipeline stacks, so only its instances carry one. A deck, a beam, a truss
+ *  plate and a roof panel each belong to one level of the building by
+ *  construction, and absent reads as the ground floor. */
 interface GroupLike {
   members: PanelMember[];
-  instances: readonly { name?: string }[];
+  instances: readonly { name?: string; storyIndex?: number }[];
 }
 
 export interface AssemblyDescriptor<T extends GroupLike> {
@@ -91,6 +96,12 @@ export function toExportableAssemblies<T extends GroupLike>(descriptor: Assembly
          list length always equals `copies` and a per-panel export cannot
          quietly come up short. */
       instanceNames: group.instances.map((i) => i.name ?? ""),
+      /* ⚠⚠ **PARALLEL to `instanceNames`, and mapped off the SAME array so
+         the two lengths cannot drift** — see
+         `ExportableAssembly.instanceStoryIndices`. A panel's name is not
+         unique across storeys (both floors have an `N3`), so this is what
+         keeps `panelKey` from giving one number to two panels. */
+      instanceStoryIndices: group.instances.map((i) => i.storyIndex ?? 0),
       countsAsPanel: descriptor.countsAsPanel(group),
       members: group.members,
     }));

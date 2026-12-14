@@ -69,23 +69,70 @@ describe("the install sequence follows his clauses, outermost first", () => {
   it("⚠ then BOTTOM TO TOP by story — a second storey never numbers before a ground panel", () => {
     expect(
       order([
-        item({ name: "up2", storyIndex: 1, wallIndex: 0 }),
-        item({ name: "ground9", storyIndex: 0, wallIndex: 9 }),
-        item({ name: "up1", storyIndex: 1, wallIndex: 0, slotIndex: 0 }),
+        item({ name: "up2", storyRank: 1, wallIndex: 0 }),
+        item({ name: "ground9", storyRank: 0, wallIndex: 9 }),
+        item({ name: "up1", storyRank: 1, wallIndex: 0, slotIndex: 0 }),
       ]),
     ).toEqual(["ground9", "up2", "up1"]);
   });
 
-  it("⚠ then OUT TO IN — the outer ring finishes before an inner one starts", () => {
-    /* Ring-major, which is the obvious reading of "out to in" and matches
-       install order: you cannot reach the courtyard wall through the
-       building's own outer wall. */
+  it("⚠ then IN TO OUT — the inner ring finishes before the outer one starts (reversed 2026-12-12)", () => {
+    /* Ring-major. ⚠ **This asserted the OPPOSITE until 2026-12-12**, on the
+       reading of his "from out to in" (2026-11-16) and the install argument
+       that you cannot reach the courtyard wall through the building's own
+       outer wall. He was asked which of his two phrasings stood, with that
+       reasoning quoted back, and chose "interior to exterior" — so it reads
+       as the same rule as the clause beside it: number first what you can
+       reach last. `installRingWallOrder` is where the indices come from. */
     expect(
       order([
-        item({ name: "inner-first-wall", ringIndex: 1, wallIndex: 0 }),
-        item({ name: "outer-last-wall", ringIndex: 0, wallIndex: 7 }),
+        /* The outer ring's FIRST wall — the least-accessible corner's own —
+           against the inner ring's LAST. Ring wins over the wall index, which
+           is what ring-major means, and the directions are opposed on purpose
+           so a passing result cannot be an accident of the wall index. */
+        item({ name: "outer-ring-first-wall", ringIndex: 1, wallIndex: 0 }),
+        item({ name: "inner-ring-last-wall", ringIndex: 0, wallIndex: 7 }),
       ]),
-    ).toEqual(["outer-last-wall", "inner-first-wall"]);
+    ).toEqual(["inner-ring-last-wall", "outer-ring-first-wall"]);
+  });
+
+  it("⚠⚠ `storyRank` SORTS and `storyIndex` IDENTIFIES — two panels, one name, two steps", () => {
+    /* The reason there are two storey fields on one item (2026-12-12).
+
+       `allPanelInstances` counts its name series per storey, so a two-storey
+       building has an `N3` on each floor in the one `"Wall panel"` family.
+       This map used to key on family and name alone, and its own doc comment
+       said a duplicate "cannot happen today — names are unique within a
+       family". They are not. Without the storey in the key, the upper storey's
+       sixty-odd panels would each collide with the ground panel of the same
+       name, keep the GROUND panel's step, and be skipped by this map entirely
+       — numbered nowhere, drawn nowhere. */
+    const items = [
+      item({ name: "N3", storyRank: 1, storyIndex: 1, wallIndex: 0, slotIndex: 2 }),
+      item({ name: "N3", storyRank: 0, storyIndex: 0, wallIndex: 0, slotIndex: 2 }),
+    ];
+    const sequence = computeInstallSequence(items);
+    /* TWO entries, not one — the thing that was broken. */
+    expect(sequence.size).toBe(2);
+    expect(sequence.get(panelKey("wall-panel", "N3", 0, 0))).toBe(1);
+    expect(sequence.get(panelKey("wall-panel", "N3", 0, 1))).toBe(2);
+  });
+
+  it("⚠⚠ a gable row's inflated `storyRank` must NOT reach the key", () => {
+    /* `page.tsx` gives a gable tile `storyRank: stories.length` so the whole
+       row sorts above the top storey's wall panels. That is one PAST the top
+       floor and is not a storey anybody stands on. If the key read it, a
+       gable tile's key would name a floor that does not exist and would match
+       nothing `panelNumberKeys` built — every gable tile unnumbered, silently.
+
+       So a GROUND-storey gable tile keys exactly as a ground panel does,
+       however high it sorts. */
+    const gable = item({ name: "NE8", storyRank: 2, storyIndex: 0, wallIndex: 1 });
+    const sequence = computeInstallSequence([gable]);
+    expect([...sequence.keys()]).toEqual([panelKey("wall-panel", "NE8", 0, 0)]);
+    /* And the one that would have been produced by reading the rank is absent,
+       which is the half that fails if somebody collapses the two fields. */
+    expect(sequence.get(panelKey("wall-panel", "NE8", 0, 2))).toBeUndefined();
   });
 
   it("then CLOCKWISE from the least-accessible corner, by the rotated wall index", () => {

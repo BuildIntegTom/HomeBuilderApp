@@ -27,7 +27,13 @@ import {
   type PanelSlotBox3D,
   type WallRunStop,
 } from "@building-integrity/geometry";
-import { allPanelInstances, combinedPanelLabel, exportGroupLabel, type PanelInstance } from "./panelInstances";
+import {
+  allPanelInstances,
+  exportGroupLabel,
+  panelLabelParts,
+  type PanelInstance,
+} from "./panelInstances";
+import { seriesLabelColor } from "./compassLabelColor";
 import { midWallBeamsToGeometry, resolveMidWallBeamAssemblyHeightIn, type MidWallBeam } from "./midWallBeam";
 import { resolveSpanningHeaderHeightIn, spanningHeadersToGeometry, wallBandGeometry, type SpanningHeader } from "./spanningHeader";
 import { NAMED_PANEL_TYPE_COLORS } from "./panelColors";
@@ -558,12 +564,30 @@ const LABEL_SIZE_MULTIPLIER = 2;
  * front face (e.g. a 0.75in Safety/Gap sheet). */
 function WallPanelLabel({
   text,
+  subText,
+  color,
   widthFt,
   heightFt,
   depthFt,
   faces = ["front", "top", "right"],
 }: {
   text: string | undefined;
+  /**
+   * ⚠ **The location, drawn smaller just under the number — 2026-12-12.**
+   *
+   * > *"I think having the 0043 is a must on all sheets so the subscript,
+   * > double name I think is a good way to describe these panels."*
+   *
+   * UNDER rather than beside it, which is the one place this differs from the
+   * SVG and Konva labels. `PanelLabel` is centre-anchored and drei measures
+   * its own text, so there is no x to put a second token at without measuring
+   * the first; stacking needs no measurement at all. Omitted or `""` draws the
+   * number alone.
+   */
+  subText?: string;
+  /** The glyph colour, his compass coding. Omitted keeps the original
+   *  white-fill lettering — see `PanelLabel`. */
+  color?: string;
   widthFt: number;
   heightFt: number;
   depthFt: number;
@@ -573,36 +597,117 @@ function WallPanelLabel({
   faces?: ("front" | "top" | "right")[];
 }) {
   if (!text || widthFt < LABEL_MIN_WIDTH_FT) return null;
+  const sub = subText !== undefined && subText !== "" ? subText : undefined;
+  /* ⚠ 0.78 of the number, the same ratio the SVG and Konva labels use, so one
+     panel does not read as two different conventions in two views. */
+  const subScale = 0.78;
   const frontFontSize = Math.max(0.12, Math.min(0.35, heightFt * 0.15, widthFt * 0.3)) * LABEL_SIZE_MULTIPLIER;
   const topFontSize = Math.max(0.1, Math.min(0.3, widthFt * 0.25, depthFt * 0.6)) * LABEL_SIZE_MULTIPLIER;
   const rightFontSize = Math.max(0.1, Math.min(0.3, heightFt * 0.12, depthFt * 0.6)) * LABEL_SIZE_MULTIPLIER;
   return (
     <>
       {faces.includes("front") && (
-        <PanelLabel
-          text={text}
-          position={[widthFt / 2, heightFt - frontFontSize * 1.3, -0.02]}
-          rotation={[0, Math.PI, 0]}
-          fontSize={frontFontSize}
-        />
+        <>
+          <PanelLabel
+            text={text}
+            position={[widthFt / 2, heightFt - frontFontSize * 1.3, -0.02]}
+            rotation={[0, Math.PI, 0]}
+            fontSize={frontFontSize}
+            color={color}
+          />
+          {sub && (
+            <PanelLabel
+              text={sub}
+              position={[widthFt / 2, heightFt - frontFontSize * 1.3 - frontFontSize * 1.0, -0.02]}
+              rotation={[0, Math.PI, 0]}
+              fontSize={frontFontSize * subScale}
+              color={color}
+            />
+          )}
+        </>
       )}
       {faces.includes("top") && (
-        <PanelLabel
-          text={text}
-          position={[widthFt / 2, heightFt + 0.02, depthFt / 2]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          fontSize={topFontSize}
-        />
+        <>
+          {/* ⚠ The number stays CENTRED across the panel's depth when it is
+              alone, and only slides back to make room when there is a
+              subscript to put below it — a 15 1/2in-deep top face read from
+              straight above has no spare room to lose. */}
+          <PanelLabel
+            text={text}
+            position={[widthFt / 2, heightFt + 0.02, depthFt / 2 - (sub ? topFontSize * 0.55 : 0)]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            fontSize={topFontSize}
+            color={color}
+          />
+          {sub && (
+            <PanelLabel
+              text={sub}
+              position={[widthFt / 2, heightFt + 0.02, depthFt / 2 + topFontSize * 0.5]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              fontSize={topFontSize * subScale}
+              color={color}
+            />
+          )}
+        </>
       )}
+      {/* ⚠ **No subscript on the right face, and that is deliberate.** It is
+          the panel seen edge-on across 15 1/2in of depth, which is why its
+          font size is already the smallest of the three; a second token there
+          would be two unreadable lines instead of one readable one. The number
+          is the identity, so the number is what this face keeps. */}
       {faces.includes("right") && (
         <PanelLabel
           text={text}
           position={[widthFt + 0.02, heightFt / 2, depthFt / 2]}
           rotation={[0, Math.PI / 2, 0]}
           fontSize={rightFontSize}
+          color={color}
         />
       )}
     </>
+  );
+}
+
+/**
+ * ⚠⚠ **A PANEL'S LABEL IN 3D, FROM ITS INSTANCES — 2026-12-12.**
+ *
+ * `WallPanelLabel` is a presentational leaf: it takes two strings and a
+ * colour. This is the one place that turns a group of `PanelInstance`s into
+ * those three, so the framed view and the simplified boxes cannot come to
+ * disagree about which token is dominant or which colour belongs to a wall.
+ *
+ * ⚠ A component rather than an inline expression in the JSX, so the
+ * derivation is not a closure written into a prop — this file's own history
+ * (see `AGENTS.md` on `roofFormFromProfile`) is that a value escaping into an
+ * unnamed function in render is how the React Compiler stops being able to see
+ * through it.
+ */
+function NumberedPanelLabel({
+  instances,
+  panelNumberByName,
+  widthFt,
+  heightFt,
+  depthFt,
+  faces,
+}: {
+  instances: PanelInstance[];
+  panelNumberByName?: ReadonlyMap<string, string>;
+  widthFt: number;
+  heightFt: number;
+  depthFt: number;
+  faces?: ("front" | "top" | "right")[];
+}) {
+  const parts = panelLabelParts(instances, panelNumberByName);
+  return (
+    <WallPanelLabel
+      text={parts.primary}
+      subText={parts.secondary}
+      color={seriesLabelColor(parts.series).background}
+      widthFt={widthFt}
+      heightFt={heightFt}
+      depthFt={depthFt}
+      faces={faces}
+    />
   );
 }
 
@@ -697,6 +802,15 @@ function renderSimplifiedSlot(
   instances: PanelInstance[],
   showWraps: boolean,
   wrapSkins: WrapSkin[],
+  /**
+   * ⚠ **The panel numbers, so the SIMPLIFIED boxes label the same way the
+   * framed view does — 2026-12-12.** Without it these three labels were the
+   * only panel labels left in the app showing a location where the rest of it
+   * shows a number, which is exactly the inconsistency his homogenisation ask
+   * is about. Optional: omitted, every label falls back to the location, which
+   * is what all three did before this date.
+   */
+  panelNumberByName?: ReadonlyMap<string, string>,
 ) {
   const slot = box.slot;
   if (slot.type === "window" || slot.type === "door") {
@@ -712,8 +826,10 @@ function renderSimplifiedSlot(
     );
     const headerHeightFt = g.headerHeightIn / IN_PER_FT;
     const headerYFt = g.roTopZIn / IN_PER_FT;
-    const headerName = instances.find((i) => i.panelType === "header")?.name;
+    const headerInstance = instances.find((i) => i.panelType === "header");
+    const headerParts = headerInstance ? panelLabelParts([headerInstance], panelNumberByName) : undefined;
     const sillInstances = instances.filter((i) => i.panelType === "sill");
+    const sillParts = sillInstances.map((inst) => panelLabelParts([inst], panelNumberByName));
     let sillCursorFt = g.jackThicknessIn / IN_PER_FT;
     return (
       <>
@@ -722,7 +838,14 @@ function renderSimplifiedSlot(
           <meshStandardMaterial color={NAMED_PANEL_TYPE_COLORS.header} transparent opacity={0.6} />
         </mesh>
         <group position={[0, headerYFt, 0]}>
-          <WallPanelLabel text={showWraps ? undefined : headerName} widthFt={box.widthFt} heightFt={headerHeightFt} depthFt={box.depthFt} />
+          <WallPanelLabel
+            text={showWraps ? undefined : headerParts?.primary}
+            subText={headerParts?.secondary}
+            color={headerParts ? seriesLabelColor(headerParts.series).background : undefined}
+            widthFt={box.widthFt}
+            heightFt={headerHeightFt}
+            depthFt={box.depthFt}
+          />
           {showWraps && renderWallSkins(box.widthFt, headerHeightFt, box.depthFt, wrapSkins)}
         </group>
         {!isDoor &&
@@ -738,7 +861,9 @@ function renderSimplifiedSlot(
                   <meshStandardMaterial color={NAMED_PANEL_TYPE_COLORS.sill} transparent opacity={0.6} />
                 </mesh>
                 <WallPanelLabel
-                  text={showWraps ? undefined : sillInstances[i]?.name}
+                  text={showWraps ? undefined : sillParts[i]?.primary}
+                  subText={sillParts[i]?.secondary}
+                  color={sillParts[i] ? seriesLabelColor(sillParts[i]!.series).background : undefined}
                   widthFt={sillWidthFt}
                   heightFt={sillHeightFt}
                   depthFt={box.depthFt}
@@ -750,13 +875,21 @@ function renderSimplifiedSlot(
       </>
     );
   }
+  const slotParts = instances[0] ? panelLabelParts([instances[0]], panelNumberByName) : undefined;
   return (
     <>
       <mesh position={[box.widthFt / 2, box.heightFt / 2, box.depthFt / 2]}>
         <boxGeometry args={[box.widthFt, box.heightFt, box.depthFt]} />
         <meshStandardMaterial color={PANEL_TYPE_COLORS[slot.type]} transparent opacity={0.6} />
       </mesh>
-      <WallPanelLabel text={showWraps ? undefined : instances[0]?.name} widthFt={box.widthFt} heightFt={box.heightFt} depthFt={box.depthFt} />
+      <WallPanelLabel
+        text={showWraps ? undefined : slotParts?.primary}
+        subText={slotParts?.secondary}
+        color={slotParts ? seriesLabelColor(slotParts.series).background : undefined}
+        widthFt={box.widthFt}
+        heightFt={box.heightFt}
+        depthFt={box.depthFt}
+      />
       {showWraps && renderWallSkins(box.widthFt, box.heightFt, box.depthFt, wrapSkins)}
     </>
   );
@@ -3927,9 +4060,15 @@ export default function Building3DView({
                     members={members}
                     colorOverride={box.slot.type === "safety-gap" ? PANEL_TYPE_COLORS["safety-gap"] : undefined}
                   />
-                  <WallPanelLabel
+                  {/* ⚠ **The NUMBER, in its wall's compass colour, with the
+                      location under it — 2026-12-12.** See `panelLabelParts`;
+                      this used to print the number alone, because
+                      `combinedPanelLabel` returns one string and that string
+                      becomes the number as soon as the project has any. */}
+                  <NumberedPanelLabel
                     faces={["top"]}
-                    text={combinedPanelLabel(instancesForBox(groundInstancesBySlot, box), panelNumberByName)}
+                    instances={instancesForBox(groundInstancesBySlot, box)}
+                    panelNumberByName={panelNumberByName}
                     widthFt={box.widthFt}
                     heightFt={box.heightFt}
                     depthFt={box.depthFt}
@@ -3944,6 +4083,7 @@ export default function Building3DView({
                   instancesForBox(groundInstancesBySlot, box),
                   showWraps,
                   wrapSkins,
+                  panelNumberByName,
                 )
               ) : (
                 <mesh position={[box.widthFt / 2, box.heightFt / 2, box.depthFt / 2]}>
@@ -3991,9 +4131,15 @@ export default function Building3DView({
                     members={members}
                     colorOverride={box.slot.type === "safety-gap" ? PANEL_TYPE_COLORS["safety-gap"] : undefined}
                   />
-                  <WallPanelLabel
+                  {/* ⚠ **The NUMBER, in its wall's compass colour, with the
+                      location under it — 2026-12-12.** See `panelLabelParts`;
+                      this used to print the number alone, because
+                      `combinedPanelLabel` returns one string and that string
+                      becomes the number as soon as the project has any. */}
+                  <NumberedPanelLabel
                     faces={["top"]}
-                    text={combinedPanelLabel(instancesForBox(secondStoryInstancesBySlot, box), panelNumberByName)}
+                    instances={instancesForBox(secondStoryInstancesBySlot, box)}
+                    panelNumberByName={panelNumberByName}
                     widthFt={box.widthFt}
                     heightFt={box.heightFt}
                     depthFt={box.depthFt}
@@ -4008,6 +4154,7 @@ export default function Building3DView({
                   instancesForBox(secondStoryInstancesBySlot, box),
                   showWraps,
                   wrapSkins,
+                  panelNumberByName,
                 )
               ) : (
                 <mesh position={[box.widthFt / 2, box.heightFt / 2, box.depthFt / 2]}>

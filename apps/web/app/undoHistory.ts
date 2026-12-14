@@ -117,6 +117,15 @@ export const UNDO_CLASSIFICATION = {
   floorsEnabled: "document",
   roofEnabled: "document",
   foundationEnabled: "document",
+  /* ⚠ **"document", and the slots it rewrites are already "document" too** —
+     which is what makes one Ctrl+Z put back both the box and the openings it
+     parked. Marking this `"view"` would undo the checkbox and leave every
+     window suppressed, which is the worst of the three possible states. */
+  openingsEnabled: "document",
+  /* ⚠ "document", like the three switches beside it: excluding a wall changes
+     what the building IS — panels, price, weight, sheets — so it belongs in
+     undo with the footprint, not in transient view state. */
+  excludedWallIds: "document",
   wallRunStopsByWallId: "document",
   unbuiltOpeningsByStoryAndWallId: "document",
   /* Undoing a stop must put back the panels that stop removed, so the

@@ -104,6 +104,18 @@ const EXPECTED: Record<string, { calls: number; roof: RoofClass[]; why: string }
     why:
       "⚠ CLOSED BY U6, 2026-11-07, and it was NOT on the list of known bypasses. `insertBumpOut` renumbers every wall, so a gable profile keyed by the old ids is stale state rather than a roofline anybody shaped. ⚠ A second bump-out on an already-numeric plan can hand back the same ids for different walls, which is exactly why this re-derives unconditionally instead of asking the verdict.",
   },
+  handleAddInteriorWall: {
+    calls: 1,
+    roof: ["SEAM"],
+    why:
+      "⚠ NEW 2026-12-09, for Coventry's parallel cross-walls. Adding an interior wall does not touch the OUTLINE at all — no corner moves and no wall renumbers — so a hand-shaped roofline must survive it, which is the seam's own promise. ⚠ But the roof can still change, and should: a wall landing under the ridge becomes the ridge-bearing wall and takes the ridge beam away (`ridgeBearingWallFor`). That is the app's own rule applying to a new wall, not a second rule written in the handler.",
+  },
+  handleRemoveInteriorWall: {
+    calls: 1,
+    roof: ["SEAM"],
+    why:
+      "⚠ NEW 2026-12-09, and the mirror of the above for the same reason — removing the wall that was carrying the ridge has to give the ridge beam back, and the seam is what asks.",
+  },
   handleDragWall: {
     calls: 2,
     roof: ["SEAM", "REDERIVES"],

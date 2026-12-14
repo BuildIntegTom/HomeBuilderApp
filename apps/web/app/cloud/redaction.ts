@@ -144,6 +144,16 @@ export const MONEY_CLASSIFICATION = {
   floorsEnabled: "not-money",
   roofEnabled: "not-money",
   foundationEnabled: "not-money",
+  /* ⚠ **A SCOPE, NOT A PRICE** — the same reading the four above get. It
+     moves the total (a suppressed opening takes its spanning header's shop
+     item with it), but this map classifies what the VALUE IS, not what it
+     affects: a boolean saying whether this project sells windows is something
+     a client should see, and redacting it would hide the scope their own
+     quote was written against. */
+  openingsEnabled: "not-money",
+  /* A list of wall ids. It MOVES the price, but it is not itself a price, and
+     a client reading a redacted share needs to know which faces are theirs. */
+  excludedWallIds: "not-money",
   wallRunStopsByWallId: "not-money",
   // Smearforn Stage 3's opening memory: the window/door/column reservations a
   // wall's unbuilt span swallowed, held so un-stopping brings them back. A

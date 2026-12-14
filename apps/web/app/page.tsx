@@ -15,6 +15,11 @@ import {
   interiorWallSeries,
   wallFabricationLengthIn,
   tileInteriorWalls,
+  addInteriorWalls,
+  isInteriorWallPlanRefusal,
+  planInteriorWallSpans,
+  removeInteriorWall,
+  type InteriorWallSpanRequest,
   ringRoofGableBlockReason,
   ringRoofUniformSpanFt,
   roofBearingBands,
@@ -155,6 +160,16 @@ import {
   type Wall,
   type WallEnd,
   type WallRunStop,
+  builtPanelHeightInForSlot,
+  applyOpeningScopeToSlots,
+  beamPocketNoteForBand,
+  wallShearSegments,
+  segmentIsCarriedBelow,
+  formatBeamPocketNote,
+  isPartialScope,
+  FULL_PROJECT_SCOPE,
+  pruneExcludedWallIds,
+  type ProjectScope,
 } from "@building-integrity/geometry";
 import {
   computeAssemblyPerm,
@@ -207,6 +222,16 @@ import {
   type PlasterBinder,
   type PanelWeightBreakdown,
   type Season,
+  computeHoldDownPreSpec,
+  holdDownPreSpecNote,
+  HOLD_DOWN_ASPECT_ABSOLUTE_MAX,
+  HOLD_DOWN_ASPECT_STANDARD_MAX,
+  HOLD_DOWN_REFERENCE_SHEAR_LB,
+  OVERTURNING_DEAD_LOAD_FACTOR,
+  computePerpendicularBearing,
+  perpendicularBearingInputs,
+  SPF_FC_PERP_PSI,
+  SPF_NO2_FC_PSI,
 } from "@building-integrity/calc-engine";
 import {
   bomWidthMismatchWarning,
@@ -214,12 +239,15 @@ import {
   buildTip4urTimeCsv,
   EMPTY_PANEL_NUMBER_LEDGER,
   panelKey,
+  PANEL_NUMBER_BLOCKS,
   panelNumbering,
   panelNumberKeys,
   stampPanelNumbers,
   tip4urTimeExportProblems,
   tip4urTimePanels,
+  computeInstallPhaseByKey,
   computeInstallSequence,
+  type InstallPhase,
   type PanelNumberLedger,
   CSV_MIME_TYPE,
   DXF_MIME_TYPE,
@@ -480,7 +508,7 @@ import FloorCornerDetailDiagram from "./FloorCornerDetailDiagram";
 import BaleFoundationCrossSectionDiagram from "./BaleFoundationCrossSectionDiagram";
 import FloorJoistDiagram from "./FloorJoistDiagram";
 import FoundationCanvas from "./FoundationCanvas";
-import { allPanelInstances, type NamedPanelType, type PanelInstance } from "./panelInstances";
+import { allPanelInstances, instanceLookupKey, type NamedPanelType, type PanelInstance } from "./panelInstances";
 import { PanelContextMenu, type PanelContextMenuTarget } from "./PanelContextMenu";
 import PanelEditorBody from "./PanelEditorBody";
 
@@ -2568,6 +2596,14 @@ export default function LayoutEditor() {
   // it yet: it round-trips through save/load so the file format settles once
   // this week instead of twice. See WallRunStop's own doc comment.
   const [wallRunStopsByWallId, setWallRunStopsByWallId] = useState<Record<string, WallRunStop>>({});
+  /* The "add an interior wall" form — see `handleAddInteriorWall`. Held here
+     rather than in a child because the section is a handful of fields in the
+     settings panel, not a component. */
+  const [newInteriorWallAxis, setNewInteriorWallAxis] = useState<InteriorWallSpanRequest["axis"]>("y");
+  const [newInteriorWallAtFt, setNewInteriorWallAtFt] = useState(10);
+  const [newInteriorWallPartial, setNewInteriorWallPartial] = useState(false);
+  const [newInteriorWallFromFt, setNewInteriorWallFromFt] = useState(0);
+  const [newInteriorWallToFt, setNewInteriorWallToFt] = useState(10);
   // Smearforn Stage 3's run-stop opening memory (Tommy, 2026-09-29: **"Drop
   // them, and remember"**). An opening that falls inside a wall's unbuilt span
   // is NOT in that wall's slots — an unbuilt section of wall has no window in
@@ -3104,8 +3140,61 @@ export default function LayoutEditor() {
   // an existing saved file keeps its Foundation tab (the v24->v25 migration
   // defaults this key to `true`, never to this new-project default).
   const [foundationEnabled, setFoundationEnabled] = useState(false);
+  /**
+   * ⚠⚠ **IS THIS PROJECT SELLING WINDOWS AND DOORS? — his 2026-12-10 third
+   * switch, and the only one of the three that is new state.**
+   *
+   * > *"We are not selling any window or door packages, just walls and beam
+   * > boxes for this project. Things should be able to toggle on and off."*
+   *
+   * ⚠ **IT IS NOT A `ScopeBranch`**, deliberately. The other four own an
+   * editor tab each and one of them must stay checked
+   * (`isLastEnabledScopeBranch`); openings own no tab, and a building with no
+   * openings is a perfectly good building, so neither rule applies. Putting it
+   * in `ScopeOfWork` would have given it a vote on which tabs exist.
+   *
+   * ⚠ **ON by default**, because he said to keep the app's defaults as they
+   * are in the same message that asked for the switch.
+   *
+   * ⚠⚠ **TOGGLING IT REWRITES THE SLOTS — see `handleToggleOpenings`.** This
+   * is the one switch of the three that cannot be read at the takeoff,
+   * because `"window"` and `"door"` are read in 69 places with no chokepoint
+   * between them. The model changes instead, so all 69 are right without
+   * being asked.
+   */
+  const [openingsEnabled, setOpeningsEnabled] = useState(true);
+  /* ⚠ **WALLS DRAWN BUT NOT SUPPLIED** — 2026-12-11, for Coventry's two
+     long glass faces. A Set rather than a boolean because it names walls, but
+     otherwise this is the fourth switch and it travels with the other three.
+     See `ProjectScope.excludedWallIds`. */
+  const [excludedWallIds, setExcludedWallIds] = useState<ReadonlySet<string>>(new Set());
 
   const scopeOfWork: ScopeOfWork = { walls: wallsEnabled, foundation: foundationEnabled, floors: floorsEnabled, roof: roofEnabled };
+
+  /* ⚠ **ONE VALUE FOR WHAT THIS PROJECT SELLS**, derived from the three
+     switches rather than held beside them — the same shape as `scopeOfWork`
+     above. Two of the three already existed as the Panelizer keyhole; what
+     was new on 2026-12-10 is that they now reach the takeoffs and the price.
+     See `ProjectScope` in `@building-integrity/geometry`.
+
+     ⚠ **`useMemo`, unlike `scopeOfWork` beside it, and the lint gate is what
+     said so.** A fresh object literal every render is harmless while nothing
+     memoizes on it — which is `scopeOfWork`'s case — but `scopeExclusionNote`
+     depends on this one, so a new identity each render rebuilt that whole
+     string on every keystroke anywhere in the app. Caught as a real
+     `exhaustive-deps` finding against HEAD's own 123, not guessed at. */
+  const projectScope = useMemo<ProjectScope>(
+    () => ({
+      floorPanels: floorsEnabled,
+      roofPanels: roofEnabled,
+      openings: openingsEnabled,
+      /* ⚠ Absent, not an empty array, when nothing is excluded — so a project
+         that has never touched this control saves exactly as it always did.
+         `setWallInScope` keeps that invariant and there is a test on it. */
+      ...(excludedWallIds.size > 0 ? { excludedWallIds: [...excludedWallIds].sort() } : {}),
+    }),
+    [floorsEnabled, roofEnabled, openingsEnabled, excludedWallIds],
+  );
 
   const enabledEditorTabs = useMemo(() => {
     const tabs: EditorTab[] = [];
@@ -3462,6 +3551,11 @@ export default function LayoutEditor() {
       floorsEnabled,
       roofEnabled,
       foundationEnabled,
+      openingsEnabled,
+      /* ⚠ An ARRAY, sorted, and omitted entirely when nothing is excluded —
+         a Set does not survive JSON and an empty array would make every old
+         project's file differ from a new one's for no reason. */
+      excludedWallIds: excludedWallIds.size > 0 ? [...excludedWallIds].sort() : undefined,
       wallRunStopsByWallId,
       unbuiltOpeningsByStoryAndWallId: prunedOpeningMemory,
       // Stage 4d: the panels each run stop set aside. Document state — a
@@ -3714,6 +3808,32 @@ export default function LayoutEditor() {
     // `true` — see its own v24->v25 note. The `?? true` here is the same
     // answer for the one other caller (a state object built by hand).
     setFoundationEnabled(s.foundationEnabled ?? true);
+    /* ⚠ **`?? true` — absent means FULL SCOPE**, which is what every file
+       saved before 2026-12-10 meant. The other direction would reinterpret
+       every stored building as one with no openings for sale.
+       ⚠ And it is `setOpeningsEnabled`, NOT `handleToggleOpenings`: the slots
+       loaded from the file already carry whatever suppression they were saved
+       with, so running the rewrite here would park the openings of a project
+       that was saved with the box CHECKED. The flag follows the slots on
+       load; the handler is for when a human moves the box. */
+    setOpeningsEnabled(s.openingsEnabled ?? true);
+    /* ⚠ Absent means every wall is in scope, so every project saved before
+       2026-12-11 still means what it meant.
+
+       ⚠ **PRUNED AGAINST THE FILE'S OWN FOOTPRINT.** An id that names no
+       wall in the project being opened is dropped here rather than carried,
+       because `nextHandPlacedInteriorWallId` hands out the next FREE id — so
+       a stale `IW1` would silently un-price the next interior wall somebody
+       draws. Removing a wall in-session clears its flag at the remove
+       handler; this is the same guard for a file that arrives inconsistent. */
+    setExcludedWallIds(
+      new Set(
+        pruneExcludedWallIds({ ...FULL_PROJECT_SCOPE, excludedWallIds: s.excludedWallIds ?? [] }, [
+          ...(s.footprint?.walls ?? []).map((w) => w.id),
+          ...(s.footprint?.interiorWalls ?? []).map((w) => w.id),
+        ]).excludedWallIds ?? [],
+      ),
+    );
     setWallRunStopsByWallId(s.wallRunStopsByWallId ?? {});
     // Stage 3's optional opening memory — a file saved before it existed
     // simply withheld nothing, which is today's behaviour exactly. Normalized
@@ -4395,7 +4515,14 @@ export default function LayoutEditor() {
   // default door on an East/South/West-facing wall. See retile.ts's own
   // `seedDefaultOpenings` doc comment for why this only ever affects a
   // wall with no prior slots to preserve.
-  const openingSeed: OpeningSeed = { windowWidthsIn: seedWindowWidthsIn.value };
+  /* ⚠⚠ **AND THE SEEDER IS GATED ON SCOPE TOO — the half that is easy to
+     forget.** Parking the openings a building already has does nothing about
+     the ones this seeder creates: it puts a fresh window and door on every
+     NEWLY TILED wall, so a resize, a redraw, a wall split or a template load
+     would hand the project back the glazing it had just been told it is not
+     selling. His own 2026-12-09 lesson, from a shrink that rebuilt the
+     windows and nothing else: *a resize is not a stop.* */
+  const openingSeed: OpeningSeed = { windowWidthsIn: seedWindowWidthsIn.value, seedOpenings: openingsEnabled };
   // Stage 3's run stops ride along on all three wrappers, defaulting to the
   // live `wallRunStopsByWallId`. The explicit override exists because React
   // state is not readable back in the same tick: the handful of paths that
@@ -5728,6 +5855,43 @@ export default function LayoutEditor() {
       setBaseWallSlots(updater);
     } else {
       setSecondStory((prev) => (prev ? { ...prev, wallSlots: updater(prev.wallSlots) } : prev));
+    }
+  };
+
+  /**
+   * ⚠⚠ **THE OPENINGS SCOPE SWITCH, which changes the MODEL rather than
+   * being read by it — his 2026-12-10 ask.**
+   *
+   * > *"We are not selling any window or door packages ... when they are
+   * > toggled off, they should not be included in any count nor shown in the
+   * > model nor shop drawings etc."*
+   *
+   * Every window and door becomes a `standard` panel of **exactly the same
+   * width**, with its original self parked in `slot.suppressedOpening` so
+   * checking the box again restores it field for field. Nothing else in the
+   * app has to know: the price, the panel counts, the weight, the 3D view,
+   * the Review Log, the shop packet and every export are right because the
+   * building genuinely has no opening in it.
+   *
+   * ⚠ **This is why it is not a flag threaded to readers.** Measured
+   * 2026-12-10: `"window"` and `"door"` are read in **69 places** across 8
+   * app files and 14 package files, with no chokepoint. Sixty-nine edits that
+   * `tsc` cannot check for completeness is the `3d-member-layer-switches`
+   * failure — "thirteen call sites is the failure that hides" — at five times
+   * the size. Two call sites that cannot drift beats sixty-nine that can.
+   *
+   * ⚠ **BOTH STORIES**, because a second storey's walls carry their own
+   * slots; a switch that reached the ground floor only would have looked like
+   * it worked on every single-storey building, which is most of them.
+   */
+  const handleToggleOpenings = (enabled: boolean) => {
+    setOpeningsEnabled(enabled);
+    for (const story of ["ground", "second"] as const) {
+      setWallSlotsForStory(story, (prev) => {
+        const next: Record<string, PanelSlot[]> = {};
+        for (const [wallId, slots] of Object.entries(prev)) next[wallId] = applyOpeningScopeToSlots(slots, enabled);
+        return next;
+      });
     }
   };
 
@@ -7629,6 +7793,85 @@ export default function LayoutEditor() {
     resizeBuildingBoxFt(next);
   };
 
+  /**
+   * ⚠ **PLACING AN INTERIOR WALL BY HAND — 2026-12-09, for Coventry.**
+   *
+   * > *"Is it possible to draw this straw panel request in the app? There are
+   * > a bunch of parrelel walls."* — Tommy, 2026-12-09
+   *
+   * Everything an interior wall needs downstream has worked since B34 — it is
+   * tiled, priced, numbered after the outline, given its own shop sheets,
+   * drawn in 2D and 3D, carried through every export, and has its own
+   * Elevation tab. **The only thing that could ever make one was the Multiplex
+   * template.** This is the general maker.
+   *
+   * ⚠ **It goes through `applyShapeChange` like every other footprint edit**,
+   * which is what tiles the new wall (`tileInteriorWalls` reads the WHOLE
+   * list, so one call tiles the newcomer and leaves its neighbours alone) and
+   * what lets the roof follow the shape — a wall landing under the ridge
+   * becomes the ridge-bearing wall by the app's own rule, rather than by a
+   * second rule written here.
+   */
+  const handleAddInteriorWall = (request: InteriorWallSpanRequest): boolean => {
+    if (!footprint) return false;
+    const plan = planInteriorWallSpans(footprint, thicknessIn, request, thicknessIn);
+    if (isInteriorWallPlanRefusal(plan)) {
+      setPanelPlacementNotice(plan.message);
+      return false;
+    }
+    const fp = addInteriorWalls(footprint, plan.spans);
+    if (!applyShapeChange(footprint, fp, primaryCornerIds)) return false;
+    setFootprint(fp);
+    if (plan.spans.length > 1) {
+      /* ⚠ Said out loud: one line across a notched building is SEVERAL walls,
+         and a user who typed one number and got three panels' worth of parts
+         should be told why rather than left to count them. */
+      setPanelPlacementNotice(
+        `That line crosses the building in ${plan.spans.length} places, so it was built as ${plan.spans.length} separate walls.`,
+      );
+    }
+    return true;
+  };
+
+  /** ⚠ The shape is only half of it: the wall's run stops and its bond beams
+   *  are keyed by its id in maps that outlive the wall, and a later wall
+   *  reusing that id would inherit them. Its PANELS need no clearing — they
+   *  are re-derived from the footprint by `tileInteriorWalls`. */
+  const handleRemoveInteriorWall = (wallId: string) => {
+    if (!footprint) return;
+    const fp = removeInteriorWall(footprint, wallId);
+    if (fp === footprint) return;
+    if (!applyShapeChange(footprint, fp, primaryCornerIds)) return;
+    setFootprint(fp);
+    setWallRunStopsByWallId((was) => {
+      if (!(wallId in was)) return was;
+      const next = { ...was };
+      delete next[wallId];
+      return next;
+    });
+    setMidWallBeamsByStoryAndWallId((was) => {
+      if (!(wallId in was.ground) && !(wallId in was.second)) return was;
+      const strip = (m: Record<string, MidWallBeam[]>) => {
+        const next = { ...m };
+        delete next[wallId];
+        return next;
+      };
+      return { ground: strip(was.ground), second: strip(was.second) };
+    });
+    /* ⚠ **The scope flag is one of the id-keyed maps this comment warns
+       about, and it is the one that moves MONEY** — a later wall reusing
+       `IW1` would be silently left out of the price with its box unticked.
+       `nextHandPlacedInteriorWallId` hands out the next FREE id, so reuse is
+       not hypothetical: delete IW1, add a wall, and it is IW1 again. */
+    setExcludedWallIds((was) => {
+      if (!was.has(wallId)) return was;
+      const next = new Set(was);
+      next.delete(wallId);
+      return next;
+    });
+    if (elevationViewWallId === wallId) setElevationViewWallId(null);
+  };
+
   // Editing one wall's length resizes the whole shape so the parallel wall
   // changes to match. Rectangle: AB/CD share the width, BC/DA share the
   // depth (opposite walls are always equal). Octagon: "01"/"45" are the
@@ -8395,7 +8638,13 @@ export default function LayoutEditor() {
     let totalIn = 0;
     for (const story of stories) {
       const beams = midWallBeamsByStoryAndWallId[story.id];
-      for (const wall of footprint.walls) {
+      /* ⚠ **AND THE INTERIOR WALLS — 2026-12-09.** This walked the outline
+         alone, so a bond beam on a dividing wall contributed no length here
+         and none to the fabrication groups below: the Elevation view drew a
+         beam nothing in the shop was ever asked to build. Coventry's ring
+         beam crosses every cross-wall in the building, so the half that was
+         missing is most of it. Only `.id` is read of either type. */
+      for (const wall of [...footprint.walls, ...(footprint.interiorWalls ?? [])]) {
         const wallBeams = beams[wall.id];
         if (!wallBeams || wallBeams.length === 0) continue;
         const offsetsIn = (story.wallSlots[wall.id] ?? []).reduce<number[]>(
@@ -9652,6 +9901,11 @@ export default function LayoutEditor() {
         let weightKg = 0;
         let weightLb = 0;
         for (const [wallId, slots] of Object.entries(story.wallSlots)) {
+          /* ⚠ Out of scope: drawn, not supplied. See `ProjectScope.excludedWallIds`.
+             This sum reads SLOTS, so the `allPanelInstances` skip does not
+             reach it — measured in the browser 2026-12-11, when excluding a
+             wall moved the panel count and left the price unchanged. */
+          if (excludedWallIds.has(wallId)) continue;
           const heightIn = bearingTopInFor(storyIndex, wallId) ?? story.wallHeightFt * 12;
           const widthIn = slots
             .filter((sl) => WALL_PANEL_SLOT_TYPES.has(sl.type) && sl.type !== "safety-gap")
@@ -9665,7 +9919,7 @@ export default function LayoutEditor() {
       },
       { weightKg: 0, weightLb: 0 },
     );
-  }, [stories, thicknessIn, densityLbFt3, roofBearingModel]);
+  }, [stories, thicknessIn, densityLbFt3, roofBearingModel, excludedWallIds]);
 
 
   /**
@@ -9748,8 +10002,31 @@ export default function LayoutEditor() {
       wallSlotsByWallId: overlayWallSlots,
       primaryCornerIds,
       leastAccessibleCorner,
+      /* ⚠⚠ **THE SCOPE-OF-WORK CHECKBOXES REACH THE TAKEOFF AT LAST —
+         2026-12-10, and until today they did not.**
+
+         > *"We can quote floors and roofs, just when they are toggled off,
+         > they should not be included in any count nor shown in the model nor
+         > shop drawings etc."* — Tommy
+
+         `floorsEnabled` and `roofEnabled` have gated the editor tabs, the 3D
+         decks and the floor documents since the keyhole shipped. They never
+         gated THIS, which is the one function every panel count, price,
+         weight, carbon figure, shop sheet and export is downstream of — so
+         unchecking Roof took the roof out of the picture and left every roof
+         panel in the quote. Measured on the Tiny House before this line
+         existed: 361.2 sq ft of roof coverage still billed with the roof
+         switched off.
+
+         ⚠ These are the SCOPE checkboxes, not the 3D layer switches beside
+         the view. Those are visibility and mean the opposite — a hidden board
+         is still fabricated, shipped and billed. `showFloorDeck3D` is ANDed
+         with `floorsEnabled` at the view, which is why the two can sit on one
+         screen without being the same thing. */
+      includeFloorPanels: floorsEnabled,
+      includeRoofPanels: roofEnabled,
     }),
-    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableRowsCloseOverRoof, roofCutToFootprint, ringRoofPitchIn12, overlayWallSlots, primaryCornerIds, leastAccessibleCorner],
+    [footprint, thicknessIn, standardWidthIn, roofFormFromProfile, roofTrussLayoutContext, gableEaveHeightIn, gableRowsCloseOverRoof, roofCutToFootprint, ringRoofPitchIn12, overlayWallSlots, primaryCornerIds, leastAccessibleCorner, floorsEnabled, roofEnabled],
   );
 
   const deckPanelTakeoff = useMemo(() => computeDeckPanelTakeoff(deckPanelTakeoffInput), [deckPanelTakeoffInput]);
@@ -9846,6 +10123,10 @@ export default function LayoutEditor() {
       return (
         sum +
         Object.entries(story.wallSlots)
+          /* ⚠ Out of scope: drawn, not supplied. A SLOT-level sum, so the
+             `allPanelInstances` skip does not reach it — see the note at the
+             straw-weight sum above. */
+          .filter(([wallId]) => !excludedWallIds.has(wallId))
           .flatMap(([wallId, slots]) =>
             slots.map((sl, slotIndex) => ({
               slot: sl,
@@ -9877,7 +10158,7 @@ export default function LayoutEditor() {
           }, 0)
       );
     }, 0);
-  }, [stories, thicknessIn, includeNailer, girtStyle, defaultBracePattern, defaultBracedMirrored, roofBearingModel, wallSeamStudXs]);
+  }, [stories, thicknessIn, includeNailer, girtStyle, defaultBracePattern, defaultBracedMirrored, roofBearingModel, wallSeamStudXs, excludedWallIds]);
   // The project's own total weight is assembled further down, right after
   // the spanning-header fabrication groups it now also has to include — see
   // `totalWeightKg` there.
@@ -10098,8 +10379,15 @@ export default function LayoutEditor() {
         depthIn: thicknessIn,
         roofPitchIn12: deckPanelTakeoffInput.roofPitchIn12,
         outerEaveHeightFt: deckPanelTakeoffInput.roofEaveHeightFt,
+        /* ⚠⚠ **THE SECOND HALF OF THE ROOF SWITCH.** A courtyard ring's roof
+           is this takeoff, not the deck one — the deck refuses a ring
+           outright — so gating only `deckPanelTakeoffInput` would switch the
+           roof off everywhere except the one shape where it is a whole
+           separate fan of tapered panels. Read from the same `roofEnabled`
+           the line above reads, so there is one answer rather than two. */
+        includeRoofPanels: roofEnabled,
       }),
-    [footprint, thicknessIn, deckPanelTakeoffInput],
+    [footprint, thicknessIn, deckPanelTakeoffInput, roofEnabled],
   );
 
   /**
@@ -10241,6 +10529,7 @@ export default function LayoutEditor() {
                are the floor deck's and the roof's, and a second story's own
                floor is not panelised by this app yet. See `wallSeamStudXs`. */
             wallSeamStudXs,
+            excludedWallIds,
           )
         : [],
     [
@@ -10255,6 +10544,7 @@ export default function LayoutEditor() {
       gableEaveHeightIn,
       groundInteriorBearingWalls,
       wallSeamStudXs,
+      excludedWallIds,
     ],
   );
 
@@ -10282,9 +10572,36 @@ export default function LayoutEditor() {
             undefined,
             undefined,
             secondStoryInteriorBearingWalls,
+            /* ⚠ `seamStudXsByWallId` stays omitted, as it always has been.
+               The scope exclusion does NOT — a wall out of scope is out of
+               scope on every storey, or the upper floor would quietly bill
+               the face the ground floor just refused. */
+            undefined,
+            excludedWallIds,
           )
+            /* ⚠⚠ **THE ONE PLACE A STOREY IS STAMPED ONTO AN INSTANCE —
+               2026-12-12.** `allPanelInstances` counts its name series per
+               CALL, so this list has an `N3` and so does the ground's. Every
+               by-name map in the app (the panel number, the compass colour,
+               the install position) and `panelKey` itself need to tell them
+               apart; see `instanceLookupKey` and `PanelInstance.storyIndex`.
+
+               ⚠ A map rather than a thirteenth positional argument to
+               `allPanelInstances`, which has no business knowing which storey
+               it is being called for — and the ground's list stays untagged,
+               so `?? 0` keeps every pre-existing key byte-identical and no
+               stored panel-number ledger reissues. */
+            .map((inst) => ({ ...inst, storyIndex: 1 }))
         : [],
-    [footprint, secondStory, standardWidthIn, jackStudConfig, secondStoryBandGeometryByWallId, secondStoryInteriorBearingWalls],
+    [
+      footprint,
+      secondStory,
+      standardWidthIn,
+      jackStudConfig,
+      secondStoryBandGeometryByWallId,
+      secondStoryInteriorBearingWalls,
+      excludedWallIds,
+    ],
   );
 
   /** A panel's own name at a given wall+slot, per story — the lookup both
@@ -10334,6 +10651,72 @@ export default function LayoutEditor() {
     }
     return { locationByHeaderName, spannedNamesByHeaderName, headerAboveByPanel };
   }, [resolvedSpanningHeaders, allInstances, secondStoryAllInstances]);
+
+  /**
+   * ⚠⚠ **WHERE A MID-WALL BEAM LANDS ON A PANEL, BY PANEL NAME — his
+   * 2026-12-10 answer, D2.**
+   *
+   * > *"as long as the area of the beam is clearly noted it's dimensions and
+   * > placement."* — Tommy
+   *
+   * Asked how far to take it he chose **note only, keep the bands**: the cut
+   * is made on site with a chainsaw, so what the shop packet owes a crew is
+   * four numbers, not a drawn void. And asked where the studs under each LVL
+   * go he chose **the panel edges only** — which measurement then showed is
+   * already what every panel has (`stud_corner_1`..`_4`, one per wythe at
+   * each edge), so the bearing form adds no wood at all. Both halves of D2
+   * come down to this sentence appearing on the right sheets.
+   *
+   * ⚠ **Keyed by panel NAME, riding the same `inst.note` channel the
+   * spanning-header cross-reference uses.** A sheet covers every panel that
+   * is physically identical, so a per-sheet note would be wrong the moment
+   * two copies of one panel sat under beams at different heights; the note
+   * belongs to the placed copy, which is exactly what `inst.note` is for.
+   *
+   * ⚠ **Both storeys**, read from each one's own band geometry — a second
+   * storey's beams are not the ground floor's, and a note taken from the
+   * wrong storey would be plausible and wrong.
+   */
+  const beamPocketNoteByPanel = useMemo(() => {
+    const byPanel = new Map<string, string>();
+    for (const [instances, bandsByWallId] of [
+      [allInstances, groundBandGeometryByWallId],
+      [secondStoryAllInstances, secondStoryBandGeometryByWallId],
+    ] as const) {
+      for (const inst of instances) {
+        /* ⚠⚠ **A SAFETY GAP IS NOT A PANEL AND CARRIES NOTHING** — his
+           2026-11-14 *"simply doesn't count as a panel"*. It is a 3/4in
+           spacer: it has no corner studs to bear a beam and nobody takes a
+           chainsaw to three quarters of an inch. The first build put the full
+           pocket note on one (`S5`, "the full 3/4in width of this panel"),
+           which was found by reading the shop sheet — no test could see it,
+           because the note itself was correct and only its ADDRESSEE was
+           wrong. */
+        if (inst.panelType === "safety-gap" || inst.isSafetyGap === true) continue;
+        const bands = bandsByWallId[inst.wallId];
+        if (bands === undefined || bands.length === 0) continue;
+        /* ⚠ A slot with no beam over it renders as ONE unbanded instance and
+           carries no `midWallBandIndex` — that is band 0, the panel on the
+           floor, not "unknown". */
+        const note = beamPocketNoteForBand(
+          inst.slotIndexInWall,
+          inst.midWallBandIndex ?? 0,
+          inst.widthIn,
+          thicknessIn,
+          bands,
+        );
+        if (note === null) continue;
+        byPanel.set(inst.name, formatBeamPocketNote(note).join(" "));
+      }
+    }
+    return byPanel;
+  }, [
+    allInstances,
+    secondStoryAllInstances,
+    groundBandGeometryByWallId,
+    secondStoryBandGeometryByWallId,
+    thicknessIn,
+  ]);
 
   /** Header names by wall+story, for the elevation to label its own band
    * with. Keyed by the header's own id, so nothing has to re-derive the
@@ -11613,11 +11996,45 @@ export default function LayoutEditor() {
     return volumeM3 * densityLbFt3 * LB_FT3_TO_KG_M3;
   };
 
-  const shopDrawings = useMemo(
+  /**
+   * ⚠⚠ **EVERY STOREY'S PANELS, ONE PER ENTRY, GROUND FIRST — widened from
+   * a ground-only list on 2026-12-11.**
+   *
+   * ⚠ **Measured first, because the gap it opens is large and silent.** On a
+   * 36 x 36 Duplex, pressing *Add Second Story* took the building from **220
+   * panels to 292** (99 wall → 160) and the price from **$166,460 to
+   * $227,068** — while **Export CSV went from 75 groups to 66.** Sixty-one
+   * new wall panels, sixty thousand dollars, and not one new drawing: this
+   * memo read `allInstances`, which is the GROUND storey's list, and
+   * `panelSheets`, `exportableAssemblies`, `panelNumbers` and
+   * `installSequence` all hang off it.
+   *
+   * ⚠ **The shape is deliberate: a LIST, with `shopDrawings` kept as its
+   * first entry.** Everything downstream still reads exactly what it read
+   * before, so this entry is enabling work rather than a behaviour change —
+   * what it buys today is a per-storey WEIGHT, which the hold-down pre-spec
+   * needs and could not have (see `holdDownPreSpecReviewEntries`, whose
+   * ground-storey-only guard existed precisely because this list carried no
+   * storey). Pointing the sheets at every entry is its own stride, and it
+   * needs a decision about what a second storey's panels are CALLED — today
+   * both storeys name their panels `N1`, `N2`, … from the same series.
+   *
+   * ⚠ The second storey has no gable tiles and no seam studs by
+   * construction (`secondStoryAllInstances` passes neither), so the gable
+   * and `gableEaveHeightIn` branches below simply never fire for it. Its
+   * wall height is its OWN, which is the one value that genuinely differs.
+   */
+  const shopDrawingsByStory = useMemo(
     () =>
+      [
+        { storyInstances: allInstances, storyWallHeightIn: wallHeightFt * 12 },
+        ...(secondStory === null
+          ? []
+          : [{ storyInstances: secondStoryAllInstances, storyWallHeightIn: secondStory.wallHeightFt * 12 }]),
+      ].map(({ storyInstances, storyWallHeightIn }) =>
       SHOP_DRAWING_PANEL_TYPES.map(({ namedTypes, panelTypeId }) => {
         const panelType = panelTypes.find((p) => p.id === panelTypeId)!;
-        const instances = allInstances
+        const instances = storyInstances
           .filter((inst) => namedTypes.includes(inst.panelType))
           .map((inst) => ({
             ...inst,
@@ -11706,7 +12123,7 @@ export default function LayoutEditor() {
                       (inst.includeSillOnBigHeader === true ? sillDefaultHeightIn.value : 0)
                     : panelTypeId === "gable"
                       ? gableLocalTallerHeightIn(inst.leftEdgeHeightIn, inst.rightEdgeHeightIn, inst.sourceSlotType, gableEaveHeightIn)
-                      : (inst.heightOverrideIn ?? wallHeightFt * 12),
+                      : (inst.heightOverrideIn ?? storyWallHeightIn),
               densityKgM3: densityLbFt3 * LB_FT3_TO_KG_M3,
               woodWeightKg: woodWeightKgFor(
                 panelTypeId,
@@ -11744,8 +12161,11 @@ export default function LayoutEditor() {
           }));
         return { panelType, instances };
       }),
+      ),
     [
       allInstances,
+      secondStory,
+      secondStoryAllInstances,
       thicknessIn,
       wallHeightFt,
       densityLbFt3,
@@ -11761,6 +12181,13 @@ export default function LayoutEditor() {
       jackStudConfig,
     ],
   );
+
+  /** The GROUND storey's shop drawings — byte-for-byte what this const held
+   *  before `shopDrawingsByStory` existed, and still what every sheet, price,
+   *  export, number and install order reads. Not a memo of its own: indexing
+   *  a memoised array is referentially stable for exactly as long as the
+   *  array is, which is what every dependent dep array needs. */
+  const shopDrawings = shopDrawingsByStory[0]!;
 
   // Per-fastener-type project totals (Tommy: "do a full check on what
   // might not be on this but should be" / "flesh out the fasteners section
@@ -11818,7 +12245,14 @@ export default function LayoutEditor() {
         }
       }
     };
-    for (const { panelType, instances } of shopDrawings) {
+    /* ⚠⚠ **EVERY STOREY — 2026-12-12. This table was short by every panel
+       above the ground floor.** It read `shopDrawings`, the ground storey's
+       list, so a two-storey building's purchase list under-ordered screws and
+       nails by the whole upper floor. Same gap as the sheets' own, found the
+       same way, and it moves a printed total — which is said out loud rather
+       than slipped in, because this file's own convention is that a moved
+       total is Tommy's to see coming. */
+    for (const { panelType, instances } of shopDrawingsByStory.flat()) {
       for (const inst of instances) {
         const members = membersForPanelTypeId(
           panelType.id,
@@ -11899,7 +12333,7 @@ export default function LayoutEditor() {
     /* B33 — `membersForPanelTypeId` reads it for a Big Header's jack studs,
        and this memo counts those studs' real screws. */
   }, [
-    shopDrawings,
+    shopDrawingsByStory,
     shippingJackStudRefs,
     crossTiltFabricationGroups,
     jackStudConfig,
@@ -12119,6 +12553,20 @@ export default function LayoutEditor() {
   // genuinely different fabricated parts, the same reason two braced panels of
   // one width but different patterns do not merge.
   const panelFabricationGroups = useMemo(() => {
+    /* ⚠⚠ **A STOREY HEIGHT IS NOT A WALL HEIGHT — the same family of defect
+       the hold-down sheet hit on 2026-12-11, one storey up.**
+
+       Every height in this memo used to read `wallHeightFt * 12`, which is the
+       GROUND storey's. That was correct for exactly as long as this memo only
+       saw ground-storey instances. The moment the upper storey arrived, a
+       second-storey standard panel on a building whose storeys differ in
+       height would have been SHEETED and GROUPED at the ground's height —
+       grouped with the ground's panels, in fact, so one sheet would have
+       claimed to cover two different parts and a shop would have cut the wrong
+       one. `heightOverrideIn` does not cover it: it is set only where a
+       Mid-Wall Bond Beam has banded the wall. */
+    const storyWallHeightInFor = (inst: PanelInstance): number =>
+      (stories[inst.storyIndex ?? 0]?.wallHeightFt ?? wallHeightFt) * 12;
     const resolvedSillHeightInFor = (inst: PanelInstance) => inst.sillHeightIn ?? sillDefaultHeightIn.value;
     const resolvedWindowHeightInFor = (inst: PanelInstance) => inst.windowHeightIn ?? standardWindowHeightDefaultIn.value;
     const panelHeightInFor = (panelTypeId: string, inst: PanelInstance): number => {
@@ -12127,7 +12575,7 @@ export default function LayoutEditor() {
         return inst.sourceSlotType === "door"
           ? doorHeaderHeightIn
           : computeHeaderHeightIn(
-              inst.heightOverrideIn ?? wallHeightFt * 12,
+              inst.heightOverrideIn ?? storyWallHeightInFor(inst),
               resolvedSillHeightInFor(inst) + resolvedWindowHeightInFor(inst),
             );
       }
@@ -12167,7 +12615,7 @@ export default function LayoutEditor() {
           ) - gableEaveHeightIn
         );
       }
-      return inst.heightOverrideIn ?? wallHeightFt * 12;
+      return inst.heightOverrideIn ?? storyWallHeightInFor(inst);
     };
     const panelWidthInFor = (panelTypeId: string, inst: PanelInstance): number =>
       panelTypeId === "safety-gap" ? safetyGapSheetThicknessIn(inst.widthIn) : inst.widthIn;
@@ -12330,7 +12778,36 @@ export default function LayoutEditor() {
       return parts.join("|");
     };
 
-    return shopDrawings
+    /* ⚠⚠ **EVERY STOREY'S PANELS, MERGED PER TYPE BEFORE GROUPING —
+       2026-12-12. This memo read the GROUND storey alone for its whole life.**
+
+       Measured first, because the gap was large and silent: a 36 x 36 Duplex
+       gained **61 wall panels and $60,607** when a second storey was added,
+       and **Export CSV went DOWN, 75 groups to 66.** Sixty-one panels with no
+       drawing, no number, no cut list and no row in the crew export.
+
+       ⚠ **MERGED PER TYPE, not concatenated per storey**, and the difference
+       is a packet twice the size it should be. Each `shopDrawingsByStory`
+       entry is the same `SHOP_DRAWING_PANEL_TYPES` list in the same order, so
+       mapping over them one at a time would build a SEPARATE group map for
+       each storey and emit two "Standard Panel 48in" sheets for one part. A
+       fabrication sheet covers every panel that is physically identical
+       wherever it stands — that grouping is what keeps a Tiny House at a dozen
+       sheets instead of 74 (see `fabricationSheetIdentity`), and a panel does
+       not become a different part by being one floor higher. Where the storeys
+       genuinely differ, `groupKeyFor` already splits them: it reads the
+       height, and `storyWallHeightInFor` above now gives the real one.
+
+       ⚠ Zipped by INDEX rather than looked up by `panelType.id`, because that
+       is the invariant that makes this safe — every entry is built from the
+       same constant array — and an index mismatch would throw here rather
+       than silently dropping a type. */
+    const everyStoreyByType = shopDrawings.map((entry, typeIndex) => ({
+      panelType: entry.panelType,
+      instances: shopDrawingsByStory.flatMap((story) => story[typeIndex]!.instances),
+    }));
+
+    return everyStoreyByType
       .filter(({ panelType }) => panelType.id !== "jack-stud")
       .flatMap(({ panelType, instances }) => {
         const groups = new Map<string, typeof instances>();
@@ -12407,13 +12884,29 @@ export default function LayoutEditor() {
               // name carries no direction and a shop reading this sheet cannot
               // see that one.
               const headerAbove = spanningHeaderCrossReference.headerAboveByPanel.get(inst.name);
+              /* ⚠ **D2's beam pocket note, on the placed copy rather than the
+                 sheet.** Joined to the header note rather than replacing it:
+                 a panel can be both under a spanning header and under a ring
+                 beam, and a crew that is told only one of the two is being
+                 handed half a drawing. */
+              const beamPocket = beamPocketNoteByPanel.get(inst.name);
+              const instNote = [headerAbove ? `Header above: ${headerAbove}.` : "", beamPocket ?? ""]
+                .filter((part) => part !== "")
+                .join(" ");
               return {
                 /* ⚠ The user's own name goes BESIDE the series name, never in
                    place of it — a shop finds the panel on the drawing by
                    `N3`, and `inst.panelName` is what somebody called it. */
                 name: inst.panelName === undefined ? inst.name : `${inst.name} — ${inst.panelName}`,
+                /* ⚠⚠ **THE STOREY TRAVELS WITH THE COPY, and without it one
+                   sheet's two `N3`s would take one panel number.** This is the
+                   field `toExportableAssemblies` turns into
+                   `instanceStoryIndices`, which is half of `panelKey` now —
+                   see `assemblyPanelKeys`. It is also what a reader needs: a
+                   sheet covering both floors lists `N3` twice otherwise. */
+                storyIndex: inst.storyIndex ?? 0,
                 isSafetyOctCorner: inst.panelType === "safety-oct-corner",
-                ...(headerAbove ? { note: `Header above: ${headerAbove}.` } : {}),
+                ...(instNote !== "" ? { note: instNote } : {}),
               };
             }),
           };
@@ -12432,6 +12925,11 @@ export default function LayoutEditor() {
     // 3's review found was exactly this shape, one dependency short.
   }, [
     shopDrawings,
+    /* ⚠ Added 2026-12-12 — this memo now merges every storey's panels into one
+       set of sheets, and `storyWallHeightInFor` reads each storey's own
+       height off `stories`. */
+    shopDrawingsByStory,
+    stories,
     thicknessIn,
     wallHeightFt,
     includeNailer,
@@ -12440,6 +12938,7 @@ export default function LayoutEditor() {
     doorHeaderHeightIn,
     sillHeightIn,
     spanningHeaderCrossReference,
+    beamPocketNoteByPanel,
     /* B25's name carries the height and width in the current units, so the
        unit toggle has to re-derive it — otherwise a metric project reads
        `8' Super Carrot 48"` on every sheet. */
@@ -13081,12 +13580,18 @@ export default function LayoutEditor() {
       string,
       { kind: MidWallBeamKind; sizeId?: BoxBeamSizeId; bigHeaderBeamHeightIn?: number; lengthIn: number; instances: { name: string }[] }
     >();
+    /* One label map for both lists — a compass direction for an outline wall,
+       its own series letter for an interior one. `wallDisplayLabelsByWallId`
+       is the app's single answer to "what is this wall called"; asking
+       `wallCompassDirection` directly would have made a dividing wall claim a
+       direction it does not have. */
+    const labels = wallDisplayLabelsByWallId(footprint);
     for (const story of stories) {
       const beams = midWallBeamsByStoryAndWallId[story.id];
-      for (const wall of footprint.walls) {
+      for (const wall of [...footprint.walls, ...(footprint.interiorWalls ?? [])]) {
         const wallBeams = beams[wall.id];
         if (!wallBeams || wallBeams.length === 0) continue;
-        const direction = wallCompassDirection(wall, footprint);
+        const direction = labels[wall.id] ?? wall.id;
         const offsetsIn = (story.wallSlots[wall.id] ?? []).reduce<number[]>(
           (acc, s) => [...acc, acc[acc.length - 1]! + s.widthIn],
           [0],
@@ -13776,11 +14281,24 @@ export default function LayoutEditor() {
    * knows the rings. All this adds is the walk across stories and the bands
    * within a slot, and `installSequence` does the sorting.
    */
-  const installSequence = useMemo(() => {
-    if (!footprint) return new Map<string, number>();
+  /* ⚠ **BOTH MAPS FROM ONE MEMO — 2026-12-13, and the shape is deliberate.**
+     The number BLOCKS need each key's install PHASE, which
+     `computeInstallSequence` throws away. Rebuilding the items a second time
+     would run the whole eight-pipeline join twice per render; splitting this
+     into three memos cost two `preserve-manual-memoization` findings for
+     nothing. One memo returning both, destructured below, keeps the lint at
+     its baseline AND keeps the local name `installSequence` so the six places
+     that read it did not have to change. */
+  const installSequenceMaps = useMemo(() => {
+    if (!footprint) {
+      return { steps: new Map<string, number>(), phases: new Map<string, InstallPhase>() };
+    }
 
-    /* ⚠ **"From point of least accessability, clockwise, from out to in"**
-       lives in `installRingWallOrder`, in geometry, with its own tests — the
+    /* ⚠ **"From point of least accessability, clockwise, interior to
+       exterior"** lives in `installRingWallOrder`, in geometry, with its own
+       tests. ⚠ The ring half was REVERSED on 2026-12-12 — his 2026-11-16 words
+       were "from out to in" and he was asked which stood — so the dividing
+       walls take ring 0 and the building's own outline numbers last. The
        PLA rotation cannot be exercised in the browser without clicking a
        canvas corner, and it is the clause the whole feature turns on. One
        copy, so the numbering and the truck's load order cannot drift. */
@@ -13798,13 +14316,31 @@ export default function LayoutEditor() {
     };
 
     const positionByInstanceName = new Map<string, WallSlotPosition>();
-    for (const inst of allInstances) {
+    /* ⚠⚠ **BOTH STOREYS, keyed by `instanceLookupKey` — 2026-12-12.**
+
+       This loop walked `allInstances` and wrote `storyIndex: 0` for every
+       panel, so the sort's storey field existed and measured nothing: it was
+       correct only because nothing above the ground floor reached the export
+       seam. Two things had to change together. Keyed by NAME alone, the upper
+       storey's `N3` would have overwritten the ground's and the whole floor
+       would have taken the ground panel's position — the same failure B35
+       measured on the Multiplex's centre wall (*"0022, 0035, 0037, 0040 … a
+       crew would have been sent back and forth across the building"*), one
+       axis up. */
+    for (const inst of [...allInstances, ...secondStoryAllInstances]) {
       const ring = ringAndWallIndexByWallId.get(inst.wallId);
-      positionByInstanceName.set(inst.name, {
+      positionByInstanceName.set(instanceLookupKey(inst), {
         /* ⚠ A gable tile sits ABOVE the top story's wall panels, so bottom-to
            -top puts the whole row after them — which is also the order it is
-           built in. */
-        storyIndex: inst.panelType === "gable" ? stories.length : 0,
+           built in.
+
+           ⚠⚠ **`stories.length` IS NOT A STOREY, which is why this field is
+           called `storyRank`.** It is one past the top floor on purpose. The
+           PHYSICAL storey travels separately (`InstallSequenceItem.storyIndex`,
+           set from `instanceStoryIndices`) and is what `panelKey` reads —
+           feeding this number into a key would name a floor nobody stands on
+           and leave every gable tile unnumbered. */
+        storyRank: inst.panelType === "gable" ? stories.length : (inst.storyIndex ?? 0),
         ringIndex: ring?.ringIndex ?? 0,
         wallIndex: ring?.wallIndex ?? 0,
         /* ⚠ A gable tile's index is NEGATIVE and counts down — see
@@ -13885,29 +14421,29 @@ export default function LayoutEditor() {
       }
     }
 
-    return computeInstallSequence(
-      /* ⚠ **The join between the eight pipelines and the sort lives in
-         `installSequenceItems.ts`, with its own tests.** Every ordering fault
-         in B35 was in this logic, and none of them was visible to a test while
-         it sat inside this memo — all four were found by reading 86 chips off
-         a shop packet in the browser. */
-      buildInstallSequenceItems({
-        assemblies: exportableAssemblies,
-        wallPositionByName: positionByInstanceName,
-        roofPanelNames,
-        roofBearingPositionByName: new Map(
-          [...roofBearingWallIdByName].flatMap(([name, wallId]) => {
-            const ring = ringAndWallIndexByWallId.get(wallId);
-            return ring ? [[name, ring] as const] : [];
-          }),
-        ),
-        runPositionByFamilyAndName,
-      }),
-    );
+    /* ⚠ **The join between the eight pipelines and the sort lives in
+       `installSequenceItems.ts`, with its own tests.** Every ordering fault in
+       B35 was in this logic, and none of them was visible to a test while it
+       sat inside this memo — all four were found by reading 86 chips off a
+       shop packet in the browser. */
+    const items = buildInstallSequenceItems({
+      assemblies: exportableAssemblies,
+      wallPositionByName: positionByInstanceName,
+      roofPanelNames,
+      roofBearingPositionByName: new Map(
+        [...roofBearingWallIdByName].flatMap(([name, wallId]) => {
+          const ring = ringAndWallIndexByWallId.get(wallId);
+          return ring ? [[name, ring] as const] : [];
+        }),
+      ),
+      runPositionByFamilyAndName,
+    });
+    return { steps: computeInstallSequence(items), phases: computeInstallPhaseByKey(items) };
   }, [
     footprint,
     leastAccessibleCorner,
     allInstances,
+    secondStoryAllInstances,
     stories.length,
     exportableAssemblies,
     floorRoofPanelFabricationGroups,
@@ -13916,6 +14452,13 @@ export default function LayoutEditor() {
     crossTiltFabricationGroups,
     ringRoofFabricationGroups,
   ]);
+
+  /** Each key's install STEP. ⚠ Plain destructuring, not a second memo — see
+   *  the note above. */
+  const installSequence = installSequenceMaps.steps;
+  /** ⚠ Each key's install PHASE — which of the four number blocks it belongs
+   *  in. See `PANEL_NUMBER_BLOCKS`. */
+  const installPhaseByKey = installSequenceMaps.phases;
 
   /**
    * ⚠ **EVERY PANEL'S ONE NUMBER, and the honest story about where it came
@@ -13930,8 +14473,18 @@ export default function LayoutEditor() {
    * integers for the "step 42 of 134" line.
    */
   const panelNumbers = useMemo(
-    () => panelNumbering(panelNumberKeys(exportableAssemblies), panelNumberLedger, installSequence),
-    [exportableAssemblies, panelNumberLedger, installSequence],
+    () =>
+      panelNumbering(
+        panelNumberKeys(exportableAssemblies),
+        panelNumberLedger,
+        installSequence,
+        /* ⚠ **2026-12-13 — the blocks.** Floor 001-199, wall 200-599, roof
+           bearing 600-699, roof 700-999. Handing the phases in is what makes
+           the designing numbers land in the same blocks the issued ones will,
+           so the drawing does not change its own notation at issue. */
+        installPhaseByKey,
+      ),
+    [exportableAssemblies, panelNumberLedger, installSequence, installPhaseByKey],
   );
 
   /**
@@ -13952,9 +14505,18 @@ export default function LayoutEditor() {
    * (the plan canvas, the Plan View sheet, the wall elevations, the 3D view)
    * labels a panel by its NUMBER and treats `N3` as a separate LOCATION fact.
    *
-   * ⚠ Keyed by instance NAME rather than by `panelKey`, because that is what a
-   * drawing holds: `combinedPanelLabel` is handed `PanelInstance`s and nothing
-   * on them knows which export family they belong to.
+   * ⚠ Keyed by `instanceLookupKey` — name AND storey — rather than by
+   * `panelKey`, because a name is what a drawing holds:
+   * `combinedPanelLabel` is handed `PanelInstance`s and nothing on them knows
+   * which export family they belong to.
+   *
+   * ⚠⚠ **THE STOREY IS IN THE KEY AS OF 2026-12-12, and leaving it out was a
+   * WRONG number rather than a missing one.** Both floors have a panel called
+   * `N3`. `FootprintCanvas` is handed `secondStoryAllInstances` whenever the
+   * second storey is the viewed one, and `Building3DView` draws BOTH storeys
+   * off this one map — so with a name-only key every upper-storey panel on the
+   * plan and in the model would have been labelled with the ground panel's
+   * number, confidently and silently, on the drawing a crew reads.
    *
    * ⚠ **Every instance in `allInstances` is in the `"Wall panel"` family**,
    * including a gable tile — they flow through `panelFabricationGroups` like
@@ -13964,12 +14526,14 @@ export default function LayoutEditor() {
    */
   const wallPanelNumberByName = useMemo(() => {
     const map = new Map<string, string>();
-    for (const inst of allInstances) {
-      const number = panelNumbers.numberByKey.get(panelKey("Wall panel", inst.name, 0));
-      if (number !== undefined) map.set(inst.name, number);
+    for (const inst of [...allInstances, ...secondStoryAllInstances]) {
+      const number = panelNumbers.numberByKey.get(
+        panelKey("Wall panel", inst.name, 0, inst.storyIndex),
+      );
+      if (number !== undefined) map.set(instanceLookupKey(inst), number);
     }
     return map;
-  }, [allInstances, panelNumbers]);
+  }, [allInstances, secondStoryAllInstances, panelNumbers]);
 
   /** Each wall-panel instance's own compass direction, for the chip colour.
    *  Read as a FIELD rather than parsed back out of the name — `PanelInstance`
@@ -13982,11 +14546,18 @@ export default function LayoutEditor() {
    *  what found this call site when `direction` widened. */
   const wallInstanceDirectionByName = useMemo(() => {
     const map = new Map<string, CompassDirection>();
-    for (const inst of allInstances) {
-      if (isCompassDirection(inst.direction)) map.set(inst.name, inst.direction);
+    /* ⚠ Both storeys, keyed by `instanceLookupKey`, for the same reason the
+       number map above is: `N3` exists on each floor and a name-only map would
+       hand an upper panel the ground panel's chip colour. Here the two happen
+       to agree — a wall faces the same way on every storey — but the key is
+       kept identical to the number map's on purpose, because one of these two
+       maps being keyed differently from the other is how a chip comes out
+       numbered and uncoloured. */
+    for (const inst of [...allInstances, ...secondStoryAllInstances]) {
+      if (isCompassDirection(inst.direction)) map.set(instanceLookupKey(inst), inst.direction);
     }
     return map;
-  }, [allInstances]);
+  }, [allInstances, secondStoryAllInstances]);
 
   /**
    * ⚠ **B35 — the install number and compass colour, added to a sheet's own
@@ -14004,14 +14575,24 @@ export default function LayoutEditor() {
    * ones, which is the safe direction but is worth knowing when a sheet comes
    * out bare.
    */
-  const withPanelTags = <T extends { name: string }>(family: string, refs: readonly T[]) =>
+  const withPanelTags = <T extends { name: string; storyIndex?: number }>(
+    family: string,
+    refs: readonly T[],
+  ) =>
     refs.map((ref) => {
       /* ⚠ Named refs only. `panelKey` falls back to the pipeline index for an
          unnamed item, and the index a RENDERER has is its position on this one
          sheet, not in the building — so an unnamed ref would look up a number
          belonging to some other panel. No number is correct; a confidently
          wrong one is not. */
-      const key = ref.name.length > 0 ? panelKey(family, ref.name, 0) : null;
+      /* ⚠ **The storey is half the key as of 2026-12-12.** A sheet can cover
+         copies on both floors — that is the whole point of grouping on
+         physical identity — and `N3` names one panel per floor, so a
+         storey-blind key would print the ground panel's number against the
+         upper copy on the very sheet that lists both. Refs that carry no
+         storey read as the ground floor, which is every pipeline but the
+         walls. */
+      const key = ref.name.length > 0 ? panelKey(family, ref.name, 0, ref.storyIndex) : null;
       return {
         ...ref,
         /** ⚠ The panel's IDENTITY. Blank after issue for a panel added
@@ -14021,7 +14602,8 @@ export default function LayoutEditor() {
          *  134". Deliberately not padded: two four-digit tokens on one chip is
          *  the confusion this stride exists to end. */
         installStep: key === null ? undefined : installSequence.get(key),
-        direction: family === "Wall panel" ? wallInstanceDirectionByName.get(ref.name) : undefined,
+        direction:
+          family === "Wall panel" ? wallInstanceDirectionByName.get(instanceLookupKey(ref)) : undefined,
       };
     });
 
@@ -14081,6 +14663,9 @@ export default function LayoutEditor() {
          invisible: the provisional number a person already read is the number
          that gets frozen. */
       installSequence,
+      /* ⚠ **And in its own BLOCK.** Same map the memo above reads, so what a
+         person saw before pressing Issue is what gets stamped. */
+      installPhaseByKey,
     );
     if (ledger === panelNumberLedger) return ledger;
     setPanelNumberLedger(ledger);
@@ -14492,6 +15077,12 @@ export default function LayoutEditor() {
       /* B18. A formal document in its own right — it is written to be handed
          to an engineer, which is the whole reason it exists. */
       { id: "shear-derivation", label: "Shear Derivation" },
+      /* ⚠ 2026-12-11, at his *"it should all make sense and be exportable as
+         far as engineering prep work exports"*. Formal for the same reason
+         the two either side of it are: it exists to be handed to an engineer,
+         and until now the hold-down work reached nothing but a Review Log
+         line that no export carries. */
+      { id: "hold-down-uplift", label: "Hold-Downs & Uplift" },
       /* Phase 1 of the roof-bracing item, 2026-11-18, and formal for the same
          reason: it exists to be handed to an engineer. */
       { id: "reference-points", label: "Reference Points" },
@@ -14500,7 +15091,14 @@ export default function LayoutEditor() {
     [relevantDetailPages],
   );
   const formalDocumentNoteIds = useMemo(
-    () => new Set(["detail-summary", "shear-derivation", "reference-points", ...relevantDetailPages.map((p) => p.id)]),
+    () =>
+      new Set([
+        "detail-summary",
+        "shear-derivation",
+        "hold-down-uplift",
+        "reference-points",
+        ...relevantDetailPages.map((p) => p.id),
+      ]),
     [relevantDetailPages],
   );
   const [openNoteIds, setOpenNoteIds] = useState<Set<string>>(new Set());
@@ -14857,13 +15455,56 @@ export default function LayoutEditor() {
     // totalWoodWeightKg above — this sums each story's own contribution
     // against that story's own wallHeightFt, not one flat height applied to
     // every story's slots.
+    /* ⚠⚠ **EACH SLOT AT THE HEIGHT IT IS BUILT, NOT AT ITS STOREY'S —
+       2026-12-09, and it is a DOUBLE CHARGE that this closes.**
+
+       A mid-wall beam or a spanning header does not sit beside the panels,
+       it sits INSTEAD of them. This read `story.wallHeightFt` for every
+       slot, and the beam was then charged AGAIN as a shop item, so its own
+       band was paid for twice. The symptom in one line: adding six ring
+       beams to Coventry's main bar moved the panel weight (7,520.1 lb ->
+       7,412.1 lb — the panels really did get shorter) and left the billed
+       area at 4,172 sq ft, unmoved. 196.8ft of wall x a 10.5in box-beam
+       assembly = **172.2 sq ft, $4,305.73**.
+
+       ⚠ **It takes the JOINED band geometry, not the beams alone.** A
+       spanning header bands a column exactly as a beam does and is priced
+       in the `opening` bucket separately, so reading `midWallBeamGeometry`
+       here would have fixed half a defect and left the other half looking
+       deliberate.
+
+       ⚠ **This does NOT discount the beams.** They are shop items priced off
+       their own stock at material x 2.2, which on that same building came to
+       **$59.17 per sq ft of beam face, 2.37x the $25 panel rate** — Tommy,
+       2026-12-09: *"beams should cost more because they are more expensive
+       material. Hopefully they are more than 28/sq ft."* They are.
+
+       ⚠ **A wall with no beam and no header is byte-identical to before**:
+       `builtPanelHeightInForSlot` returns the storey height by the same
+       arithmetic rather than by a special case, so no existing quote drifts
+       by a float. */
+    const bandGeometryForStory = (storyId: string) =>
+      storyId === "ground" ? groundBandGeometryByWallId : secondStoryBandGeometryByWallId;
+    const builtHeightFtFor = (story: Story, wallId: string, slotIndex: number) => {
+      const bands = bandGeometryForStory(story.id)[wallId] ?? [];
+      if (bands.length === 0) return story.wallHeightFt;
+      return builtPanelHeightInForSlot(slotIndex, story.wallHeightFt * 12, bands) / 12;
+    };
     const areaSqFtFor = (type: PanelSlot["type"]) =>
       stories.reduce((sum, story) => {
-        const widthIn = Object.values(story.wallSlots)
-          .flat()
-          .filter((s) => s.type === type)
-          .reduce((s2, s) => s2 + s.widthIn, 0);
-        return sum + (widthIn / 12) * story.wallHeightFt;
+        let sqFt = 0;
+        for (const [wallId, slots] of Object.entries(story.wallSlots)) {
+          /* ⚠ Out of scope: drawn, not supplied. See `ProjectScope.excludedWallIds`.
+             This sum reads SLOTS, so the `allPanelInstances` skip does not
+             reach it — measured in the browser 2026-12-11, when excluding a
+             wall moved the panel count and left the price unchanged. */
+          if (excludedWallIds.has(wallId)) continue;
+          slots.forEach((slot, slotIndex) => {
+            if (slot.type !== type) return;
+            sqFt += (slot.widthIn / 12) * builtHeightFtFor(story, wallId, slotIndex);
+          });
+        }
+        return sum + sqFt;
       }, 0);
     // Corner panels wrap the building's outside corner — besides their own
     // "bigger" flat face (widthIn x height, counted above), each one also
@@ -14903,12 +15544,25 @@ export default function LayoutEditor() {
       }
       return sqFt;
     };
+    /* ⚠ The return leg is the SAME panel's own side, so it is as tall as the
+       panel is built — not as tall as the storey. Leaving this one reading
+       `wallHeightFt` would have left a smaller copy of the same double
+       charge on every corner of every beamed building. */
     const cornerEdgeAreaSqFtFor = (type: PanelSlot["type"]) =>
       stories.reduce((sum, story) => {
-        const count = Object.values(story.wallSlots)
-          .flat()
-          .filter((s) => s.type === type).length;
-        return sum + count * (thicknessIn / 12) * story.wallHeightFt;
+        let sqFt = 0;
+        for (const [wallId, slots] of Object.entries(story.wallSlots)) {
+          /* ⚠ Out of scope: drawn, not supplied. See `ProjectScope.excludedWallIds`.
+             This sum reads SLOTS, so the `allPanelInstances` skip does not
+             reach it — measured in the browser 2026-12-11, when excluding a
+             wall moved the panel count and left the price unchanged. */
+          if (excludedWallIds.has(wallId)) continue;
+          slots.forEach((slot, slotIndex) => {
+            if (slot.type !== type) return;
+            sqFt += (thicknessIn / 12) * builtHeightFtFor(story, wallId, slotIndex);
+          });
+        }
+        return sum + sqFt;
       }, 0);
 
     // Gable End Panels weren't priced at all before — trapezoid face area
@@ -15092,6 +15746,15 @@ export default function LayoutEditor() {
        `shopItemPrice` now, which reads them off the export seam — so a beam
        still reprices when it moves, by one path instead of two. */
     shopItemPrice,
+    /* ⚠ 2026-12-09 — the wall area is charged at each slot's BUILT height
+       now, so moving a beam or a spanning header has to reprice the panels
+       it shortens. These two are the only new readers; tsc cannot see a
+       missing dep, and a stale one here would quote the pre-beam height. */
+    groundBandGeometryByWallId,
+    secondStoryBandGeometryByWallId,
+    /* ⚠ 2026-12-11 — this sum reads SLOTS, so it needs the wall-scope set
+       directly; the `allPanelInstances` skip does not reach it. */
+    excludedWallIds,
   ]);
 
   /* ⚠ Over ALL the straw, not just the walls' — see `projectStrawWeightKg`.
@@ -15807,6 +16470,90 @@ export default function LayoutEditor() {
     unitSystem,
   ]);
 
+  /**
+   * ⚠⚠ **WHAT THIS PROJECT IS NOT SELLING, printed ON THE QUOTE — his
+   * 2026-12-10 scope switches.**
+   *
+   * > *"when they are toggled off, they should not be included in any count
+   * > nor shown in the model nor shop drawings etc."*
+   *
+   * Leaving them out silently is the part that needed care: a reader looking
+   * at a price with no roof in it cannot tell a roof somebody chose not to
+   * buy from a roof the app failed to plan — and before today those were
+   * literally the same state, `roofRefusal === null` with an empty list.
+   *
+   * ⚠⚠ **IT GOES IN `priceNote`, NOT THE REVIEW LOG, and that was a
+   * correction made after trying the other way.** The first version pushed
+   * these as Review Log entries and they never appeared: `toReviewLog` keeps
+   * only `pending-BI-confirmation`, because that log IS the provisional-value
+   * inventory. The only way to make them show would have been to mark a
+   * decision the user themself made as awaiting Tommy's confirmation, which
+   * would dilute the one flag that exists for real unknowns. A scope
+   * exclusion is not an unconfirmed value — it is a term of the quote, and
+   * it belongs beside the money it explains, where the person reading the
+   * price is already looking.
+   */
+  const scopeExclusionNote = useMemo(() => {
+    if (!isPartialScope(projectScope)) return "";
+    const missing = [
+      !projectScope.floorPanels ? "floor panels" : null,
+      !projectScope.roofPanels ? "roof panels" : null,
+      !projectScope.openings ? "window and door openings" : null,
+    ].filter((x): x is string => x !== null);
+    /* ⚠ **AN EXCLUDED WALL IS NAMED, not counted.** "2 walls" tells a reader
+       the price is short without telling them WHICH face somebody else is
+       framing, and that is the one thing a client's other engineers need. */
+    const excluded = projectScope.excludedWallIds ?? [];
+    if (excluded.length > 0) {
+      missing.push(`the ${excluded.length === 1 ? "wall" : "walls"} ${excluded.join(", ")}`);
+    }
+    if (missing.length === 0) return "";
+    const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`;
+    let note =
+      ` ⚠ NOT IN THIS PRICE: ${list}. This project's scope of work has ${missing.length === 1 ? "it" : "them"} ` +
+      `switched off, so none of it is planned, priced, counted in the weight and carbon figures, drawn in the 3D ` +
+      `model, or shown on a shop drawing or export. Nothing was refused and nothing is missing by accident — ` +
+      `re-check the box in Panelizer and it all comes back.`;
+    /* ⚠ **THE ONE CONSEQUENCE THAT REACHES SOMETHING THE USER DID NOT SWITCH
+       OFF**, so it is said rather than discovered. Measured on the Tiny House
+       2026-12-10: 14 deck seam stations become 12, and 8 opening girts
+       become 0. */
+    if (!projectScope.floorPanels) {
+      note +=
+        ` ⚠ AND THE WALLS CHANGE WITH IT: a seam stud goes where two floor panels meet and an opening girt goes ` +
+        `inside a floor panel under a rough opening, so with no floor there is neither place and those boards are ` +
+        `not built. Most seam studs survive anyway — the roof deck lays its module on the floor's own stations, ` +
+        `so on a Tiny House 12 of 14 remain on the roof's account and only 2 are lost. Worth an engineer's eye if ` +
+        `the client's own floor lands its seams somewhere else.`;
+    }
+    /* ⚠ **A WALL IS STILL THERE — say so, because "not in this price" reads
+       as "not in this building" and here it is not.** The footprint is
+       unchanged, the roof still spans it and the neighbours' corner panels
+       still turn onto it; what is gone is the straw. His 2026-12-09 answer is
+       the reason this exists, so it is quoted where the money is. */
+    if (excluded.length > 0) {
+      note +=
+        ` ⚠ THOSE WALLS ARE STILL IN THE BUILDING: the footprint, the roof span and the neighbouring walls' ` +
+        `corner panels are unchanged — their return legs simply meet somebody else's framing instead of ours. ` +
+        `What is not supplied is the straw: no panels, no coverage, no weight and no shop drawings for ` +
+        `${excluded.join(", ")}. This is the "2x6 walls run the other way, and they are out of our scope" case, ` +
+        `so the enclosure across those faces, and anything it has to carry, is the client's engineers' to resolve.`;
+    }
+    if (!projectScope.openings) {
+      const parked = Object.values(overlayWallSlots)
+        .flat()
+        .filter((slot) => slot.suppressedOpening !== undefined).length;
+      note +=
+        ` ⚠ THE ${parked} OPENING${parked === 1 ? " IS" : "S ARE"} PARKED, NOT DELETED: each is held as a solid ` +
+        `panel of exactly the same width, keeping its own width, height, sill height and position, so the wall ` +
+        `lengths still sum to the inch and re-checking restores every one where it was. Newly drawn walls tile ` +
+        `solid from the start, so a resize or redraw cannot hand them back. ⚠ THE TOTAL BARELY MOVES: an opening ` +
+        `panel and a solid one are charged at the same rate per square foot, so what leaves the price is only the ` +
+        `spanning header over a wide opening. A solid panel holds MORE straw than one with a hole in it.`;
+    }
+    return note;
+  }, [projectScope, overlayWallSlots]);
+
   const courtyardReviewEntries = useMemo(() => {
     if (!footprint || !ringRoofTakeoff.isRing) return [];
     /* ⚠ **The court measured as the HOLE, not as a difference of two
@@ -16293,6 +17040,302 @@ export default function LayoutEditor() {
     thicknessIn,
     unitSystem,
   ]);
+
+  /**
+   * ⚠⚠ **HOLD-DOWN PRE-SPECS — 2026-12-09, at his *"hold down pre-specs
+   * sounds great"*, raised by Coventry.**
+   *
+   * Coventry is a line of parallel cross-walls with glass between them, so a
+   * reviewing engineer's first question is what holds the END of a narrow
+   * panel down when its plane racks. Larry's own limit is **h/b <= 2.5
+   * standard, 3.0 maximum**, and nothing in this app had ever checked
+   * against it.
+   *
+   * ⚠⚠ **2026-12-10 — IT READS A WALL SEGMENT NOW, AT HIS CALL, AND THE
+   * LIMIT IS NOT LARRY'S.** Both corrections are his:
+   *
+   * > *"column panels are way stronger cause the studs are closer together
+   * > and since they have grks in the with their neighbors it should be a
+   * > locked together wall ... I feel like 15.5 in by 15.5 in column panels /
+   * > corner panels are fine"*
+   *
+   * He was right on both counts. The 2.5/3.0 pair was **proposed by the
+   * assistant** inside Larry's conversation, for an UNBRACED K diagonal where
+   * buckling governs — and `corner`/`column` slots carry no diagonal at all.
+   * And Larry himself raised per-panel-vs-per-segment and never came back to
+   * it. See `wallShearSegments.ts` for the provenance in full.
+   *
+   * ⚠ **A narrow pier between two windows is still flagged**, because that is
+   * the case an aspect limit is actually for. What changed is that a 15.5in
+   * corner panel in an unbroken run is now read as part of its segment.
+   *
+   * ⚠ **It quotes a COEFFICIENT, never a force.** This app models no lateral
+   * load, by his own standing instruction — *"prime an engineer to look at"*,
+   * not *"prescribe an engineer seismic zone thing"*. See
+   * `holdDownPreSpec.ts` for the model and every tagged input.
+   *
+   * ⚠ **The HEIGHT is the STOREY's**, not a band's: a segment overturns as a
+   * full-height element, and a bond beam divides the panels without
+   * relieving the chord at the segment's end.
+   *
+   * ## ⚠⚠ 2026-12-11 — EVERY STOREY, AND WHAT BEARS ON EACH ONE
+   *
+   * > *"Can we adjust the engineering rules for hold Downs and uplift and
+   * > all that stuff ... to accommodate second story and beams and all
+   * > this."* — Tommy
+   *
+   * This ran the ground storey alone and gave a two-storey building **zero**
+   * dead-load relief, because `shopDrawings` carried no storey. Both halves
+   * are fixed: `shopDrawingsByStory` is per storey, so each storey's
+   * segments get their own weight, and the walk is over `stories` rather
+   * than over `baseWallSlots`. What it now says per segment:
+   *
+   * - its own `h/b`, screened against the aspect limits exactly as before;
+   * - the **lever arm to the foundation**, which on an upper storey is
+   *   longer — pure geometry, no vertical distribution invented;
+   * - whether a segment at least this wide exists on **every storey below**,
+   *   so the chord this uplift arrives at actually reaches the ground;
+   * - the weight bearing on it **from above**, as a separate, less
+   *   conservative second answer.
+   *
+   * ⚠ **A wall that is drawn but not supplied gets no pre-spec**, which this
+   * memo did not check before: it walks slots, so it has to ask
+   * `excludedWallIds` itself ([[per-wall-scope]]).
+   *
+   * ⚠ **The decks are still NOT counted as bearing on the top storey.** The
+   * app knows every floor and roof panel's weight and knows which walls
+   * carry them, but not how much of each lands where — that is a tributary
+   * and this app does not do tributaries. Leaving them out overstates
+   * uplift, which is the safe direction and the same choice the module's
+   * header already records.
+   */
+  const holdDownPreSpecs = useMemo(() => {
+    const beamsByStory = [midWallBeamGeometryByWallId, secondStoryMidWallBeamGeometryByWallId];
+
+    /**
+     * ⚠⚠ **A WALL BUILT TALLER THAN ITS STOREY OVERTURNS AT ITS REAL
+     * HEIGHT** — caught by reading this sheet in the browser, 2026-12-11.
+     *
+     * A dividing wall that carries the roof is built up to it
+     * (`roofBearingModel`, B34 stride 3b), so on the Four-plex the second
+     * storey's `CTR` is a 20ft element standing on a 10ft storey. Using the
+     * storey's height gave it **h/b 1.25 where its own geometry says 2.50**,
+     * and understated every uplift figure on that row by half — while the
+     * DEAD LOAD beside it was already right, because it comes from the
+     * instances and they are built to the real height. A row whose weight
+     * knew and whose height did not is exactly the kind of disagreement no
+     * gate can see.
+     *
+     * ⚠ Same reader `strawWeight` uses, deliberately: a wall's built height
+     * is one fact and it should have one source.
+     */
+    const wallHeightInFor = (storyIndex: number, wallId: string): number =>
+      ((roofBearingModel.story === "ground" ? storyIndex === 0 : roofBearingModel.story === "second" && storyIndex === 1)
+        ? roofBearingModel.byWallId[wallId]?.panelTopIn
+        : undefined) ?? stories[storyIndex]!.wallHeightFt * 12;
+
+    /* ⚠ Per storey, per wall — and an EXCLUDED wall is absent entirely, not
+       present with zero segments: a wall we do not supply is not ours to
+       pre-spec, and a reader counting "N of M segments" must not have it in
+       either number. */
+    const segmentsByStoryWall = stories.map((story, storyIndex) =>
+      Object.fromEntries(
+        Object.entries(story.wallSlots)
+          .filter(([wallId]) => !excludedWallIds.has(wallId))
+          .map(([wallId, slots]) => [wallId, wallShearSegments(slots, wallHeightInFor(storyIndex, wallId))] as const),
+      ),
+    );
+
+    /* Per storey, per wall: every slot's own stretch of wall and the weight
+       built into it. The spans come from the SLOTS and the weights from the
+       INSTANCES, because a slot under a bond beam is built as two or three
+       stacked panels that all bear on the same end chord. */
+    const slotSpansByStoryWall = stories.map((story, storyIndex) => {
+      const weightByKey = new Map<string, number>();
+      for (const { instances } of shopDrawingsByStory[storyIndex] ?? []) {
+        for (const inst of instances) {
+          const key = `${inst.wallId}:${inst.slotIndexInWall}`;
+          weightByKey.set(key, (weightByKey.get(key) ?? 0) + (inst.weightBreakdown?.totalModeledWeightLb ?? 0));
+        }
+      }
+      return Object.fromEntries(
+        Object.entries(story.wallSlots).map(([wallId, slots]) => {
+          let atIn = 0;
+          const spans = slots.map((slot, slotIndex) => {
+            const startIn = atIn;
+            atIn += slot.widthIn;
+            return { startIn, endIn: atIn, weightLb: weightByKey.get(`${wallId}:${slotIndex}`) ?? 0 };
+          });
+          return [wallId, spans] as const;
+        }),
+      );
+    });
+
+    /* How much of one slot's weight lands on this stretch of wall. On the
+       segment's own storey this is always 1 or 0 — a segment is made of
+       whole slots. It earns its keep across storeys, where the two tilings
+       need not agree. */
+    const shareOf = (
+      span: { startIn: number; endIn: number; weightLb: number },
+      startIn: number,
+      endIn: number,
+    ): number => {
+      const widthIn = span.endIn - span.startIn;
+      if (!(widthIn > 0)) return 0;
+      return (span.weightLb * Math.max(0, Math.min(span.endIn, endIn) - Math.max(span.startIn, startIn))) / widthIn;
+    };
+
+    const specs = stories
+      .flatMap((story, storyIndex) => {
+        const storyLabel = stories.length === 1 ? "" : story.label;
+        return Object.entries(segmentsByStoryWall[storyIndex]!).flatMap(([wallId, segments]) => {
+          /* ⚠ Per WALL, not per storey, for the reason `wallHeightInFor`
+             gives — and the lever arm to the base sums the same per-wall
+             answer all the way down rather than a storey height that this
+             wall may not have. */
+          const heightIn = wallHeightInFor(storyIndex, wallId);
+          let heightToBaseIn = 0;
+          for (let below = 0; below <= storyIndex; below++) heightToBaseIn += wallHeightInFor(below, wallId);
+          return segments.map((seg) => {
+            let deadLoadLb = 0;
+            for (const span of slotSpansByStoryWall[storyIndex]![wallId] ?? []) {
+              deadLoadLb += shareOf(span, seg.startIn, seg.endIn);
+            }
+            let deadLoadAboveLb = 0;
+            for (let above = storyIndex + 1; above < stories.length; above++) {
+              for (const span of slotSpansByStoryWall[above]![wallId] ?? []) {
+                deadLoadAboveLb += shareOf(span, seg.startIn, seg.endIn);
+              }
+            }
+            /* ⚠ EVERY storey below, not just the one immediately under it.
+               A third storey's pier needs a chord all the way down, and a
+               break anywhere in that stack breaks the path. */
+            let continuousToBase = true;
+            for (let below = 0; below < storyIndex; below++) {
+              if (!segmentIsCarriedBelow(segmentsByStoryWall[below]![wallId] ?? [], seg.startIn, seg.endIn)) {
+                continuousToBase = false;
+              }
+            }
+            /* A Mid-Wall Bond Beam's coverage is a half-open SLOT range, so
+               this is an interval intersection and not a containment. */
+            const carriesBeam = (beamsByStory[storyIndex]?.[wallId] ?? []).some(
+              (beam) => beam.startSlotIndex < seg.endSlotIndex && beam.endSlotIndex > seg.startSlotIndex,
+            );
+            return computeHoldDownPreSpec({
+              segmentId: `${wallId} slots ${seg.startSlotIndex}–${seg.endSlotIndex - 1}`,
+              widthIn: seg.widthIn,
+              heightIn,
+              panelCount: seg.panelCount,
+              deadLoadLb,
+              storyLabel,
+              heightToBaseIn,
+              deadLoadAboveLb,
+              continuousToBase,
+              carriesBeam,
+            });
+          });
+        });
+      })
+      .filter((spec): spec is NonNullable<typeof spec> => spec !== null);
+
+    return { specs, storyCount: stories.length };
+  }, [
+    stories,
+    shopDrawingsByStory,
+    midWallBeamGeometryByWallId,
+    secondStoryMidWallBeamGeometryByWallId,
+    roofBearingModel,
+    excludedWallIds,
+  ]);
+
+  /**
+   * ⚠⚠ **ONE LINEAL FOOT OF A WALL PANEL'S TOP PLATE, ACROSS THE GRAIN.**
+   *
+   * A panel's top is two 2x4s laid FLAT, one at each face
+   * (`buildPlates` emits `top_plate_2x4_ext` and `top_plate_2x4_int`), so
+   * `2 x PLATE_2X4_WIDTH_IN` is the bearing width and anything landing on it
+   * loads it perpendicular to grain. `Fc⊥` is 425 psi against the 1150 psi
+   * `Fc` the rest of this app's estimates use — see
+   * `bearingPerpendicular.ts` for why `CD` does not reach it.
+   *
+   * ⚠ A memo over module constants only, so it is free against the
+   * memoization budget and the dep array is genuinely empty. It is NOT a
+   * module-scope const: `PLATE_2X4_WIDTH_IN` comes from
+   * `@building-integrity/panel-catalog`, and this file's own rule is that a
+   * catalog value is read inside a function or a component, never at module
+   * scope.
+   *
+   * ⚠ 12in of bearing is past `CB_MAX_BEARING_LENGTH_IN`, so `Cb` is 1.0
+   * here by the code rather than by assumption — which is the right answer
+   * for a continuous run and the WRONG one for a point seat, where it is
+   * also 1.0 but for the opposite reason. The sheet says so.
+   */
+  const topPlateBearing = useMemo(() => {
+    const input = {
+      seatId: "One lineal foot of a wall panel's top plate",
+      bearingLengthIn: 12,
+      bearingWidthIn: 2 * PLATE_2X4_WIDTH_IN,
+      supportWidthIn: 2 * PLATE_2X4_WIDTH_IN,
+      atLeast3inFromEnd: true,
+    };
+    return { input, result: computePerpendicularBearing(input)! };
+  }, []);
+
+  const holdDownPreSpecReviewEntries = useMemo(() => {
+    const { specs, storyCount } = holdDownPreSpecs;
+    const flagged = specs.filter((s) => s.tier !== "within-standard");
+    const stranded = specs.filter((s) => !s.continuousToBase);
+    if (flagged.length === 0 && stranded.length === 0) return [];
+    const pastMax = flagged.filter((s) => s.tier === "past-maximum");
+    /* ⚠ The counts and the worst segment's NAME go in the note, not the
+       label: the Review Log dedupes on the note ([[review-log-dedupes-on-note]]),
+       so a building whose worst segment changes must produce a different
+       entry. */
+    const aspectEntry =
+      flagged.length === 0
+        ? []
+        : [
+            {
+              label: "Hold-down pre-spec — wall segments past the aspect-ratio limit",
+              status: "pending-BI-confirmation" as const,
+              note:
+                `${flagged.length} of ${specs.length} tied wall segments are narrower than their height allows for: ` +
+                `${pastMax.length} past the ${HOLD_DOWN_ASPECT_ABSOLUTE_MAX}:1 maximum, ` +
+                `${flagged.length - pastMax.length} between ${HOLD_DOWN_ASPECT_STANDARD_MAX}:1 and ` +
+                `${HOLD_DOWN_ASPECT_ABSOLUTE_MAX}:1` +
+                `${storyCount > 1 ? `, across ${storyCount} storeys` : ""}. ` +
+                holdDownPreSpecNote(flagged.reduce((a, b) => (b.aspectRatio > a.aspectRatio ? b : a))) +
+                ` A SEGMENT is a run of full-height panels tied by this project's own Panel-to-panel screw schedule ` +
+                `(5/16in GRK RSS 4in at 16in o.c. exterior and 24in interior, 236 lbf each per ESR-2442 Table 3), ` +
+                `bounded by openings; uplift is at the segment's two ends rather than at every panel. ` +
+                `THE LIMITS THEMSELVES ARE NOT YET ANYBODY'S: 2.5:1 and 3.0:1 were proposed by an assistant inside ` +
+                `Larry's 2026-12-04 conversation, for an unbraced K-panel diagonal, and corner and column panels carry ` +
+                `no diagonal. Whether the screwed joints are STIFF enough for these panels to act as one element is the ` +
+                `open question, and it is the engineer's.`,
+            },
+          ];
+    /* ⚠⚠ Its own entry, because it is a different KIND of finding. An aspect
+       ratio is a proportion somebody may accept; a chord that stops at a
+       header is a load path this app cannot follow, and burying it inside a
+       sentence about ratios is how it gets read as one more number. */
+    const strandedEntry =
+      stranded.length === 0
+        ? []
+        : [
+            {
+              label: "Hold-down pre-spec — an upper-storey segment with no segment under it",
+              status: "pending-BI-confirmation" as const,
+              note:
+                `${stranded.length} of ${specs.length} tied wall segments stand over an opening rather than over a ` +
+                `segment of the storey below, so the uplift at their end chords has nowhere modelled to go: the path ` +
+                `down is through a header, which is a different detail and one this app does not calculate. ` +
+                holdDownPreSpecNote(stranded.reduce((a, b) => (b.baseAspectRatio > a.baseAspectRatio ? b : a))) +
+                ` Continuity is tested as ONE segment below carrying the whole stretch — two piers either side of an ` +
+                `opening do not between them make a chord.`,
+            },
+          ];
+    return [...aspectEntry, ...strandedEntry];
+  }, [holdDownPreSpecs]);
 
   const rakedTrussPlateReviewEntries = useMemo(() => {
     const groups = rakedTrussPlateFabricationGroups;
@@ -16865,14 +17908,37 @@ export default function LayoutEditor() {
   const panelNumberReviewEntries = useMemo(() => {
     const total = panelNumbers.numberByKey.size;
     if (total === 0 && panelNumbers.awaiting.length === 0) return [];
+    /* ⚠⚠ **A BLOCK THAT OVERFLOWED — 2026-12-13.** The leading digit is meant
+       to say which phase a panel belongs to (floor 001-199, wall 200-599, roof
+       bearing 600-699, roof 700-999). A project big enough to exhaust a block
+       keeps numbering and spills into the range above, because refusing to
+       number a real panel is worse. But every drawing's legend then says
+       something that is not true of every panel on it, so this raises a line
+       whether or not anything else does. */
+    const overflowEntries = panelNumbers.overflowPhases.map((phase) => ({
+      label: `⚠ The ${phase} number block is FULL — numbers have spilled past it`,
+      status: "pending-BI-confirmation" as const,
+      note:
+        `This project has more ${phase} parts than the ${PANEL_NUMBER_BLOCKS[phase].start}–` +
+        `${PANEL_NUMBER_BLOCKS[phase].end} block holds, so the numbers carried on past its end and into the ` +
+        "range the next phase uses. Nothing is renumbered and no number is reused — but a reader can no longer " +
+        "tell this phase from the next one by the leading digit alone, so the panel TYPE LETTER beside the " +
+        "number is the only reliable reading on the spilled panels. The blocks were sized against the largest " +
+        "templates this app draws; a project that exceeds one is worth a look before the packet goes out.",
+    }));
     if (!panelNumbers.issued) {
       return [
+        ...overflowEntries,
         {
           label: `${total} panel number${total === 1 ? " is" : "s are"} PROVISIONAL — not yet issued for fabrication`,
           status: "pending-BI-confirmation" as const,
           note:
-            `0001–${[...panelNumbers.numberByKey.values()].sort().at(-1) ?? "0001"}, counted in install order from the ` +
-            "point of least accessibility. Every one of them MOVES when the design does: insert a window on the " +
+            "Counted in install order from the point of least accessibility, each phase inside its own block — " +
+            `floor ${PANEL_NUMBER_BLOCKS.floor.start}–${PANEL_NUMBER_BLOCKS.floor.end}, ` +
+            `wall ${PANEL_NUMBER_BLOCKS.wall.start}–${PANEL_NUMBER_BLOCKS.wall.end}, ` +
+            `roof bearing ${PANEL_NUMBER_BLOCKS["roof-bearing"].start}–${PANEL_NUMBER_BLOCKS["roof-bearing"].end}, ` +
+            `roof ${PANEL_NUMBER_BLOCKS.roof.start}–${PANEL_NUMBER_BLOCKS.roof.end}. ` +
+            "Every one of them MOVES when the design does: insert a window on the " +
             "first wall and everything after it shifts by one. That is what a position is, and while a design is " +
             "being drawn it is the honest answer. Issuing the project for fabrication — or exporting to " +
             "Tip4urTime, or printing a packet containing any panel fabrication sheet — freezes them: each panel " +
@@ -16895,9 +17961,10 @@ export default function LayoutEditor() {
        normal state, and it is already stated on every fabrication sheet with
        its date. What IS a review item is a panel with no number or a number
        with no panel, so only those two raise a line. */
-    if (awaiting === 0 && retired === 0) return [];
+    if (awaiting === 0 && retired === 0) return overflowEntries;
     const when = panelNumbersIssuedAt === null ? null : new Date(panelNumbersIssuedAt);
     return [
+      ...overflowEntries,
       {
         label:
           `${total} panel number${total === 1 ? "" : "s"} are issued and frozen` +
@@ -16921,7 +17988,7 @@ export default function LayoutEditor() {
               "reissued — a reused number is the one failure somebody would feel in their pay. "
             : "") +
           "The install ORDER is a separate fact and still recomputes freely: each sheet prints it as \"step N of " +
-          `${installSequence.size}\" rather than as a second four-digit number.`,
+          `${installSequence.size}\" rather than as a second padded number.`,
       },
     ];
   }, [panelNumbers, panelNumbersIssuedAt, installSequence.size]);
@@ -17498,6 +18565,7 @@ export default function LayoutEditor() {
       ...deckSafetyGapReviewEntries,
       /* Beside it: the other part this app builds that is fabricated,
          claimable and deliberately carries no engineering value. */
+      ...holdDownPreSpecReviewEntries,
       ...rakedTrussPlateReviewEntries,
       /* ⚠ Stride 5's find, beside the plate's own entry rather than inside
          it: the Review Log dedupes on the NOTE, and a defect folded into a
@@ -17798,6 +18866,7 @@ export default function LayoutEditor() {
     jogRoofReviewEntries,
     openingBearingReviewEntries,
     deckSafetyGapReviewEntries,
+    holdDownPreSpecReviewEntries,
     rakedTrussPlateReviewEntries,
     rakedTrussPlateBelowRowEntries,
     seamStudReviewEntries,
@@ -18046,9 +19115,101 @@ export default function LayoutEditor() {
           Foundation
         </label>
       </div>
+      {/* ⚠⚠ **OPENINGS IS NOT A `ScopeBranch`, and that is why it is its own
+          group — his 2026-12-10 third switch.**
+
+          > *"We are not selling any window or door packages, just walls and
+          > beam boxes for this project. Things should be able to toggle on
+          > and off."*
+
+          The four above each own an editor tab and one of them must stay
+          checked. Openings own no tab, and a building with no openings is a
+          perfectly good building, so neither rule applies — folding it into
+          `scopeOfWork` would have given it a vote on which tabs exist.
+
+          ⚠ **`handleToggleOpenings`, NOT `setOpeningsEnabled`.** This is the
+          one switch of the three that rewrites the model: every window and
+          door becomes a standard panel of the same width, carrying its
+          original self so re-checking restores it exactly. */}
+      <div role="group" aria-label="Openings in scope" className={styles.toolbar}>
+        <label title="Off, this project sells no window or door openings: every one becomes a solid panel of the same width, and newly drawn walls are tiled solid. Re-checking restores them exactly.">
+          <input
+            type="checkbox"
+            checked={openingsEnabled}
+            onChange={(e) => handleToggleOpenings(e.target.checked)}
+          />{" "}
+          Window &amp; door openings
+        </label>
+      </div>
+      {/* ⚠⚠ **THE FOURTH SWITCH, AND THE ONLY ONE THAT NAMES THINGS
+          RATHER THAN BEING A BOOLEAN** — 2026-12-11, for Coventry's two long
+          glass faces.
+
+          > *"A hybrid: 2x6 walls run the other way, and they are out of our
+          > scope. This client has other engineers to check the entire
+          > enclosure."* — Tommy, 2026-12-09
+
+          ⚠ **UNCHECKING A WALL DOES NOT DELETE IT.** It stays in the
+          footprint, keeps every slot and panel it had, stays editable in its
+          own Elevation tab, and the roof still spans it. What stops is the
+          FABRICATION: no instances, so no price, weight, count, shop drawing,
+          3D panel or export line. That is enforced in exactly one place,
+          `allPanelInstances`, which is why it reaches readers nobody has
+          written yet. */}
+      {footprint !== null && footprint !== undefined && (
+        <div role="group" aria-label="Walls in scope">
+          <div className={styles.toolbar} style={{ flexWrap: "wrap" }}>
+            {[...footprint.walls, ...(footprint.interiorWalls ?? [])].map((wall) => {
+              const inScope = !excludedWallIds.has(wall.id);
+              return (
+                <label
+                  key={wall.id}
+                  title={
+                    inScope
+                      ? `${wall.id} is ours to build. Uncheck it to draw it but not supply it — the wall stays, the straw does not.`
+                      : `${wall.id} is drawn but NOT supplied: no panels, no price, no weight, no shop drawings. Its neighbours' corner panels are unaffected.`
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    checked={inScope}
+                    onChange={(e) => {
+                      const next = new Set(excludedWallIds);
+                      if (e.target.checked) next.delete(wall.id);
+                      else next.add(wall.id);
+                      setExcludedWallIds(next);
+                    }}
+                  />{" "}
+                  {wall.id}
+                </label>
+              );
+            })}
+          </div>
+          <p className={styles.note}>
+            <strong>Walls we supply.</strong> Uncheck a wall that somebody else is framing — Coventry&apos;s long
+            glass faces are the case this exists for. The wall is still drawn and still editable, and the roof still
+            spans it; it just stops being fabricated, counted and priced, and the price note says which walls by name
+            so the client&apos;s own engineers know what is theirs.
+          </p>
+        </div>
+      )}
       <p className={styles.note}>
-        Unchecking a branch hides its tab and its pages; it never deletes anything — foundation type, pier grid, floor
-        system and their geometry all stay exactly as they are, and re-checking brings them back untouched.
+        Unchecking a branch hides its tab and its pages, and it never deletes your geometry — foundation type, pier
+        grid, floor system and their panel layouts all stay exactly as they are, and re-checking brings them back
+        untouched.
+      </p>
+      {/* ⚠⚠ **THIS PARAGRAPH IS THE 2026-12-10 CHANGE, and the one above it
+          had to be corrected to make room for it.** That note used to end
+          "it never deletes anything", which stopped being true the moment
+          these boxes reached the takeoffs: Floors and Roof now decide whether
+          those panels are BUILT, not merely whether you can see them. Leaving
+          the old wording would have been worse than the old behaviour. */}
+      <p className={styles.note}>
+        <strong>Unchecked means not sold.</strong> Floors, Roof and openings are this project&apos;s scope of work: with
+        one off, its panels are left out of the price, the panel counts, the weight and carbon figures, the 3D model,
+        the shop drawings and every export — not just hidden. That is the opposite of the layer switches beside the 3D
+        view, which only lift a deck off so you can look inside; a board hidden there is still fabricated, shipped and
+        billed.
       </p>
 
       {/* Tommy, 2026-10-29. One checkbox, because the two halves cannot be
@@ -18303,6 +19464,111 @@ export default function LayoutEditor() {
           and at that point it could not: it was a constant in the source. It
           is a control now, because a building decision he expects to make
           himself does not belong in a commit. */}
+      {/* ⚠ **INTERIOR WALLS BY HAND — 2026-12-09, for Coventry.**
+
+          > *"There are a bunch of parrelel walls."* — Tommy, 2026-12-09
+
+          The model, the tiler, the price, the numbering, the shop sheets, the
+          3D boxes, the elevation tab and every export have taken an interior
+          wall since B34. Until today the only thing that could MAKE one was
+          the Multiplex template. */}
+      <h3>Interior walls</h3>
+      {(footprint?.interiorWalls ?? []).length === 0 ? (
+        <p className={styles.note}>None. An interior wall is panelized, priced, numbered and drawn like any other wall — it just isn&apos;t an edge of the outline, so it takes no compass letter and no corner panels, and its ends butt square against the walls it meets.</p>
+      ) : (
+        <ul className={styles.note} style={{ listStyle: "none", padding: 0, margin: "0 0 8px" }}>
+          {(footprint?.interiorWalls ?? []).map((w) => (
+            <li key={w.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "2px 0" }}>
+              <strong>{wallLabels[w.id] ?? w.id}</strong>
+              <span>
+                {Math.abs(w.start.x - w.end.x) < Math.abs(w.start.y - w.end.y) ? "north–south" : "east–west"},{" "}
+                {formatFeetInches(w.lengthFt)} long
+              </span>
+              <button type="button" className={styles.tool} onClick={() => handleRemoveInteriorWall(w.id)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div role="group" aria-label="New interior wall direction" className={styles.toolbar}>
+        {([
+          { id: "y", label: "Runs north–south" },
+          { id: "x", label: "Runs east–west" },
+        ] as const).map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={newInteriorWallAxis === o.id}
+            className={newInteriorWallAxis === o.id ? styles.toolActive : styles.tool}
+            onClick={() => setNewInteriorWallAxis(o.id)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <label>
+        {newInteriorWallAxis === "y" ? "Distance from the west side" : "Distance from the north side"}{" "}
+        <LengthInput
+          value={newInteriorWallAtFt}
+          domain="ft"
+          ariaLabel="Interior wall position"
+          onCommit={setNewInteriorWallAtFt}
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={newInteriorWallPartial}
+          onChange={(e) => setNewInteriorWallPartial(e.target.checked)}
+        />{" "}
+        Stops partway
+      </label>
+      {newInteriorWallPartial && (
+        <>
+          <label>
+            From{" "}
+            <LengthInput
+              value={newInteriorWallFromFt}
+              domain="ft"
+              ariaLabel="Interior wall run start"
+              onCommit={setNewInteriorWallFromFt}
+            />
+          </label>
+          <label>
+            To{" "}
+            <LengthInput
+              value={newInteriorWallToFt}
+              domain="ft"
+              ariaLabel="Interior wall run end"
+              onCommit={setNewInteriorWallToFt}
+            />
+          </label>
+        </>
+      )}
+      <div className={styles.toolbar}>
+        <button
+          type="button"
+          className={styles.tool}
+          disabled={!footprint}
+          onClick={() =>
+            handleAddInteriorWall({
+              axis: newInteriorWallAxis,
+              atFt: newInteriorWallAtFt,
+              ...(newInteriorWallPartial ? { fromFt: newInteriorWallFromFt, toFt: newInteriorWallToFt } : {}),
+            })
+          }
+        >
+          Add interior wall
+        </button>
+      </div>
+      <p className={styles.note}>
+        Measured in the building&apos;s own plan, in feet. The wall is cut to the inside faces of whatever it meets at
+        the current Thickness, so a line laid across a notched building comes back as two walls — which is what a
+        builder would build. &ldquo;Stops partway&rdquo; measures along the wall&apos;s own direction from the same
+        two sides.
+      </p>
+
       <h3>Wall bracing</h3>
       <div role="group" aria-label="Wall brace pattern" className={styles.toolbar}>
         {BRACE_PAIR_PATTERNS.map((p) => (
@@ -21092,8 +22358,32 @@ export default function LayoutEditor() {
           heightIn={group.cutLengthIn}
           members={group.members}
           instances={withPanelTags(
-            group.kind === "floor" ? "Floor safety gap" : "Roof safety gap",
-            group.instances.map((inst) => ({ name: inst.name, location: `Run ${inst.runIndex + 1}` })),
+            /* ⚠⚠ **`"Deck safety gap"`, which is what `exportableAssemblies`
+               calls this pipeline — NOT `"Floor safety gap"` / `"Roof safety
+               gap"`.** The family string is half of `panelKey`, so a sheet
+               that spells it differently from the export descriptor at
+               `panelType: "Deck safety gap"` looks its numbers up under a key
+               nobody ever stamped, and every chip on it renders as a plain
+               name. Measured on the two-storey Four-plex, 2026-12-12: the
+               ledger issued **0263–0268** to these six strips and no sheet in
+               the whole packet showed a single one of those numbers. Both
+               halves were silently consistent — the numbers were issued, and
+               the sheets fell back — so nothing failed. The kind is already
+               on the sheet in its heading, its description and its cut list;
+               it has no business being in the identity.
+
+               ⚠ A FLOOR and a ROOF strip of the same run index can share a
+               NAME (both series are seeded off the run), which is why the
+               kind looked like it belonged here. It does not: the two land in
+               different fabrication groups, so their instance lists never
+               meet, and `panelNumberKeys` has keyed them under one family
+               since the pipeline was added. */
+            "Deck safety gap",
+            /* ⚠ `note`, not `location` — `PanelFabricationInstanceRef` has no
+               `location` field, and `withPanelTags`' generic passes an unknown
+               key straight through, so the run number was being dropped
+               without a type error on the way to a sheet that renders `note`. */
+            group.instances.map((inst) => ({ name: inst.name, note: `Run ${inst.runIndex + 1}` })),
           )}
           weightBreakdown={group.weightBreakdown}
           loadBearingCapacity={safetyGapPanelType().loadBearingCapacity}
@@ -22631,7 +23921,7 @@ export default function LayoutEditor() {
             Math.abs(price.total - price.listTotal) >= 0.01
               ? ` List panel rate $${PUBLIC_COVERAGE_RATE_PER_SQ_FT.toFixed(2)}/sq ft would be $${price.listTotal.toFixed(2)} in total.`
               : ""
-          } See Review Log.`}
+          } See Review Log.${scopeExclusionNote}`}
           costsRedacted={costsRedacted}
           priceRedactedGap={PRICE_GAP}
           priceRedactedNote={PRICE_REDACTED_NOTE}
@@ -22768,6 +24058,17 @@ export default function LayoutEditor() {
                         Wall panels and the gable row by their standing face, floor and roof panels by what they
                         cover (a roof up its real slope). See Review Log
                       </span>
+                      {/* ⚠ **THE SCOPE EXCLUSION, on BOTH renderings.** The
+                          comment on `priceNote` above says this row and that
+                          prop are two renderings of one figure and must say
+                          the same thing — so a term of the quote appearing on
+                          one and not the other is exactly the drift it warns
+                          about. */}
+                      {scopeExclusionNote !== "" && (
+                        <div className={styles.note} data-price-scope-exclusion="">
+                          {scopeExclusionNote.trim()}
+                        </div>
+                      )}
                       {/* ⚠ **THE SECOND TERM, and it only appears when there
                           is one.** A design with no safety gap, no opening and
                           no beam owes nothing here, and a line reading "$0.00
@@ -23056,6 +24357,230 @@ export default function LayoutEditor() {
                 ⚠ Not a licensed engineer&apos;s calculation, and not a substitute for one. Every Fc and Emin above is
                 an approximate published figure for Spruce-Pine-Fir No.2 that Building Integrity has not yet confirmed
                 against the current NDS Supplement for the species and grade actually bought.
+              </p>
+            </>
+          )}
+        </StickyNote>
+
+        {/* ⚠⚠ **HOLD-DOWNS & UPLIFT — 2026-12-11.**
+
+            > *"Can we adjust the engineering rules for hold Downs and uplift
+            > and all that stuff ... to accommodate second story and beams and
+            > all this. It should all make sense and be exportable as far as
+            > engineering prep work exports."* — Tommy
+
+            The hold-down pre-spec had existed since 2026-12-09 and had exactly
+            one reader: a Review Log entry. The Review Log is not a formal
+            document, so none of it reached Export PDF, which is the thing an
+            engineer is actually handed. This sheet is that reader.
+
+            ⚠ It reports a COEFFICIENT throughout — uplift per 1,000 lb of
+            in-plane shear — because this app models no lateral load, by his
+            own standing instruction. See `holdDownPreSpec.ts`. */}
+        <StickyNote
+          id="hold-down-uplift"
+          label="Hold-Downs & Uplift — what holds each wall segment down"
+          isOpen={openNoteIds.has("hold-down-uplift")}
+          isFullscreen={fullscreenNoteId === "hold-down-uplift"}
+          cascadeIndex={noteOpenOrder.indexOf("hold-down-uplift")}
+          onClose={() => handleToggleNote("hold-down-uplift")}
+          onToggleFullscreen={() => handleToggleNoteFullscreen("hold-down-uplift")}
+          onPrint={() => handlePrintNote("hold-down-uplift")}
+        >
+          {holdDownPreSpecs.specs.length === 0 ? (
+            <p className={styles.note}>
+              Nothing to pre-spec yet — this building has no full-height run of tied wall panels.
+            </p>
+          ) : (
+            <>
+              <p className={styles.note}>
+                ⚠ Every uplift figure on this sheet is <strong>per{" "}
+                {HOLD_DOWN_REFERENCE_SHEAR_LB.toLocaleString()} lb of in-plane shear delivered to that segment</strong>,
+                not a force. This app models no lateral load — no wind speed, no seismic coefficient, no exposure, no
+                site — so the engineer multiplies by their own V. Overturning is taken as a rigid body about the
+                compression toe with the dead-load resultant at mid-width, so {OVERTURNING_DEAD_LOAD_FACTOR} D at
+                mid-width reaches the hold-down as 0.3 D.
+              </p>
+              <p className={styles.note}>
+                ⚠ A <strong>segment</strong>{" "}
+                is a run of full-height panels tied by this project&apos;s own
+                Panel-to-panel screw schedule and bounded by openings. Uplift is at a segment&apos;s two ENDS, not at
+                every panel joint. Whether those screwed joints are stiff enough for the panels to act as one element
+                is an open question and it is the engineer&apos;s — strength across a joint is not stiffness.
+              </p>
+              <p className={styles.note}>
+                ⚠⚠ The {HOLD_DOWN_ASPECT_STANDARD_MAX}:1 and {HOLD_DOWN_ASPECT_ABSOLUTE_MAX}:1 limits below are{" "}
+                <strong>nobody&apos;s yet</strong>. They were proposed by an assistant inside Larry&apos;s 2026-12-04
+                conversation, for an unbraced K-panel diagonal where buckling governs — and corner and column panels
+                carry no diagonal at all. They are kept because an aspect limit of this order is an ordinary shear-wall
+                concept in its own right, and because a number to report against beats none.
+              </p>
+
+              <h3>Every tied wall segment</h3>
+              <p className={styles.note}>
+                h/b is the segment&apos;s own proportion and is what the limits screen. H/b is the lever arm down to
+                the FOUNDATION chord, which on an upper storey is longer — the same shear delivered to that
+                segment&apos;s top is more uplift at the base. On the ground storey the two are equal. Net counts the
+                segment&apos;s own weight only; the next column counts what this app models bearing on it from above
+                as well, and is the less conservative of the two.
+              </p>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    {holdDownPreSpecs.storyCount > 1 && <th>Storey</th>}
+                    <th>Segment</th>
+                    <th>Panels</th>
+                    <th>b (in)</th>
+                    <th>h/b</th>
+                    <th>H/b</th>
+                    <th>Gross (lb)</th>
+                    <th>0.3 D (lb)</th>
+                    <th>Net (lb)</th>
+                    <th>Net w/ above (lb)</th>
+                    <th>To base?</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {holdDownPreSpecs.specs.map((spec) => (
+                    <tr key={`${spec.storyLabel}-${spec.segmentId}`}>
+                      {holdDownPreSpecs.storyCount > 1 && <td>{spec.storyLabel}</td>}
+                      <td>
+                        {spec.segmentId}
+                        {spec.carriesBeam ? (
+                          <>
+                            <br />
+                            <span className={styles.note}>carries a bond beam</span>
+                          </>
+                        ) : null}
+                      </td>
+                      <td>{spec.panelCount}</td>
+                      <td>{Math.round(spec.widthIn)}</td>
+                      <td className={spec.tier === "past-maximum" ? styles.fail : undefined}>
+                        {spec.aspectRatio.toFixed(2)}
+                        {spec.tier === "within-standard" ? "" : spec.tier === "past-standard" ? " ⚠" : " ⚠⚠"}
+                      </td>
+                      <td>{spec.baseAspectRatio.toFixed(2)}</td>
+                      <td>{Math.round(spec.grossUpliftLb).toLocaleString()}</td>
+                      <td>{Math.round(spec.resistingDeadLoadLb).toLocaleString()}</td>
+                      <td>{Math.round(spec.netUpliftLb).toLocaleString()}</td>
+                      <td>
+                        {spec.deadLoadAboveLb > 0 ? Math.round(spec.netUpliftWithAboveLb).toLocaleString() : "—"}
+                      </td>
+                      <td className={spec.continuousToBase ? undefined : styles.fail}>
+                        {spec.continuousToBase ? "yes" : "NO"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className={styles.note}>
+                ⚠ A <strong>NO</strong> in the last column is not a ratio to weigh — it means that segment stands over
+                an opening rather than over a segment of the storey below, so the chord its uplift arrives at does not
+                reach the foundation. The path down from there is through a header, which is a different detail and one
+                this app does not calculate. Continuity is tested as ONE segment below carrying the whole stretch: two
+                piers either side of an opening do not between them make a chord.
+              </p>
+              <p className={styles.note}>
+                ⚠ Nothing on this sheet is a hold-down SELECTION — no anchor, no embedment, no bolt. It says how much
+                uplift there is to resist and leaves the device to the engineer. And the floor and roof decks are NOT
+                counted as holding anything down: this app knows their weight but not how much of it lands where, and a
+                tributary is not something it will invent. Leaving them out overstates uplift.
+              </p>
+
+              <h3>Bearing across the grain, where a storey or a beam lands on a plate</h3>
+              <p className={styles.note}>
+                A wall panel&apos;s top is two 2x4s laid flat, one at each face —{" "}
+                {(2 * PLATE_2X4_WIDTH_IN).toFixed(1)}in of bearing across the panel&apos;s depth. Anything landing on
+                it loads it <strong>across</strong> the grain, which is governed by Fc⊥ ={" "}
+                {SPF_FC_PERP_PSI} psi, not by the {SPF_NO2_FC_PSI}
+                {" "}psi Fc the rest of this app&apos;s estimates use.
+                That is 2.7&times; weaker, and it is the stress a second storey introduces.
+              </p>
+              <table className={styles.table}>
+                <tbody>
+                  {perpendicularBearingInputs(topPlateBearing.input, topPlateBearing.result).map((input) => (
+                    <tr key={input.label}>
+                      <td>{input.label}</td>
+                      <td>
+                        {Number.isInteger(input.value) ? input.value.toLocaleString() : input.value.toFixed(3)}
+                        {input.unit ? ` ${input.unit}` : ""}
+                        <br />
+                        <span className={styles.note}>
+                          [{input.status}] {input.note}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className={styles.note}>
+                ⚠⚠ <strong>No load-duration factor is applied.</strong>{" "}
+                NDS Table 4.3.1 excludes Fc⊥ from CD, so the
+                1.6 this project&apos;s fastener schedule runs at does NOT reach this number. A reviewer who sees 1.6
+                elsewhere in this packet and carries it here over-predicts by 60%.
+              </p>
+              {holdDownPreSpecs.storyCount > 1 ? (
+                <>
+                  <p className={styles.note}>
+                    Against that allowable, here is what this app models arriving on each segment that carries a storey
+                    above it. ⚠ <strong>Dead load only</strong> — no snow, no live load, no occupancy, and no deck
+                    tributary. It is a floor on the demand, never the demand.
+                  </p>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Storey</th>
+                        <th>Segment</th>
+                        <th>From above (lb)</th>
+                        <th>Per lineal ft (lb)</th>
+                        <th>% of allowable</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {holdDownPreSpecs.specs
+                        .filter((spec) => spec.deadLoadAboveLb > 0)
+                        .map((spec) => {
+                          const plf = spec.deadLoadAboveLb / (spec.widthIn / 12);
+                          return (
+                            <tr key={`bearing-${spec.storyLabel}-${spec.segmentId}`}>
+                              <td>{spec.storyLabel}</td>
+                              <td>{spec.segmentId}</td>
+                              <td>{Math.round(spec.deadLoadAboveLb).toLocaleString()}</td>
+                              <td>{Math.round(plf).toLocaleString()}</td>
+                              <td>{((100 * plf) / topPlateBearing.result.allowableLb).toFixed(1)}%</td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </>
+              ) : (
+                <p className={styles.note}>
+                  This building is one storey, so nothing bears on a top plate but the roof — whose tributary this app
+                  does not model. The allowable above is here so the engineer has the figure when they supply the
+                  reaction.
+                </p>
+              )}
+              <p className={styles.note}>
+                ⚠ <strong>A long continuous bearing is rarely what governs.</strong> A point seat is — a beam end on a
+                short stretch of plate, where Cb is 1.0 because there are no fibres beyond it to share the load. This
+                app does not yet inventory those seats; the arithmetic for one is in `bearingPerpendicular.ts` and the
+                seat list is the next piece of work.
+              </p>
+
+              <h3>Where each number came from</h3>
+              <table className={styles.table}>
+                <tbody>
+                  {DERIVATION_STATUS_ORDER.map((status) => (
+                    <tr key={status}>
+                      <td>[{status}]</td>
+                      <td>{DERIVATION_STATUS_MEANINGS[status]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className={styles.note}>
+                ⚠ Not a licensed engineer&apos;s calculation, and not a substitute for one.
               </p>
             </>
           )}

@@ -279,6 +279,17 @@ export interface DeckPanelTakeoff {
   floorRefusal: string | null;
   roofRefusal: string | null;
   /**
+   * ⚠ **Which deck is empty because the PROJECT does not include it**, as
+   * opposed to empty because it could not be planned. His 2026-12-10 scope
+   * switches; see `DeckPanelTakeoffInput.includeFloorPanels`.
+   *
+   * Both refusal fields stay `null` when a deck is switched off, because
+   * nothing was refused — so a reader that only looked at those two could not
+   * tell a scoped-out roof from a roof that failed in silence. This is the
+   * field that tells them apart, and the Review Log prints from it.
+   */
+  excludedByScope: { floor: boolean; roof: boolean };
+  /**
    * ⚠ **In words when a courtyard edge fell INSIDE a floor panel's width**, so
    * that one panel is built as a single part bridging the open court instead
    * of as the two parts it really is. Null on every building where the cut is
@@ -533,6 +544,49 @@ export interface DeckPanelTakeoffInput {
    *  its own `lengthFt` and the run begins before its corner. */
   primaryCornerIds?: Set<string>;
   leastAccessibleCorner?: CornerId;
+  /**
+   * ⚠⚠ **IS THIS PROJECT SELLING A FLOOR? — his 2026-12-10 scope switch.**
+   *
+   * > *"This project will not include roof or floor panels ... when they are
+   * > toggled off, they should not be included in any count nor shown in the
+   * > model nor shop drawings etc."*
+   *
+   * Off, **no floor is planned at all**: no runs, no panels, no groups, no
+   * coverage, no safety gaps — and so nothing for the ~20 readers downstream
+   * of this takeoff to count, draw, price or print. This is the only place it
+   * has to be asked, which is exactly why the switch lives here rather than
+   * being threaded to each of them: a reader written next month is covered
+   * the day it is written. See `ProjectScope` in `packages/geometry`.
+   *
+   * ⚠ **IT ALSO EMPTIES `seamStationsIn` AND `openingGirts`, and that is
+   * correct rather than collateral.** Both are consequences of a floor panel
+   * existing: a seam stud goes where two deck panels meet, and an opening
+   * girt goes in the deck under a rough opening. With no deck there is no
+   * seam and no girt to put one in, so a wall built against a floor BI is not
+   * supplying must not carry framing that only makes sense against one.
+   * Measured on the Tiny House 2026-12-10: see `projectScopeDeck.test.ts`.
+   *
+   * Omitted, true — every existing caller is unchanged.
+   */
+  includeFloorPanels?: boolean;
+  /**
+   * ⚠⚠ **IS THIS PROJECT SELLING A ROOF? — the same switch, the other deck.**
+   *
+   * Off, no roof plane is laid and no roof panel is planned. ⚠ **This is half
+   * the roof answer**: a courtyard ring's roof is a different takeoff
+   * (`computeRingRoofTakeoff`) and has to be asked separately, which is the
+   * one place this switch can be got wrong. The two are never both non-zero —
+   * a ring refuses this deck roof outright — but they are both non-empty
+   * *readers*, so both need the flag.
+   *
+   * ⚠ **The GABLE row is NOT a roof panel and stays.** It prices in the
+   * `roof` bucket for historical reasons but it is a wall product: the row of
+   * panels on top of the main wall that closes the triangle. Switching the
+   * roof off must not open the top of the building.
+   *
+   * Omitted, true.
+   */
+  includeRoofPanels?: boolean;
 }
 
 const EMPTY: DeckPanelTakeoff = {
@@ -542,6 +596,10 @@ const EMPTY: DeckPanelTakeoff = {
   roofBracing: [],
   floorRefusal: null,
   roofRefusal: null,
+  /* ⚠ FALSE, not "unknown": `EMPTY` is returned when there is no FOOTPRINT,
+     which is a building that does not exist yet rather than a project that
+     has chosen to sell less. */
+  excludedByScope: { floor: false, roof: false },
   floorHoleWarning: null,
   coverageSqFt: { floor: 0, roof: 0 },
   openingGirts: [],
@@ -828,6 +886,8 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     wallSlotsByWallId,
     primaryCornerIds,
     leastAccessibleCorner,
+    includeFloorPanels = true,
+    includeRoofPanels = true,
   } =
     input;
   if (!footprint) return EMPTY;
@@ -933,8 +993,16 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
     const at = (along: number) => (axis === "x" ? { x: along, y: otherMid } : { x: otherMid, y: along });
     return gapEndFarthestFrom(at(lowIn), at(highIn), marker.point);
   };
+  /* ⚠⚠ **AND ONLY IF THERE IS A FLOOR TO PUT THEM IN — caught by
+     `projectScopeDeck.test.ts` on its first run, 2026-12-10.** This block sits
+     ABOVE the floor block rather than inside it, because the stations are read
+     from the WALLS; so gating the floor block alone left the takeoff reporting
+     3 opening girts on a building with no floor panels. A girt is a board
+     inside a deck panel: no panel, no board. The other field with this shape,
+     `seamStationsIn`, is filled from inside the floor block and was already
+     correct, which is exactly why one of the two was missed. */
   const openingGirtStations =
-    wallSlotsByWallId && primaryCornerIds
+    includeFloorPanels && wallSlotsByWallId && primaryCornerIds
       ? openingGirtStationsForDeck({
           footprint,
           wallSlotsByWallId,
@@ -988,7 +1056,10 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
   const seamStationsIn: DeckSeamStations = { x: [], y: [] };
   const safetyGaps: DeckSafetyGap[] = [];
   const safetyGapNotes: string[] = [];
-  {
+  /* ⚠ **The whole floor, behind one switch** — see `includeFloorPanels`. The
+     block was already a bare `{ }` scope, so this is the condition it never
+     had rather than a restructuring: everything inside it is untouched. */
+  if (includeFloorPanels) {
     const { spanFt, runFt, axis } = footprintSpanAndRun(footprint);
     /* ⚠ **WHERE THE RUN HAS TO LAND A JOINT**, so that no panel straddles a
        corner of the building — his cut-to-fit decision of 2026-11-15. Empty
@@ -1264,7 +1335,14 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
      cut to the court by this same function a few lines up — a ring does have a
      floor, it just has a hole in it. */
   const ringReason = ringRoofGableBlockReason(footprint);
-  if (ringReason !== null) {
+  /* ⚠ **FIRST, before every geometric reason a roof might not get built** —
+     see `includeRoofPanels`. It is first because scope outranks geometry: a
+     project not selling a roof should not be told its pitch is unresolved or
+     that a ring took the job. `roofRefusal` stays null because nothing was
+     refused; `excludedByScope.roof` is what says so, and it says it once. */
+  if (!includeRoofPanels) {
+    roofRefusal = null;
+  } else if (ringReason !== null) {
     roofRefusal = `${ringReason} So this deck roof is not built; the ring roof's own takeoff builds it instead.`;
   } else if (roofPitchIn12 === undefined || roofEaveHeightFt === undefined) {
     /* Not a refusal in the sense of something going wrong: with no resolved
@@ -1521,6 +1599,29 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           });
           const roofGaps = deckGapStationMask(plan.instances);
           for (const [i, planned] of plan.instances.entries()) {
+          /* ⚠⚠ **ONE NAME FORMULA FOR THE PANEL *AND* THE GAP STRIP ON THIS
+             RUN, because they come out of ONE planned series.** `planRun`
+             numbers R1, R2, R3 ... across a plane's panels and its gap slots
+             alike, and that series RESTARTS on every plane and every slope
+             band — so the plane's facing and the band index are what make a
+             name unique, and anything named off `planned.name` without them
+             is a name a second part already has.
+
+             ⚠ **The gap branch below used the bare `planned.name` until
+             2026-12-12, and it was wrong exactly as the panel branch's own
+             comment predicted.** Measured on the two-storey Four-plex: its
+             roof has two planes, so `R2`, `R5`, `R15` and `R18` each named
+             TWO different strips of two different cut lengths (134 7/16in and
+             125 1/8in). The panel branch has carried the suffix since bands
+             were added; the gap branch, a hundred lines above it, was never
+             given it. Hence one `const` read by both rather than two
+             expressions that agree on a shed. */
+          const nameFor = (base: string): string =>
+            multiBand
+              ? `${base} (${plane.facing} band ${slopeBandIndex + 1})`
+              : multiPlane
+                ? `${base} (${plane.facing})`
+                : base;
           if (roofGaps.isGap(i)) {
             /* ⚠ One strip, never two: a hole in the deck is what splits a
                floor panel, and a ring refuses the deck roof outright — so a
@@ -1534,7 +1635,11 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
             safetyGaps.push({
               runIndex,
               kind: "roof",
-              name: planned.name,
+              /* ⚠ The panel's own formula, not `planned.name` — see `nameFor`.
+                 The ledger keys a strip by `Deck safety gap|<name>`, so a
+                 collision here is two strips sharing ONE four-digit number on
+                 the shop packet, which is what it was doing. */
+              name: nameFor(planned.name),
               widthIn: planned.widthIn,
               atIn: planned.atIn,
               donorSide: planned.gapDonorSide ?? "before",
@@ -1634,15 +1739,11 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           push(
             {
               id: `roof-${planeIndex}-${slopeBandIndex}-${i}`,
-              /* ⚠ The band has to be in the NAME once there is more than one,
-                 or both bands start again at R1 on the same plane and a crew
-                 has two different panels both called R1 (E). Same argument the
-                 facing suffix already answers one level up. */
-              name: multiBand
-                ? `${planned.name} (${plane.facing} band ${slopeBandIndex + 1})`
-                : multiPlane
-                  ? `${planned.name} (${plane.facing})`
-                  : planned.name,
+              /* ⚠ `nameFor` — see its own note at the top of this loop. The
+                 band has to be in the name once there is more than one, or
+                 both bands start again at R1 on the same plane and a crew has
+                 two different panels both called R1 (E). */
+              name: nameFor(planned.name),
               kind: "roof",
               role: planned.role,
               runIndex,
@@ -1770,6 +1871,12 @@ export function computeDeckPanelTakeoff(input: DeckPanelTakeoffInput): DeckPanel
           "stretch between this court corner and the wall corner beside it is narrower than the minimum panel width, so one " +
           "of the two joints had to be given up.",
     roofRefusal,
+    /* ⚠ **WHY A DECK IS EMPTY, told apart from HOW it failed.** A reader that
+       prints "no roof panels" needs to know whether that is a refusal to
+       investigate or a scope the user chose, and `roofRefusal === null` means
+       both. Without this, switching the roof off would read on the Review Log
+       exactly like a roof that silently failed to plan. */
+    excludedByScope: { floor: !includeFloorPanels, roof: !includeRoofPanels },
     coverageSqFt: { floor: floorCoverageSqFt, roof: roofCoverageSqFt },
     openingGirts: openingGirtStations,
     openingGirtsRequested: wallSlotsByWallId !== undefined && primaryCornerIds !== undefined,
