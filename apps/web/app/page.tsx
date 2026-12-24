@@ -14790,7 +14790,7 @@ export default function LayoutEditor() {
         `${newCodes} new number${newCodes === 1 ? "" : "s"} · ${input.panels.length - newCodes} kept from a previous issue. ` +
         "Save the project so the numbers survive.",
     );
-    downloadExport(buildTip4urTimeCsv(input), "tip4urtime-panels.csv", CSV_MIME_TYPE);
+    downloadExport(buildTip4urTimeCsv(input), "balebook-panels.csv", CSV_MIME_TYPE);
   };
 
   /**
@@ -18013,7 +18013,7 @@ export default function LayoutEditor() {
             "Every one of them MOVES when the design does: insert a window on the " +
             "first wall and everything after it shifts by one. That is what a position is, and while a design is " +
             "being drawn it is the honest answer. Issuing the project for fabrication — or exporting to " +
-            "Tip4urTime, or printing a packet containing any panel fabrication sheet — freezes them: each panel " +
+            "Bale Book, or printing a packet containing any panel fabrication sheet — freezes them: each panel " +
             "keeps the number it has right now, forever, and a panel added later takes the next unused one. " +
             "Nothing is written to the project until then, so nothing here is a number anybody can be held to.",
         },
@@ -22227,11 +22227,11 @@ export default function LayoutEditor() {
                     every panel number is frozen; save the project afterwards. */}
                 <button
                   type="button"
-                  title="Download this project's panel list for Tip4urTime — one row per physical panel with its permanent number, so crews can claim panels and square footage. Exporting issues the project, freezing every panel's number; save the project afterwards."
+                  title="Download this project's Bale Book panel list — one row per physical panel with its permanent number, so crews can claim panels and square footage. Exporting issues the project, freezing every panel's number; save the project afterwards."
                   disabled={exportableAssemblies.length === 0}
                   onClick={handleExportTip4urTime}
                 >
-                  Export for Tip4urTime
+                  Bale Book panel list
                 </button>
                 <button
                   type="button"
